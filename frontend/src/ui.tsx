@@ -14,8 +14,10 @@ import {
 import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
 import { Lucide } from "@react-native-vector-icons/lucide";
 import { useRouter } from "expo-router";
+import { Image, ImageStyle } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { mascot, MascotPose } from "@/src/mascot";
 import { font, makeStyles, radius, space, useTheme } from "@/src/theme";
 
 export const Icon = Lucide;
@@ -235,13 +237,19 @@ export function Loading({ label }: { label?: string }) {
   );
 }
 
-export function Empty({ icon = "inbox", title, text, action }: { icon?: any; title: string; text?: string; action?: React.ReactNode }) {
+export function Mascot({ pose, size = 160, style, testID }: { pose: MascotPose; size?: number; style?: StyleProp<ImageStyle>; testID?: string }) {
+  return <Image testID={testID ?? `mascot-${pose}`} source={mascot[pose]} style={[{ width: size, height: size }, style]} contentFit="contain" transition={200} />;
+}
+
+export function Empty({ icon = "inbox", title, text, action, pose }: { icon?: any; title: string; text?: string; action?: React.ReactNode; pose?: MascotPose }) {
   const { colors } = useTheme();
   return (
     <View testID="empty-state" style={{ alignItems: "center", padding: space.xl, gap: space.sm }}>
-      <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
-        <Icon name={icon} size={24} color={colors.brandPrimary} />
-      </View>
+      {pose ? <Mascot pose={pose} size={150} /> : (
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+          <Icon name={icon} size={24} color={colors.brandPrimary} />
+        </View>
+      )}
       <T v="h3" style={{ textAlign: "center" }}>{title}</T>
       {text ? <T v="small" color={colors.muted} style={{ textAlign: "center" }}>{text}</T> : null}
       {action}

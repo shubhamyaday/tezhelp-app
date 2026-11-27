@@ -9,7 +9,7 @@ import { householdLine } from "@/src/components/Household";
 import SlotPicker from "@/src/components/SlotPicker";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
-import { Badge, Button, Card, ErrorView, FadeIn, Header, Icon, Loading, Row, Sheet, T, toast } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, FadeIn, Header, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 import { PriceBreakdown } from "../booking/[serviceId]";
 
 export default function BookingDetail() {
@@ -81,13 +81,20 @@ export default function BookingDetail() {
         {justConfirmed ? (
           <FadeIn>
             <Card tone="brand" testID="booking-confirmation-banner" style={{ alignItems: "center", gap: space.sm, padding: space.xl, borderRadius: radius.xl }}>
-              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandSecondary, alignItems: "center", justifyContent: "center" }}>
-                <Icon name="check" size={28} color={colors.onBrand} />
-              </View>
+              <Mascot pose="bookingConfirmed" size={170} />
               <T v="h1" color={colors.onBrand}>You're all set</T>
               <T color={colors.onBrand} style={{ textAlign: "center", opacity: 0.85 }}>We'll see you on {fmtDate(b.date)} at {fmtSlot(b.slot)}.</T>
             </Card>
           </FadeIn>
+        ) : null}
+        {!justConfirmed && ["in_progress", "completed"].includes(b.status) || (b.status === "confirmed" && b.date === new Date().toLocaleDateString("en-CA")) ? (
+          <Card tone="sage" testID="booking-status-illustration" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <Mascot pose={b.status === "completed" ? "serviceCompleted" : b.status === "in_progress" ? "serviceProgress" : "onTheWay"} size={96} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="h3">{b.status === "completed" ? "Visit complete" : b.status === "in_progress" ? "Your home is being cared for" : "Your visit is today"}</T>
+              <T v="small" color={colors.muted}>{b.status === "completed" ? "Thank you for choosing TezHelp." : b.status === "in_progress" ? "Our professional is working on it now." : `See you at ${fmtSlot(b.slot)}.`}</T>
+            </View>
+          </Card>
         ) : null}
         {b.status === "pending_payment" ? (
           <Card tone="sage" testID="booking-pending-card" style={{ gap: space.sm }}>

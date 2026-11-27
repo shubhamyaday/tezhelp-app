@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, toE164 } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { LOGO_URL, space, useTheme } from "@/src/theme";
-import { Button, Header, PhoneInput, PinInput, T } from "@/src/ui";
+import { Button, Header, Mascot, PhoneInput, PinInput, T } from "@/src/ui";
 
 export default function Login() {
   const { colors } = useTheme();
@@ -46,7 +46,10 @@ export default function Login() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="" />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.xl, paddingBottom: insets.bottom + space.xl }}>
-        <Image source={{ uri: LOGO_URL }} style={{ width: 64, height: 64, borderRadius: 32 }} />
+        <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>
+          <Image source={{ uri: LOGO_URL }} style={{ width: 56, height: 56, borderRadius: 28 }} />
+          <Mascot pose="welcome" size={140} />
+        </View>
         <View style={{ gap: space.sm }}>
           <T v="display">Welcome to Tez</T>
           <T color={colors.muted}>Log in with your mobile number and 4-digit PIN.</T>

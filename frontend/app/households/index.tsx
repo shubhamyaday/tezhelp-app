@@ -33,7 +33,7 @@ export default function Households() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xl }}>
         {user ? <Card tone="sage"><Row label="Account holder" value={user.name} /><Row label="Mobile" value={user.mobile} /></Card> : null}
         {error ? <ErrorView message={error} onRetry={load} /> : !items ? <Loading /> : !items.length ? (
-          <Empty icon="house" title="No household yet" text="Add your home so we know where to come." />
+          <Empty pose="emptyState" title="No household yet" text="Add your home so we know where to come." />
         ) : items.map((h) => (
           <Card key={h.id} testID={`household-card-${h.id}`} style={{ gap: space.sm }}>
             <T v="h3">{h.name}</T>

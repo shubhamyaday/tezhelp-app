@@ -35,7 +35,7 @@ export default function Notifications() {
           data={items}
           keyExtractor={(n) => n.id}
           contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: insets.bottom + space.xl }}
-          ListEmptyComponent={<Empty icon="bell" title="You're all caught up" text="Booking updates and Tez reminders will appear here." />}
+          ListEmptyComponent={<Empty pose="tips" title="You're all caught up" text="Booking updates and Tez reminders will appear here." />}
           renderItem={({ item }) => (
             <Pressable testID={`notification-${item.id}`} onPress={() => item.link && router.push(item.link)} style={{ flexDirection: "row", gap: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: item.read ? colors.surfaceSecondary : colors.surfaceTertiary }}>
               <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" }}>

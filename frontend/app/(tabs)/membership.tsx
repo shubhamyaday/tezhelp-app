@@ -121,7 +121,7 @@ export default function MembershipTab() {
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
             </Card>
             <Section title="Upcoming">
-              {upcoming.length ? upcoming.map((b: any) => <BookingCard key={b.id} b={b} />) : <Empty icon="calendar-check" title="No visit booked" text={m.visits_remaining > 0 ? "You have a covered visit waiting." : undefined} />}
+              {upcoming.length ? upcoming.map((b: any) => <BookingCard key={b.id} b={b} />) : <Empty pose="schedule" title="No visit booked" text={m.visits_remaining > 0 ? "You have a covered visit waiting." : undefined} />}
             </Section>
             {data.addon_opportunities?.length ? (
               <Section title="Add to your next visit">
@@ -137,7 +137,7 @@ export default function MembershipTab() {
           </>
         ) : (
           <>
-            {!plans.length ? <Empty icon="badge-check" title="Memberships open soon" text="TezHelp will publish plans here." /> : plans.map((p, i) => (
+            {!plans.length ? <Empty pose="membership" title="Memberships open soon" text="TezHelp will publish plans here." /> : plans.map((p, i) => (
               <FadeIn key={p.id} delay={i * 60}><PlanCard p={p} onChoose={() => choose(p)} /></FadeIn>
             ))}
             {data?.history?.length ? <T v="small" color={colors.muted}>Your previous membership has ended. Choose a plan to restart.</T> : null}

@@ -42,7 +42,7 @@ export default function Book() {
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
         {error ? <ErrorView message={error} onRetry={load} /> : !services ? <Loading /> : !services.length ? (
-          <Empty icon="calendar-check" title="No services open right now" text="TezHelp will open bookings here soon." />
+          <Empty pose="emptyState" title="No services open right now" text="TezHelp will open bookings here soon." />
         ) : services.map((s) => (
           <Card key={s.id} testID={`book-service-${s.id}`} style={{ padding: 0, overflow: "hidden", borderRadius: radius.xl }}>
             <Image source={{ uri: s.image_url }} style={{ width: "100%", height: 160 }} contentFit="cover" transition={200} />

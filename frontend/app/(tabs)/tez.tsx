@@ -8,7 +8,7 @@ import { api, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { font, radius, space, useTheme } from "@/src/theme";
-import { Button, Card, ErrorView, Icon, Loading, T, toast } from "@/src/ui";
+import { Button, Card, ErrorView, Icon, Loading, Mascot, T, toast } from "@/src/ui";
 
 type Msg = { id: string; role: "user" | "tez"; text: string; links?: { label: string; href: string }[]; whatsapp_url?: string };
 
@@ -21,9 +21,7 @@ function Locked() {
   useFocusEffect(useCallback(() => { api("/catalog/plans", { auth: false }).then((p) => setPlan(p[0])).catch(() => {}); }, []));
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ padding: space.xl, paddingTop: insets.top + space.xxl, gap: space.lg, paddingBottom: (usesNativeTabs ? insets.bottom : 0) + space.xl }}>
-      <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}>
-        <Icon name="sparkles" size={32} color={colors.onBrand} />
-      </View>
+      <Mascot pose="concierge" size={200} style={{ alignSelf: "center" }} />
       <T v="display" testID="tez-locked-title">Meet Tez, your personal household concierge</T>
       <T color={colors.muted}>Tez is included with every TezHelp membership. It knows your plan, visits and bookings, and connects you to a real care specialist whenever you need one.</T>
       <Card tone="sage" style={{ gap: space.sm }}>

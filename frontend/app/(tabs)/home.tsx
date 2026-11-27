@@ -8,7 +8,7 @@ import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { LOGO_URL, radius, space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, FadeIn, Icon, Loading, Section, T } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, FadeIn, Icon, Loading, Mascot, Section, T } from "@/src/ui";
 
 export function BookingCard({ b }: { b: any }) {
   const { colors } = useTheme();
@@ -128,9 +128,7 @@ export default function Home() {
         {isMember ? (
           <FadeIn delay={90}>
             <Card testID="home-tez-entry" onPress={() => router.push("/(tabs)/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-              <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}>
-                <Icon name="sparkles" size={22} color={colors.onBrandPrimary} />
-              </View>
+              <Mascot pose="concierge" size={64} />
               <View style={{ flex: 1 }}>
                 <T v="h3">Ask Tez, your concierge</T>
                 <T v="small" color={colors.muted}>Visits, benefits, renewal — answered from your account.</T>
@@ -166,7 +164,10 @@ export default function Home() {
               <View style={{ alignSelf: "flex-start", backgroundColor: colors.brandSecondary, paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill }}>
                 <T v="caption" weight="bold" color={colors.onBrand}>Save more with a plan</T>
               </View>
-              <T v="display" color={colors.onBrand}>Stop booking. Start maintaining.</T>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                <T v="display" color={colors.onBrand} style={{ flex: 1 }}>Stop booking. Start maintaining.</T>
+                <Mascot pose="membership" size={110} />
+              </View>
               <T color={colors.onBrand} style={{ opacity: 0.85 }}>
                 {plan.name}: {plan.visits_per_cycle} visit(s) every {plan.duration_days} days{plan.complimentary?.length ? ` + complimentary ${plan.complimentary.map((c: any) => c.name).join(", ")}` : ""}, and your own Tez concierge.
               </T>

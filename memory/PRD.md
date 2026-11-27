@@ -37,3 +37,9 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - P0: Add Razorpay keys (test → live) to enable payments; add google-services.json for Android push; set WhatsApp concierge number in Admin → Tez & settings
 - P1: Razorpay webhook secret in production; professional (staff) app for assigned visits; SMS invites
 - P2: Kitchen care service when launched; ratings after visits; referral rewards
+
+## Update 2026-11-27 — Tez mascot library
+- Generated 15 consistent Tez butler poses (Gemini Nano Banana Pro, from user's reference crops), transparent PNG 1024px
+- Full set + zip served at /api/mascot/tez_XX_name.png and /api/mascot/tez_mascot_pack.zip; 512px copies in frontend/assets/images/tez
+- Used in app: login (welcome), booking confirmed, add-ons step, booking status today/in-progress/completed, membership promo, Tez concierge (locked + home entry), empty states (schedule, empty_state, tips, membership)
+- Unused poses reserved for upcoming features: feedback, referral, offers, milestone

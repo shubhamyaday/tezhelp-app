@@ -34,7 +34,7 @@ export default function Bookings() {
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
         {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !items.length ? (
-          <Empty icon="calendar-check" title={tab === "upcoming" ? "No upcoming bookings" : "No past bookings"} text="Book your first service today." action={<Button small title="Book a service" onPress={() => router.push("/(tabs)/book")} testID="bookings-empty-book-button" />} />
+          <Empty pose={tab === "upcoming" ? "schedule" : "emptyState"} title={tab === "upcoming" ? "No upcoming bookings" : "No past bookings"} text="Book your first service today." action={<Button small title="Book a service" onPress={() => router.push("/(tabs)/book")} testID="bookings-empty-book-button" />} />
         ) : items.map((b) => <BookingCard key={b.id} b={b} />)}
       </ScrollView>
     </View>

@@ -9,7 +9,7 @@ import { Household, HouseholdForm, HouseholdOption, householdLine } from "@/src/
 import SlotPicker from "@/src/components/SlotPicker";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
-import { Button, Card, ErrorView, Footer, Header, Icon, Loading, Row, Sheet, T, toast } from "@/src/ui";
+import { Button, Card, ErrorView, Footer, Header, Icon, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 
 const STEPS = ["Household", "Date & time", "Add-ons", "Summary"];
 
@@ -134,7 +134,13 @@ export default function BookingWizard() {
               <T v="small" color={colors.muted}>{quote.membership_note}{quote.visits_remaining != null ? ` · ${quote.visits_remaining} visit(s) remaining` : ""}</T>
             </Card>
           ) : null}
-          <T v="h2">Add-ons</T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="h2">Add-ons</T>
+              <T v="small" color={colors.muted}>Optional extras for this visit.</T>
+            </View>
+            <Mascot pose="addons" size={96} />
+          </View>
           {!service.addons.length ? <T color={colors.muted}>No add-ons for this service right now.</T> : service.addons.map((a: any) => {
             const n = qty[a.id] || 0;
             return (

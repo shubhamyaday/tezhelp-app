@@ -984,6 +984,8 @@ async def reminder_loop():
 
 
 app.include_router(api)
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+app.mount("/api/mascot", StaticFiles(directory=str(ROOT_DIR / "static" / "mascot")), name="mascot")
 app.include_router(admin_router)
 app.include_router(clerk_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
