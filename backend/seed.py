@@ -68,7 +68,7 @@ async def seed():
             "instructions": "Please keep the bathroom free of personal items and ensure water supply is available.",
             "active": True, "one_time_enabled": True, "min_lead_hours": 3, "slot_capacity": 0, "available_weekdays": [0, 1, 2, 3, 4, 5, 6],
             "blocked_dates": [], "sort": 1, "created_at": now_iso()})
-        await db.addons.insert_one({"id": uid(), "name": "Additional bathroom", "description": "Add another bathroom to the same visit.",
+        await db.addons.insert_one({"id": uid(), "name": "Deep stain treatment", "description": "Extra treatment for tough hard-water stains.",
                                     "price": 338, "gst_rate": 18, "duration_mins": 45, "max_qty": 4, "service_ids": [sid], "plan_ids": [],
                                     "member_only": False, "active": True, "sort": 1, "created_at": now_iso()})
         await db.plans.insert_one({

@@ -151,7 +151,7 @@ export function TezSection({ tick }: P) {
   const [f, setF] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (s.data) setF({ ...s.data, slot_times: s.data.slot_times.join(", "), blocked_dates: (s.data.blocked_dates || []).join(", "), knowledge: (s.data.knowledge || []).map((k: any) => `${k.q} | ${k.a}`).join("\n") });
+    if (s.data) setF({ ...s.data, custom_membership: JSON.stringify(s.data.custom_membership || {}, null, 1), slot_times: s.data.slot_times.join(", "), blocked_dates: (s.data.blocked_dates || []).join(", "), knowledge: (s.data.knowledge || []).map((k: any) => `${k.q} | ${k.a}`).join("\n") });
   }, [s.data]);
   if (s.error) return <ErrorView message={s.error} onRetry={s.load} />;
   if (!f) return <Loading />;
@@ -161,8 +161,11 @@ export function TezSection({ tick }: P) {
   const save = async () => {
     setSaving(true);
     try {
+      let cm = {};
+      try { cm = JSON.parse(f.custom_membership || "{}"); } catch { throw new Error("Custom membership rules: invalid JSON"); }
       const body = {
         ...f,
+        custom_membership: cm,
         slot_times: f.slot_times.split(",").map((x: string) => x.trim()).filter(Boolean),
         blocked_dates: f.blocked_dates.split(",").map((x: string) => x.trim()).filter(Boolean),
         knowledge: f.knowledge.split("\n").filter((l: string) => l.includes("|")).map((l: string) => ({ q: l.split("|")[0].trim(), a: l.split("|").slice(1).join("|").trim() })),
@@ -221,6 +224,11 @@ export function TezSection({ tick }: P) {
           );
         })}
         <Button small variant="secondary" title="Run reminders now" onPress={run} testID="admin-run-reminders-button" />
+      </Card>
+      <Card style={{ gap: space.md }} testID="admin-custom-membership-card">
+        <T v="h3">Custom membership builder rules</T>
+        <T v="caption" color={colors.muted}>JSON overrides. Keys: enabled, service_ids, frequencies [key,label,visits_per_month], commitments [months,label,discount_pct], billing ["monthly","upfront"], upfront_extra_discount_pct, member_discount_pct, max_units, products [id,name,price_per_month], complimentary [name,description,min_monthly_value], terms. Empty = defaults.</T>
+        <Input testID="admin-custom-membership-json" value={f.custom_membership} onChangeText={set("custom_membership")} multiline autoCapitalize="none" autoCorrect={false} />
       </Card>
       <Card style={{ gap: space.md }}>
         <T v="h3">Booking availability & rules</T>

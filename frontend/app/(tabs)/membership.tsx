@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { Alert, Platform, RefreshControl, ScrollView, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -8,7 +8,7 @@ import { useAuth } from "@/src/auth";
 import { householdLine } from "@/src/components/Household";
 import { usesNativeTabs } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, Empty, ErrorView, FadeIn, Icon, Loading, Row, Section, T } from "@/src/ui";
+import { Badge, Button, Card, Empty, ErrorView, FadeIn, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 import { BookingCard } from "./home";
 
 function Bullet({ icon = "check", text }: { icon?: any; text: string }) {
@@ -30,16 +30,26 @@ export function PlanCard({ p, onChoose }: { p: any; onChoose?: () => void }) {
       {p.description ? <T color={colors.muted}>{p.description}</T> : null}
       <T v="display" color={colors.brandPrimary} testID={`plan-price-${p.id}`}>{money(p.price)}<T v="small" color={colors.muted}> / {p.billing_label || `${p.duration_days} days`} + {p.gst_rate}% GST</T></T>
       <View style={{ gap: space.sm }}>
-        <Bullet icon="calendar-check" text={`${p.visits_per_cycle} visit(s) every ${p.duration_days} days`} />
-        {p.included_services?.map((s: any) => <Bullet key={s.id} text={`Includes ${s.name}`} />)}
+        {(p.quote?.entitlements || []).map((e: any) => <Bullet key={e.service_id} icon="calendar-check" text={`${e.name}: ${e.units_per_visit} ${e.unit_label}(s) per visit · ${e.visits_per_month} visit(s)/month`} />)}
+        {p.quote ? <Bullet icon="clock" text={`${p.quote.commitment_months}-month commitment · billed ${p.quote.billing === "upfront" ? "upfront" : "monthly"}`} /> : null}
+        {p.quote?.savings > 0 ? <Bullet icon="wallet" text={`Save about ${money(p.quote.savings)} vs booking one-time`} /> : null}
+        {p.products?.map((x: any) => <Bullet key={x.id || x.name} icon="package" text={`Includes ${x.name}`} />)}
         {p.complimentary?.map((c: any) => <Bullet key={c.name} icon="gift" text={`Complimentary ${c.name}${c.description ? ` — ${c.description}` : ""}`} />)}
         {p.benefits?.map((b: string) => <Bullet key={b} icon="sparkles" text={b} />)}
       </View>
       {p.terms ? <T v="caption" color={colors.muted}>{p.terms}</T> : null}
       {p.renewal_rule ? <T v="caption" color={colors.muted}>{p.renewal_rule}</T> : null}
-      {onChoose ? <Button testID={`plan-choose-${p.id}`} title={`Join for ${money(p.total)}`} onPress={onChoose} /> : null}
+      {onChoose ? <Button testID={`plan-choose-${p.id}`} title={`Choose membership · ${money(p.quote?.due_today ?? p.total)}`} onPress={onChoose} /> : null}
     </Card>
   );
+}
+
+function confirmAction(title: string, body: string, onYes: () => void) {
+  if (Platform.OS === "web") {
+    if (window.confirm(`${title}\n\n${body}`)) onYes();
+    return;
+  }
+  Alert.alert(title, body, [{ text: "Keep autopay", style: "cancel" }, { text: "Cancel autopay", style: "destructive", onPress: onYes }]);
 }
 
 export default function MembershipTab() {
@@ -51,6 +61,7 @@ export default function MembershipTab() {
   const [plans, setPlans] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -64,6 +75,15 @@ export default function MembershipTab() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const m = data?.membership;
+  const cancelAutopay = () => confirmAction("Cancel autopay?", `Your membership stays active until ${fmtDate(m.end_date, { day: "numeric", month: "short" })}. After that you'll need to renew manually.`, doCancelAutopay);
+  const doCancelAutopay = async () => {
+    setCancelling(true);
+    try {
+      await api("/memberships/autopay/cancel", { body: {} });
+      toast("Autopay cancelled. Your membership stays active until it ends.");
+      await load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setCancelling(false); }
+  };
   const choose = (p: any) => (user ? router.push(`/membership/${p.id}`) : router.push({ pathname: "/auth/login", params: { next: `/membership/${p.id}` } }));
   const upcoming = (data?.bookings || []).filter((b: any) => b.status === "confirmed");
   const past = (data?.bookings || []).filter((b: any) => b.status !== "confirmed");
@@ -102,12 +122,16 @@ export default function MembershipTab() {
                 <Row label="Frequency" value={`${m.plan_snapshot.visits_per_cycle} visit(s) / ${m.plan_snapshot.duration_days} days`} />
                 {m.household ? <Row label="Household" value={householdLine(m.household)} /> : null}
                 <Button testID="membership-book-button" title="Book an eligible visit" icon="calendar-plus" disabled={m.status !== "active"} onPress={() => router.push("/(tabs)/book")} />
-                {m.renewal_due ? <Button testID="membership-renew-button" variant="outline" title="Renew membership" onPress={() => router.push(`/membership/${m.plan_id}`)} /> : null}
+                {m.autopay ? <Row label="Autopay" value={m.autopay.status === "active" ? `On · ${money(m.autopay.amount)}/month` : m.autopay.status === "halted" ? "Payment failed — renew manually" : "Off"} testID="membership-autopay-status" /> : null}
+                {["active", "halted"].includes(m.autopay?.status) ? <Button testID="membership-cancel-autopay-button" variant="outline" title="Cancel autopay" loading={cancelling} onPress={cancelAutopay} /> : null}
+                {(m.renewal_due || m.autopay?.status === "halted") && m.autopay?.status !== "active" ? <Button testID="membership-renew-button" variant="outline" title="Renew membership" onPress={() => router.push(`/membership/${m.plan_id || "custom"}`)} /> : null}
               </Card>
             </FadeIn>
             <Section title="Your benefits">
               <Card style={{ gap: space.sm }}>
-                {m.included_services?.map((s: any) => <Bullet key={s.id} text={`${s.name} — covered`} />)}
+                {(m.entitlements?.length ? m.entitlements : []).map((e: any) => (
+                  <Bullet key={e.service_id} text={`${e.name || "Service"} — ${e.units_per_visit} ${e.unit_label || "unit"}(s)/visit · ${e.visits_remaining} of ${e.visits_total} visits left${e.frequency_label ? ` · ${e.frequency_label}` : ""}`} />
+                ))}
                 {m.plan_snapshot.complimentary?.map((c: any) => <Bullet key={c.name} icon="gift" text={`Complimentary ${c.name}${c.description ? ` — ${c.description}` : ""}`} />)}
                 {m.plan_snapshot.benefits?.map((b: string) => <Bullet key={b} icon="sparkles" text={b} />)}
               </Card>
@@ -140,6 +164,11 @@ export default function MembershipTab() {
             {!plans.length ? <Empty pose="membership" title="Memberships open soon" text="TezHelp will publish plans here." /> : plans.map((p, i) => (
               <FadeIn key={p.id} delay={i * 60}><PlanCard p={p} onChoose={() => choose(p)} /></FadeIn>
             ))}
+            <Card tone="sage" testID="custom-membership-card" onPress={() => (user ? router.push("/membership/custom") : router.push({ pathname: "/auth/login", params: { next: "/membership/custom" } }))} style={{ borderRadius: radius.xl, padding: space.xl, gap: space.sm }}>
+              <T v="h2">Need something different?</T>
+              <T color={colors.muted}>Build your own membership — pick services, how many units and how often, each on its own schedule.</T>
+              <Button testID="custom-membership-button" variant="outline" title="Build your own membership" onPress={() => (user ? router.push("/membership/custom") : router.push({ pathname: "/auth/login", params: { next: "/membership/custom" } }))} />
+            </Card>
             {data?.history?.length ? <T v="small" color={colors.muted}>Your previous membership has ended. Choose a plan to restart.</T> : null}
             {activeM && !isMember ? <T v="small" color={colors.warning}>Your membership is paused. Contact support to resume.</T> : null}
           </>

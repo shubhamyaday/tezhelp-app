@@ -1,0 +1,51 @@
+{
+  "summary": "Iteration 4: tested the final booking and membership flow on both backend and frontend. Backend: 22 pytest cases, 20 passed. The builder options, the custom quote maths (per-item frequency, units, commitment and upfront discounts, GST, future payments, Kitchen Care complimentary at a monthly value of 600 or more), invalid input returning 400, plan quotes, catalog visibility for published/archived plans, purchase (404 for a wrong household, 401 without login, 503 without Razorpay keys with no membership created, 409 for an existing member), booking quotes with units (member units=3 -> 1 covered + 2 extra charged; non-member 1-6, 7 -> 400), direct confirm of a covered booking, and the settings custom_membership override all work. 2 tests failed: (1) a membership the admin assigns on a plan defined only through 'items' does not cover bookings; (2) the admin plan API accepts malformed items JSON. Frontend (390x844): the Book entry cards, the units stepper (1-6, price updates live), the Membership tab (plan card, then Build your own), the builder (toggle, units, frequency, commitment and billing chips, live quote, Continue, household, review, terms, Pay -> 503 message), the member covered visit with an extra-units line, the admin plan form fields and the Custom membership builder rules JSON all work. 2 UI bugs: a stale quote when every service is deselected, and the Pay error is hidden behind the sticky footer in the custom flow. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/admin/memberships -> POST /api/bookings/quote", "issue": "create_admin_membership builds plan_snapshot.included_service_ids from the legacy plan field instead of the quote entitlements. If a plan is defined only through 'items' (the admin form sends included_service_ids: []), a membership the admin assigns gets entitlements but every booking quote returns covered=false with 'This service is not included in your membership.' If the legacy field is null, `service_id in None` raises a TypeError and the quote fails with a 500. Reproduced in tests/test_iter4_admin_items_plan.py. Fix: set snapshot included_service_ids = [e.service_id for e in q.entitlements], as activate_membership already does.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST/PUT /api/admin/catalog/plans", "issue": "items, products, commitments and frequencies JSON is not validated: [{\"units\":1}] with no service_id is accepted (200). Once such a plan is published, quote_membership raises KeyError it['service_id'] inside GET /api/catalog/plans, so that endpoint returns 500 for every customer. Validate the item schema and check that each service_id exists."},
+      {"endpoint": "PUT /api/admin/settings (custom_membership)", "issue": "No schema validation. A wrong shape (e.g. frequencies without visits_per_month, billing given as a string, missing keys inside a commitment) will make /api/memberships/builder and /quote return 500. Validate with a Pydantic model."},
+      {"endpoint": "POST /api/memberships/quote (fixed predefined plan)", "issue": "plan.discount_pct is ignored for plans that are not customizable (discount=0). A TEST plan with discount_pct 5 quoted price*1.18 with no discount. Either apply it or label the admin field 'customizable plans only'."},
+      {"endpoint": "POST /api/memberships/quote (custom)", "issue": "Units are checked only against max_units. The service min_units is ignored in the builder, while booking enforces min_units."},
+      {"endpoint": "GET /api/catalog/plans", "issue": "Runs quote_membership per plan, and each call reloads the settings and every service (N+1). One bad plan fails the whole list; consider a try/except per plan."},
+      {"endpoint": "notify push", "issue": "Backend logs 'EMERGENT_PUSH_KEY missing or invalid' (401). Does not block anything."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "membership/[planId].tsx builder", "issue": "Deselecting every service leaves the old quote in place: the quote effect returns early when items is empty without calling setQuote(null). Continue stays enabled with the old price (e.g. 'Continue · ₹717.91'). The review still lists Bathroom Care and Pay then fails with 'Choose at least one service'. Fix: clear the quote and disable Continue when items.length === 0, and show a hint.", "testID": "membership-continue-button", "priority": "HIGH"},
+      {"component": "membership/[planId].tsx review step (custom flow)", "issue": "The membership-error text sits at the end of the scroll content (y≈774 on an 844 viewport), behind the sticky footer with the Pay button. The 503 'Online payments are not configured yet' message is not visible after tapping Pay in the custom flow (it is visible in the shorter predefined-plan flow). Show the error above the footer or scroll to it.", "testID": "membership-error", "priority": "MEDIUM"},
+      {"component": "booking/[serviceId].tsx units card", "issue": "The heading reads 'How many bathroom?' because the singular unit_label is used; it should say 'How many bathrooms?'. Line names like 'bathroom(s)' are also clumsy.", "testID": "booking-units-card", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Book tab", "issues": ["The 'One-time service' entry card has no onPress (stays on /book) but looks like a tappable card next to 'Explore memberships'. Make it scroll to or filter the services, or style it as a label.", "Category chips appear only when there are 2+ categories (only Bathroom is seeded, so they are not shown)."]},
+      {"screen": "Booking step 3", "issues": ["The 'Additional bathroom' add-on (₹338) sits next to the new units stepper, so a user can pay for an extra bathroom twice. Consider deactivating or hiding that add-on now that units exist."]},
+      {"screen": "Builder", "issues": ["Frequency and commitment chip rows run off the right edge ('Every w…', '6 months · 10% o…') with no scroll hint."]},
+      {"screen": "Admin > Tez & settings", "issues": ["The custom builder JSON field shows '{}' because the DEFAULT_CUSTOM values are not shown, so admins cannot see what they are overriding. Prefill it with the effective rules."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter4_membership_flow.py", "/app/backend/tests/test_iter4_admin_items_plan.py", "/app/test_reports/pytest/iter4.xml"],
+  "action_items": [
+    "HIGH: admin.py create_admin_membership: build plan_snapshot.included_service_ids from q['entitlements'] (items-only plans currently give no covered bookings, or a 500 when the field is null)",
+    "HIGH: membership/[planId].tsx: clear the quote and disable Continue/Pay when the builder has no services selected",
+    "MEDIUM: show membership-error where it is visible (above the sticky footer, or scroll to it) so the 503 or other Pay errors are seen in the custom flow",
+    "MEDIUM: validate plan items/products JSON (service_id exists, units/visits_per_month numeric) and the custom_membership settings schema to avoid 500s on /catalog/plans and /memberships/*",
+    "LOW: apply discount_pct to fixed plans or relabel the field; enforce min_units in the builder; fix the 'How many bathroom?' plural; make the One-time entry card do something or stop it looking tappable; review the duplicate 'Additional bathroom' add-on"
+  ],
+  "critical_code_review_comments": [
+    "membership_engine.quote_membership trusts the admin-supplied plan/rules structure (it['service_id'], f['visits_per_month'], c['months']); malformed data gives a 500 rather than a 400.",
+    "membership_view adds visits_used_offset only to the first entitlement; this is fine for single-service plans but skews per-service counts for multi-service plans.",
+    "purchase_membership: when the customer already has an active membership of the same kind, renewal is allowed within 7 days of the end date; outside that window it returns 409. This works as specified."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter4_membership_flow.py", "/app/backend/tests/test_iter4_admin_items_plan.py"],
+  "success_rate": {"backend": "91% (20/22)", "frontend": "~85% (all flows reachable; 2 UI bugs)"},
+  "seed_data_creation": "Created and cleaned up: the TEST_Plan, TEST_BadPlan and TEST_ItemsOnly plans are archived and unpublished; the TEST_ItemsOnly membership is cancelled; the TEST_Kitchen services are deactivated (there is no delete endpoint, so they still show as Disabled in the admin list); tester's TEST_Home and TEST_UIHome households are deleted; custom_membership settings are restored to {}; member test bookings are cancelled (member visits_remaining is back to 1). Left behind: one TEST_ItemsPlan User customer (random 98xxxxxxxx mobile) and its TEST_H household.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with `cd /app/backend && pytest tests/test_iter4_membership_flow.py tests/test_iter4_admin_items_plan.py -n 0`. The admin-items test registers a TEST customer via admin invite + set-pin, which counts toward the set-pin rate limit. Only one active service is seeded (Bathroom Care e3a5dc22...), so the multi-item custom quote test creates a TEST_Kitchen service and deactivates it afterwards. The non-member has no household; the tests create one. Booking wizard steps: 1 Household -> 2 Date & time (slot-option-*) -> 3 Units & add-ons -> 4 Summary. The custom builder is at /membership/custom.",
+  "rca_of_issue": "Items-only plan coverage: admin.py:305-307 copies plan.included_service_ids into the snapshot, while server.build_quote checks coverage with snapshot.included_service_ids. activate_membership (the purchase path) derives that list from the entitlements, so only memberships the admin assigns are affected. Stale builder quote: [planId].tsx:69 returns before setQuote(null) when items is empty."
+}

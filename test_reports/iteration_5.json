@@ -1,0 +1,42 @@
+{
+  "summary": "Retest of iteration 4 fixes. Backend: the 22 iter4 regression tests all pass (FIX 1 included: an admin-assigned membership on a plan defined only by items now covers the booking), and 17 of the 19 new iter5 validation tests pass. Frontend (375x667): FIX 2 works (deselecting all services clears the quote, shows 'Choose at least one service.' and disables Continue). FIX 3 works (the 503 'Online payments are not configured yet...' message shows in membership-footer-error, inside the viewport above Pay). The LOW fixes are verified: the heading reads 'How many bathroom(s)?' and the 'Additional bathroom' add-on is inactive, so the step shows 'No add-ons'. Regression passes: the Membership tab shows the plan card and custom-membership-card; the member's covered booking with 2 units shows 'Covered' plus ₹338 for the extra bathroom; the admin plan editor shows the item-validation and invalid-JSON errors. Two issues remain: a non-numeric plan item units value returns 500 instead of 400, and an unknown service_id in items is accepted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/admin/catalog/plans", "issue": "items[].units='abc' (or a non-numeric visits_per_month) returns 500. admin.py:248 calls int()/float() outside the try block of coerce(), so the ValueError is not caught (backend log: invalid literal for int() with base 10: 'abc')."},
+      {"endpoint": "POST/PUT /api/admin/catalog/plans", "issue": "items[].service_id is not checked against the services collection. An unknown or inactive id is accepted (200), and the plan then gives zero entitlements and no covered bookings."},
+      {"endpoint": "POST /api/memberships/quote", "issue": "min_units is not enforced. membership_engine.py:114 checks only max_units."},
+      {"endpoint": "GET /api/membership", "issue": "The member's entitlement has name '' (legacy membership entitlement has no service name)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Builder service init", "issue": "New items always start at units: 1 (membership/[planId].tsx:57 and :83) instead of max(1, s.min_units), so a service with min_units > 1 starts below its minimum. The minus button respects min_units but the initial value does not. Not reproducible with seed data, where min_units is 1.", "testID": "builder-units-<sid>", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/membership/custom", "issues": ["The error text appears twice (membership-error in the scroll view and membership-footer-error); keep only the footer copy.", "On the review step with no household, Pay is disabled and nothing explains why; add a hint such as 'Add a household to continue'."]},
+      {"screen": "Tab bar", "issues": ["The 'Membership' tab label is cut off to 'Membersh…' at 375px width."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter5_validation.py", "/app/backend/tests/test_iter4_membership_flow.py", "/app/backend/tests/test_iter4_admin_items_plan.py", "/app/test_reports/pytest/pytest_iter5_validation.xml", "/app/test_reports/pytest/pytest_iter5_regression.xml"],
+  "action_items": [
+    "MEDIUM: admin.py coerce(): wrap the items units/visits_per_month int()/float() checks in try/except and return 400 (units='abc' currently gives 500)",
+    "LOW: validate that items[].service_id refers to an existing, active service in create/update plan",
+    "LOW: builder: start new items at max(1, s.min_units) and enforce min_units in quote_membership",
+    "LOW: remove the duplicate membership-error in the scroll view; add a hint when Pay is disabled because no household is chosen; shorten or fit the 'Membership' tab label"
+  ],
+  "critical_code_review_comments": [
+    "admin.py:248: int(it.get('units')) runs outside the try block of coerce(), which is the cause of the 500",
+    "catalog_plans now skips broken plans (try/except plus logger.error); verified with a broken TEST plan inserted directly into the DB (returns 200 and the plan is excluded)",
+    "create_admin_membership now builds included_service_ids from the quote entitlements (FIX 1 verified)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter5_validation.py"],
+  "success_rate": {"backend": "95% (39/41: 22/22 iter4 regression + 17/19 iter5 validation)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and cleaned up: the TEST_UI_Home household for tester@example.com (deleted), TEST_Val_* plans (archived), and the TEST_broken_* plan inserted directly into the DB (deleted by id). The iter4 admin-items test creates a TEST_ItemsPlan customer on every run, and these users are left behind. The member's visit balance is unchanged (used 1, remaining 1).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "frontend/.env uses EXPO_PUBLIC_BACKEND_URL (no EXPO_BACKEND_URL key); the tests fall back to it. Run: cd /app/backend && pytest tests/test_iter4_membership_flow.py tests/test_iter4_admin_items_plan.py tests/test_iter5_validation.py -n 0. The broken-plan test loads MONGO_URL via dotenv without printing it. Seed plan id is 90afc30c-1ba5-4a0d-84c0-e6482cc6bffb. The non-member has no household by default. The PIN input accepts page.fill on [data-testid=login-pin-input].",
+  "rca_of_issue": "500 on non-numeric units: coerce() handles type coercion only for top-level fields. Its post-validation of items calls int()/float() on raw values outside the try/except, so a ValueError reaches the global handler. Fix: catch (TypeError, ValueError) there and raise HTTPException(400)."
+}

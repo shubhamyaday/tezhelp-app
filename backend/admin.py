@@ -211,13 +211,14 @@ FIELDS = {
     "services": {"name": str, "description": str, "category": str, "price": float, "gst_rate": float, "duration_mins": int,
                  "image_url": str, "includes": list, "instructions": str, "active": bool, "one_time_enabled": bool,
                  "min_lead_hours": int, "slot_capacity": int, "available_weekdays": list, "blocked_dates": list,
-                 "unit_label": str, "sort": int},
+                 "unit_label": str, "sort": int, "min_units": int, "max_units": int},
     "addons": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_mins": int, "max_qty": int,
                "service_ids": list, "plan_ids": list, "member_only": bool, "active": bool, "sort": int},
     "plans": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_days": int, "billing_label": str,
               "visits_per_cycle": int, "included_service_ids": list, "complimentary": list, "benefits": list, "terms": str,
               "renewal_rule": str, "renewal_window_days": int, "cancel_cutoff_hours": int, "reschedule_cutoff_hours": int,
-              "household_bound": bool, "active": bool, "sort": int},
+              "household_bound": bool, "active": bool, "sort": int, "items": list, "commitment_months": int, "billing": str,
+              "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list},
 }
 REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans": ["name", "price", "duration_days", "visits_per_cycle"]}
 
@@ -243,6 +244,19 @@ def coerce(entity: str, data: dict) -> dict:
             raise HTTPException(400, f"Invalid value for {k}")
     if "complimentary" in out:
         out["complimentary"] = [c if isinstance(c, dict) else {"name": str(c), "description": ""} for c in out["complimentary"]]
+    for it in out.get("items", []):
+        try:
+            ok = isinstance(it, dict) and bool(it.get("service_id")) and int(it.get("units", 0) or 0) >= 1 and float(it.get("visits_per_month", 0) or 0) > 0
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise HTTPException(400, "Each plan item needs service_id, units (≥1) and visits_per_month (>0)")
+        it["units"], it["visits_per_month"] = int(it["units"]), float(it["visits_per_month"])
+    for p in out.get("products", []):
+        if not isinstance(p, dict) or not p.get("id") or not p.get("name"):
+            raise HTTPException(400, "Each product needs id and name")
+    if "billing" in out and out["billing"] not in ("monthly", "upfront"):
+        raise HTTPException(400, "Billing must be monthly or upfront")
     if "gst_rate" in out and out["gst_rate"] > 28:
         raise HTTPException(400, "GST rate looks too high")
     return out
@@ -309,6 +323,16 @@ async def create_admin_membership(admin: dict | None, body: AdminMembershipIn, s
          "visits_total": int(plan.get("visits_per_cycle", 1)), "visits_used_offset": max(0, body.visits_used), "renewals": 0,
          "renewal_order_ids": [], "source": source, "concierge_enabled": True,
          "history": [{"at": now_iso(), "event": f"activated by {source}"}], "created_at": now_iso()}
+    try:
+        from backend.membership_engine import quote_membership
+    except ModuleNotFoundError:
+        from membership_engine import quote_membership
+    q = await quote_membership(plan["id"], None)
+    m["entitlements"] = q["entitlements"]
+    m["plan_snapshot"]["included_service_ids"] = [e["service_id"] for e in q["entitlements"]]
+    m["plan_snapshot"]["visits_per_cycle"] = sum(e["visits_total"] for e in q["entitlements"])
+    m["visits_total"] = sum(e["visits_total"] for e in q["entitlements"]) or m["visits_total"]
+    m["end_date"] = (start + timedelta(days=q["period_days"] - 1)).isoformat()
     await db.memberships.insert_one(m)
     await notify(body.user_id, "membership", "Membership active", f"{plan['name']} is active until {m['end_date']}.", "/(tabs)/membership", push=False)
     await audit(admin, "membership_created", "membership", m["id"], {"source": source})
@@ -481,6 +505,14 @@ async def settings_get(admin: dict = A):
 async def settings_put(body: dict, admin: dict = A):
     allowed = set(DEFAULT_SETTINGS) - {"id"}
     data = {k: v for k, v in body.items() if k in allowed}
+    if "custom_membership" in data:
+        cm = data["custom_membership"]
+        if not isinstance(cm, dict):
+            raise HTTPException(400, "Custom membership rules must be a JSON object")
+        for key, need in (("frequencies", ("key", "label", "visits_per_month")), ("commitments", ("months", "label")),
+                          ("products", ("id", "name")), ("complimentary", ("name",))):
+            if key in cm and (not isinstance(cm[key], list) or any(not isinstance(x, dict) or any(n not in x for n in need) for x in cm[key])):
+                raise HTTPException(400, f"custom_membership.{key}: each entry needs {', '.join(need)}")
     if "slot_times" in data:
         import re as _re
         if not all(_re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in data["slot_times"]):

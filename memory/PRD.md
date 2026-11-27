@@ -51,3 +51,10 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - Sessions effectively permanent (10y) — revoked only by logout, PIN reset or deactivation
 - Lockout per account + client IP; backend split: auth_routes.py, tez.py, csv_import.py, seed.py
 - Testing iteration 3: all fixes pass; per-account limit made per-client afterwards
+
+## Razorpay payments + membership autopay (Nov 2026)
+- Keys in backend env: RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET (preview = test slot, production = live slot)
+- One-time bookings and upfront memberships use Razorpay Orders; monthly-billed memberships use Razorpay Subscriptions (UPI Autopay/card/eMandate), total_count = commitment months (60 for 1-month open-ended)
+- Endpoints: /api/memberships/autopay/verify, /api/memberships/autopay/cancel, webhook /api/webhooks/razorpay (also /api/payments/webhook)
+- Webhook: subscription.charged activates/renews idempotently per payment id; halted/cancelled/completed update membership.autopay.status
+- Server blocks manual renewal while autopay is active

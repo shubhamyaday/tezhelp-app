@@ -19,7 +19,7 @@ export function usePayment() {
     const current = order;
     const resolve = resolver.current;
     if (r.type === "failed") {
-      if (current) api("/payments/failed", { body: { razorpay_order_id: current.order_id, reason: r.reason } }).catch(() => {});
+      if (current?.order_id) api("/payments/failed", { body: { razorpay_order_id: current.order_id, reason: r.reason } }).catch(() => {});
       setOrder(null);
       resolver.current = null;
       return resolve?.({ status: "failed", reason: r.reason });
@@ -28,7 +28,9 @@ export function usePayment() {
     resolver.current = null;
     if (r.type === "dismiss") return resolve?.({ status: "dismissed" });
     try {
-      const result = await api("/payments/verify", { body: { razorpay_payment_id: r.razorpay_payment_id, razorpay_order_id: r.razorpay_order_id, razorpay_signature: r.razorpay_signature } });
+      const result = current?.subscription_id
+        ? await api("/memberships/autopay/verify", { body: { razorpay_payment_id: r.razorpay_payment_id, razorpay_subscription_id: current.subscription_id, razorpay_signature: r.razorpay_signature } })
+        : await api("/payments/verify", { body: { razorpay_payment_id: r.razorpay_payment_id, razorpay_order_id: r.razorpay_order_id, razorpay_signature: r.razorpay_signature } });
       resolve?.({ status: "paid", result });
     } catch (e: any) {
       resolve?.({ status: "failed", reason: e.message });

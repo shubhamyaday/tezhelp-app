@@ -1,0 +1,48 @@
+{
+  "summary": "Tested the Razorpay one-time payment and membership autopay flows. Backend: 12 of 12 new tests in test_iter6_razorpay_autopay.py pass. A paid booking returns a real order_ (rzp_test key, correct paise amount). /payments/verify rejects a bad signature with 400. Monthly membership purchase returns sub_ and is idempotent on idempotency_key. Upfront billing returns order_. autopay/verify returns 400 for a bad signature and 404 for another user's subscription. The webhook rejects an invalid signature with 400. A signed subscription.charged event activates the membership with autopay active. A duplicate payment id does not extend the membership. A second payment id adds 30 days to end_date and adds visits. subscription.halted sets autopay to halted and sends the 'Autopay payment failed' notification. autopay/cancel returns 200 and sets autopay to cancelled, and a second call returns 404. The member account is unchanged. Regression: 39 of 41 tests pass. One iter4 test still expected the old 503 and was updated. The other failure is the known iter5 issue: an unknown service_id in plan items is accepted. Frontend (375x667): the review step shows membership-autopay-note and the 'Set up autopay ₹358.96' button. Tapping it opened the Razorpay Checkout.js iframe for the subscription, offering Cards and EMandate; no payment was completed. After a signed webhook activation, the Membership tab showed membership-autopay-status 'On · ₹358.96/month' and membership-cancel-autopay-button. Tapping Cancel showed a toast and changed the row to 'Off'. No deprecated Expo packages were detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/webhooks/razorpay", "issue": "A correctly signed but malformed payload returns 500: a body that is not JSON, or payment.captured with an empty payload. The event id is stored in webhook_events before the event is processed, so if the handler throws, Razorpay's retry is dropped as a duplicate and the event is lost. Store or mark the event as processed only after the handler succeeds, and wrap parsing in try/except that returns 400."},
+      {"endpoint": "POST /api/memberships/purchase (renewal)", "issue": "The backend does not block a manual renewal while autopay is active. Inside the 7-day window, the same plan/config falls into the one-time order path, so the customer can pay twice for the same period. Only the UI hides the Renew button. Return 409 when current.autopay.status == 'active'."},
+      {"endpoint": "record_autopay_charge / activate_membership", "issue": "Activation from subscription.charged does not check for another active membership. A user who has a pending subscription and also pays an upfront order, or opens two subscriptions with different idempotency keys, can end up with two active memberships."},
+      {"endpoint": "POST /api/admin/catalog/plans (from iter5)", "issue": "An unknown service_id in plan items is still accepted (200 instead of 400)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Membership tab Renew button", "issue": "router.push(`/membership/${m.plan_id}`) goes to /membership/null for custom memberships, because plan_id is null (confirmed in the DB). The checkout then fails with 'This plan is no longer available.' This matters now because members whose autopay is cancelled or halted must renew manually. Fix: m.plan_id || 'custom'. Reference: app/(tabs)/membership.tsx:118", "testID": "membership-renew-button", "priority": "MEDIUM"},
+      {"component": "Cancel autopay", "issue": "One tap cancels the mandate with no confirmation dialog. Reference: app/(tabs)/membership.tsx:70-77", "testID": "membership-cancel-autopay-button", "priority": "LOW"},
+      {"component": "Halted autopay", "issue": "When autopay.status is halted, the row says 'Payment failed — renew manually' but no cancel button is shown, although the backend accepts cancel for halted. The Renew button appears only when renewal_due is set, so a halted member may have no action available.", "testID": "membership-autopay-status", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Checkout failure then retry", "issue": "On payment.failed, usePayment sets the order to null and resolves the payment as failed. Razorpay keeps its sheet open on web, so if the user retries and succeeds, the handler still verifies the payment but resolver.current is null. The UI never shows success; the webhook covers it on the server. On native, the WebView modal unmounts on the first failure, which contradicts the comment 'Razorpay lets the user retry inside the sheet'. References: src/usePayment.tsx:21-26, src/components/RazorpayCheckout.tsx:82", "affected_testIDs": ["membership-pay-button", "razorpay-checkout"]}
+    ],
+    "design_issues": [
+      {"screen": "Membership review footer", "issues": ["The 'Set up autopay ₹358.96' label wraps onto 2 lines inside the 205px flex:2 button at 375px width. Shorten it to 'Autopay ₹358.96' or put the amount on a separate line."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter6_razorpay_autopay.py", "/app/test_reports/pytest/pytest_iter6.xml"],
+  "action_items": [
+    "Fix the Renew button route for custom memberships: m.plan_id || 'custom' (app/(tabs)/membership.tsx:118)",
+    "Webhook: record the event id only after successful processing, and return 400 (not 500) for malformed signed payloads",
+    "Block manual renewal or purchase on the backend while autopay is active (409)",
+    "Guard autopay activation against an existing active membership",
+    "Add a confirmation dialog before cancelling autopay, and allow cancel or renew when autopay is halted",
+    "Handle a Razorpay success that arrives after a payment.failed callback (keep the resolver until the modal is dismissed)",
+    "Still open from iter5: reject an unknown service_id in admin plan items"
+  ],
+  "critical_code_review_comments": [
+    "rzp_plan_id caches Razorpay plans by amount only, so a later membership with the same price reuses the first plan's description. Cosmetic.",
+    "subscription.pending is mapped to 'halted', so the UI says 'Payment failed' while Razorpay is still retrying. Consider a separate 'pending' state.",
+    "On native, the onMessage JSON.parse in RazorpayCheckout has no try/catch."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter6_razorpay_autopay.py (new)", "/app/backend/tests/test_iter4_membership_flow.py (test_purchase_nonmember now expects sub_ instead of 503)", "/app/memory/test_credentials.md (Payments section updated)"],
+  "success_rate": {"backend": "100% of the new iter6 tests (12/12); 39/41 regression (one stale test updated, one known iter5 issue)", "frontend": "100% of the requested flows"},
+  "seed_data_creation": "Created TEST_AutopayHome and TEST_UIHome households for tester@example.com; both are archived. The test memberships created by webhook activation are set to status cancelled. The Razorpay test subscriptions were cancelled through the API where autopay was activated. Others remain in 'created' state on Razorpay test. The member +12015550142 was not changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_iter6_razorpay_autopay.py -n 0. The hook() helper signs webhooks with RAZORPAY_WEBHOOK_SECRET loaded via dotenv (never printed). Membership cleanup is done through pymongo (status=cancelled), because the API has no customer-side cancel. Checkout on web renders iframe.razorpay-checkout-frame. Do not complete real payments; activate memberships with a signed subscription.charged webhook instead.",
+  "rca_of_issue": "The renew button bug happens because custom memberships store plan_id=None, and the tab builds the route from m.plan_id without a fallback to 'custom'."
+}

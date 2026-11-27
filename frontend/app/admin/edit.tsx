@@ -8,11 +8,12 @@ import { api } from "@/src/api";
 import { space, useTheme } from "@/src/theme";
 import { Button, Chip, Header, Input, Loading, T, toast } from "@/src/ui";
 
-type F = { k: string; label: string; t: "text" | "multi" | "num" | "bool" | "lines" | "services" | "plans" | "weekdays" | "comp" };
+type F = { k: string; label: string; t: "text" | "multi" | "num" | "bool" | "lines" | "services" | "plans" | "weekdays" | "comp" | "json" };
 const FORMS: Record<string, F[]> = {
   services: [
     { k: "name", label: "Service name", t: "text" }, { k: "description", label: "Description", t: "multi" }, { k: "category", label: "Category", t: "text" },
-    { k: "price", label: "Price (₹, before GST)", t: "num" }, { k: "gst_rate", label: "GST %", t: "num" }, { k: "unit_label", label: "Price unit label (e.g. per bathroom)", t: "text" },
+    { k: "price", label: "Price (₹, before GST)", t: "num" }, { k: "gst_rate", label: "GST %", t: "num" }, { k: "unit_label", label: "Unit name (bathroom, kitchen, kg, item…)", t: "text" },
+    { k: "min_units", label: "Minimum units per booking", t: "num" }, { k: "max_units", label: "Maximum units per booking", t: "num" },
     { k: "duration_mins", label: "Duration (minutes)", t: "num" }, { k: "image_url", label: "Image URL", t: "text" },
     { k: "includes", label: "What's included (one per line)", t: "lines" }, { k: "instructions", label: "Service instructions", t: "multi" },
     { k: "min_lead_hours", label: "Minimum booking notice (hours)", t: "num" }, { k: "slot_capacity", label: "Bookings per slot (0 = global setting)", t: "num" },
@@ -28,12 +29,17 @@ const FORMS: Record<string, F[]> = {
   plans: [
     { k: "name", label: "Plan name", t: "text" }, { k: "description", label: "Description", t: "multi" }, { k: "price", label: "Price (₹, before GST)", t: "num" },
     { k: "gst_rate", label: "GST %", t: "num" }, { k: "duration_days", label: "Billing duration (days)", t: "num" }, { k: "billing_label", label: "Billing label (e.g. month)", t: "text" },
-    { k: "visits_per_cycle", label: "Visits per billing period", t: "num" }, { k: "included_service_ids", label: "Included services", t: "services" },
+    { k: "items", label: 'Included services (JSON: [{"service_id":"…","units":1,"visits_per_month":1}])', t: "json" },
+    { k: "commitment_months", label: "Commitment (months)", t: "num" }, { k: "billing", label: "Billing structure: monthly or upfront", t: "text" },
+    { k: "customizable", label: "Customers can customise services, units & frequency", t: "bool" },
+    { k: "discount_pct", label: "Extra discount % when customised", t: "num" },
+    { k: "products", label: 'Products/tools (JSON: [{"id":"kit","name":"Microfibre kit","price_per_month":0}])', t: "json" },
+    { k: "visits_per_cycle", label: "Legacy: visits per period", t: "num" }, { k: "included_service_ids", label: "Included services", t: "services" },
     { k: "complimentary", label: "Complimentary services (one per line: Name — description)", t: "comp" }, { k: "benefits", label: "Benefits (one per line)", t: "lines" },
     { k: "terms", label: "Terms", t: "multi" }, { k: "renewal_rule", label: "Renewal rule shown to customers", t: "multi" },
     { k: "renewal_window_days", label: "Renewal opens (days before end)", t: "num" }, { k: "cancel_cutoff_hours", label: "Cancel cut-off (hours)", t: "num" },
     { k: "reschedule_cutoff_hours", label: "Reschedule cut-off (hours)", t: "num" }, { k: "household_bound", label: "Visits only at the membership household", t: "bool" },
-    { k: "active", label: "Enabled (visible to customers)", t: "bool" }, { k: "sort", label: "Sort order", t: "num" },
+    { k: "active", label: "Published (visible to customers)", t: "bool" }, { k: "archived", label: "Archived", t: "bool" }, { k: "sort", label: "Sort order", t: "num" },
   ],
 };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -58,7 +64,7 @@ export default function EditEntity() {
       const init: any = {};
       fields.forEach((f) => {
         const raw = cur?.[f.k];
-        init[f.k] = f.t === "lines" ? (raw || []).join("\n") : f.t === "comp" ? (raw || []).map((c: any) => (c.description ? `${c.name} — ${c.description}` : c.name)).join("\n") : f.t === "num" ? (raw ?? "") + "" : raw ?? (["services", "plans", "weekdays"].includes(f.t) ? [] : f.t === "bool" ? false : "");
+        init[f.k] = f.t === "json" ? JSON.stringify(raw ?? [], null, 1) : f.t === "lines" ? (raw || []).join("\n") : f.t === "comp" ? (raw || []).map((c: any) => (c.description ? `${c.name} — ${c.description}` : c.name)).join("\n") : f.t === "num" ? (raw ?? "") + "" : raw ?? (["services", "plans", "weekdays"].includes(f.t) ? [] : f.t === "bool" ? false : "");
       });
       setV(init);
     })().catch((e) => toast(e.message, "error"));
@@ -70,7 +76,8 @@ export default function EditEntity() {
       const body: any = {};
       fields.forEach((f) => {
         const x = v[f.k];
-        if (f.t === "num") body[f.k] = x === "" ? undefined : Number(x);
+        if (f.t === "json") { try { body[f.k] = JSON.parse(x || "[]"); } catch { throw new Error(`${f.label.split(" (")[0]}: invalid JSON`); } }
+        else if (f.t === "num") body[f.k] = x === "" ? undefined : Number(x);
         else if (f.t === "lines") body[f.k] = x.split("\n").map((l: string) => l.trim()).filter(Boolean);
         else if (f.t === "comp") body[f.k] = x.split("\n").map((l: string) => l.trim()).filter(Boolean).map((l: string) => { const [n, ...d] = l.split("—"); return { name: n.trim(), description: d.join("—").trim() }; });
         else body[f.k] = x;
@@ -107,7 +114,7 @@ export default function EditEntity() {
                 </View>
               );
             }
-            return <Input key={f.k} testID={`edit-${f.k}`} label={f.label} value={v[f.k]} onChangeText={(x) => setV({ ...v, [f.k]: x })} multiline={["multi", "lines", "comp"].includes(f.t)} keyboardType={f.t === "num" ? "decimal-pad" : "default"} autoCapitalize={f.k === "image_url" ? "none" : "sentences"} />;
+            return <Input key={f.k} testID={`edit-${f.k}`} label={f.label} value={v[f.k]} onChangeText={(x) => setV({ ...v, [f.k]: x })} multiline={["multi", "lines", "comp", "json"].includes(f.t)} autoCorrect={f.t !== "json"} keyboardType={f.t === "num" ? "decimal-pad" : "default"} autoCapitalize={f.k === "image_url" || f.t === "json" || f.k === "billing" ? "none" : "sentences"} />;
           })}
           <Button testID="edit-save-button" title="Save" loading={saving} onPress={save} />
         </KeyboardAwareScrollView>

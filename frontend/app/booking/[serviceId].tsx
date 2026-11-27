@@ -11,7 +11,7 @@ import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Button, Card, ErrorView, Footer, Header, Icon, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 
-const STEPS = ["Household", "Date & time", "Add-ons", "Summary"];
+const STEPS = ["Household", "Date & time", "Units & add-ons", "Summary"];
 
 export function PriceBreakdown({ q }: { q: any }) {
   const { colors } = useTheme();
@@ -42,6 +42,7 @@ export default function BookingWizard() {
   const [date, setDate] = useState<string>();
   const [slot, setSlot] = useState<string>();
   const [qty, setQty] = useState<Record<string, number>>({});
+  const [units, setUnits] = useState(1);
   const [quote, setQuote] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,9 +67,9 @@ export default function BookingWizard() {
   useEffect(() => {
     if (step < 2 || !hid) return;
     setQuote(null);
-    api("/bookings/quote", { body: { service_id: serviceId, household_id: hid, addons, date, slot, use_membership: true } })
+    api("/bookings/quote", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true } })
       .then(setQuote).catch((e) => setError(e.message));
-  }, [step, hid, addons, date, slot]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, hid, addons, units, date, slot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready) return <Loading />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: `/booking/${serviceId}` } }} />;
@@ -79,7 +80,7 @@ export default function BookingWizard() {
     setBusy(true);
     setError("");
     try {
-      const r = await api("/bookings", { body: { service_id: serviceId, household_id: hid, addons, date, slot, use_membership: true, idempotency_key: idem.current } });
+      const r = await api("/bookings", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, idempotency_key: idem.current } });
       let payment = r.payment;
       while (payment) {
         const out = await pay(payment);
@@ -134,6 +135,19 @@ export default function BookingWizard() {
               <T v="small" color={colors.muted}>{quote.membership_note}{quote.visits_remaining != null ? ` · ${quote.visits_remaining} visit(s) remaining` : ""}</T>
             </Card>
           ) : null}
+          <Card testID="booking-units-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="h3">How many {service.unit_label ? `${service.unit_label}(s)` : "units"}?</T>
+              <T v="small" color={colors.muted}>{money(service.price)} per {service.unit_label || "unit"} + {service.gst_rate}% GST</T>
+            </View>
+            <Pressable testID="units-minus" disabled={units <= (service.min_units || 1)} onPress={() => setUnits(units - 1)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", opacity: units <= (service.min_units || 1) ? 0.4 : 1 }}>
+              <Icon name="minus" size={16} color={colors.brandPrimary} />
+            </Pressable>
+            <T v="h2" testID="units-value">{units}</T>
+            <Pressable testID="units-plus" disabled={units >= (service.max_units || 10)} onPress={() => setUnits(units + 1)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", opacity: units >= (service.max_units || 10) ? 0.4 : 1 }}>
+              <Icon name="plus" size={16} color={colors.onBrandPrimary} />
+            </Pressable>
+          </Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ flex: 1, gap: 2 }}>
               <T v="h2">Add-ons</T>

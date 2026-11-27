@@ -179,6 +179,7 @@ DEFAULT_SETTINGS = {
     ],
     "terms_text": "By using Tez you agree to TezHelp's terms of service. Memberships are billed in advance for the billing period shown. Unused visits do not roll over unless stated in your plan. Cancellations made before the cut-off time are refunded to the original payment method.",
     "privacy_text": "TezHelp stores your name, mobile number, email and household address only to deliver and coordinate your household care services. We never sell your data. You can request deletion of your account by contacting support.",
+    "custom_membership": {},
     "reminder_rules": [
         {"type": "visit_due", "enabled": True, "days_after_start": 7, "max_per_period": 2,
          "title": "Your monthly visit is waiting", "body": "Hi {name}, you have {remaining} visit(s) left on {plan}. Pick a slot that suits you.", "channels": ["in_app", "push"]},
@@ -315,9 +316,17 @@ async def membership_view(m: dict) -> dict:
     used = await visits_used(m) + int(m.get("visits_used_offset", 0))
     total = int(m.get("visits_total", 0))
     plan = m.get("plan_snapshot", {})
-    remaining = max(0, total - used)
+    ents = m.get("entitlements") or [{"service_id": sid, "name": "", "units_per_visit": 1, "visits_total": total}
+                                     for sid in plan.get("included_service_ids", [])[:1]]
+    out_ents = []
+    for i, e in enumerate(ents):
+        u = await db.bookings.count_documents({"membership_id": m["id"], "covered": True, "service_id": e["service_id"], **active_booking_filter()})
+        if i == 0:
+            u += int(m.get("visits_used_offset", 0))
+        out_ents.append({**e, "visits_used": u, "visits_remaining": max(0, int(e["visits_total"]) - u)})
+    remaining = sum(e["visits_remaining"] for e in out_ents) if m.get("entitlements") else max(0, total - used)
     days_left = (date.fromisoformat(m["end_date"]) - today_ist()).days
-    return {**m, "visits_used": used, "visits_remaining": remaining, "days_left": days_left,
+    return {**m, "entitlements": out_ents, "visits_used": used, "visits_remaining": remaining, "days_left": days_left,
             "renewal_due": days_left <= 7, "plan_name": plan.get("name"),
             "next_eligible_visit": "Available now" if remaining > 0 and m["status"] == "active" else f"From {m['end_date']}"}
 

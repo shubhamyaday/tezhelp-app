@@ -5,16 +5,18 @@ import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { useTheme } from "@/src/theme";
 import { Loading } from "@/src/ui";
 
-export type CheckoutOrder = { key_id: string; order_id: string; amount: number; currency: string; description: string; prefill?: any };
+export type CheckoutOrder = { key_id: string; order_id?: string; subscription_id?: string; amount: number; currency: string; description: string; prefill?: any };
 export type CheckoutResult =
-  | { type: "success"; razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }
+  | { type: "success"; razorpay_payment_id: string; razorpay_order_id?: string; razorpay_subscription_id?: string; razorpay_signature: string }
   | { type: "dismiss" }
   | { type: "failed"; reason: string };
 
 const BRAND = "#034C33"; // Razorpay modal accent must stay brand green
 
 function options(o: CheckoutOrder) {
-  return { key: o.key_id, amount: o.amount, currency: o.currency, name: "TezHelp", description: o.description, order_id: o.order_id, prefill: o.prefill, theme: { color: BRAND } };
+  const base = { key: o.key_id, name: "TezHelp", description: o.description, prefill: o.prefill, theme: { color: BRAND } };
+  // Autopay: the Razorpay subscription fixes the amount, so only subscription_id is passed.
+  return o.subscription_id ? { ...base, subscription_id: o.subscription_id, recurring: 1 } : { ...base, amount: o.amount, currency: o.currency, order_id: o.order_id };
 }
 
 function html(o: CheckoutOrder) {
@@ -49,9 +51,13 @@ async function loadWebScript() {
 export default function RazorpayCheckout({ order, onResult }: { order: CheckoutOrder | null; onResult: (r: CheckoutResult) => void }) {
   const { colors } = useTheme();
   const done = useRef(false);
+  const lastFail = useRef("");
+  // A failed attempt keeps the sheet open for retry; closing it afterwards reports the last failure.
+  const settleDismiss = () => onResult(lastFail.current ? { type: "failed", reason: lastFail.current } : { type: "dismiss" });
 
   useEffect(() => {
     done.current = false;
+    lastFail.current = "";
     if (!order || Platform.OS !== "web") return;
     (async () => {
       try {
@@ -59,12 +65,9 @@ export default function RazorpayCheckout({ order, onResult }: { order: CheckoutO
         const rzp = new (window as any).Razorpay({
           ...options(order),
           handler: (r: any) => onResult({ type: "success", ...r }),
-          modal: { ondismiss: () => !done.current && onResult({ type: "dismiss" }) },
+          modal: { ondismiss: () => !done.current && settleDismiss() },
         });
-        rzp.on("payment.failed", (r: any) => {
-          done.current = true;
-          onResult({ type: "failed", reason: r?.error?.description || "Payment failed" });
-        });
+        rzp.on("payment.failed", (r: any) => { lastFail.current = r?.error?.description || "Payment failed"; });
         rzp.open();
       } catch (e: any) {
         onResult({ type: "failed", reason: e.message });
@@ -77,13 +80,14 @@ export default function RazorpayCheckout({ order, onResult }: { order: CheckoutO
   const onMessage = (e: WebViewMessageEvent) => {
     if (done.current) return;
     const m = JSON.parse(e.nativeEvent.data);
-    if (m.type === "failed") return onResult(m); // Razorpay lets the user retry inside the sheet
+    if (m.type === "failed") { lastFail.current = m.reason; return; }
     done.current = true;
+    if (m.type === "dismiss") return settleDismiss();
     onResult(m);
   };
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => onResult({ type: "dismiss" })}>
+    <Modal visible animationType="slide" onRequestClose={settleDismiss}>
       <View style={{ flex: 1, backgroundColor: colors.surface }} testID="razorpay-checkout">
         <WebView
           originWhitelist={["*"]}

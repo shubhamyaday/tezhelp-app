@@ -23,6 +23,7 @@ try:
     from backend.admin import admin_router, run_reminders
     from backend.csv_import import csv_router
     from backend.tez import tez_router
+    from backend.membership_engine import activate_membership, membership_router
 except ModuleNotFoundError:
     from core import *  # noqa
     from auth_routes import auth_router, normalize_email, public_user
@@ -31,6 +32,7 @@ except ModuleNotFoundError:
     from admin import admin_router, run_reminders
     from csv_import import csv_router
     from tez import tez_router
+    from membership_engine import activate_membership, membership_router
 
 app = FastAPI(title="Tez API")
 
@@ -87,7 +89,7 @@ async def register_push(body: PushIn, user: dict = Depends(current_user)):
 
 # ================================================================== CATALOG (public)
 def public_service(s: dict) -> dict:
-    return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins",
+    return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
                                   "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort")}
 
 
@@ -121,7 +123,19 @@ async def eligible_addons(service: dict, membership: dict | None) -> list[dict]:
 
 @api.get("/catalog/plans")
 async def catalog_plans():
-    plans = await db.plans.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(50)
+    try:
+        from backend.membership_engine import quote_membership
+    except ModuleNotFoundError:
+        from membership_engine import quote_membership
+    plans = await db.plans.find({"active": True, "archived": {"$ne": True}}, {"_id": 0}).sort("sort", 1).to_list(50)
+    ok = []
+    for p in plans:
+        try:
+            p["quote"] = await quote_membership(p["id"], None)
+            ok.append(p)
+        except Exception as e:  # a misconfigured plan must never break the catalogue
+            logger.error(f"plan {p['id']} quote failed: {e}")
+    plans = ok
     svc = {s["id"]: s["name"] async for s in db.services.find({}, {"id": 1, "name": 1})}
     for p in plans:
         p["included_services"] = [{"id": i, "name": svc.get(i, "Service")} for i in p.get("included_service_ids", [])]
@@ -213,6 +227,7 @@ class QuoteIn(BaseModel):
     service_id: str
     household_id: str
     addons: List[AddonSel] = []
+    units: int = Field(default=1, ge=1, le=50)
     use_membership: bool = True
     date: Optional[str] = None
     slot: Optional[str] = None
@@ -241,8 +256,8 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             note = "This service is not included in your membership."
         elif m["status"] != "active":
             note = "Your membership is paused."
-        elif mv["visits_remaining"] <= 0:
-            note = "You have used all visits for this period."
+        elif next((e["visits_remaining"] for e in mv["entitlements"] if e["service_id"] == service["id"]), mv["visits_remaining"]) <= 0:
+            note = "You have used all visits of this service for this period."
         elif body.date and body.date > m["end_date"]:
             note = f"Your membership is valid until {m['end_date']}. Pick an earlier date to use a covered visit."
         elif plan.get("household_bound", True) and m.get("household_id") and m["household_id"] != household["id"]:
@@ -252,7 +267,18 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             note = "Covered by your membership."
     if not covered and not service.get("one_time_enabled", True):
         raise HTTPException(400, note or "This service is available to members only.")
-    lines = [line(service["name"], service["price"], 1, service.get("gst_rate", 0), "service", covered, service["id"])]
+    lo, hi = int(service.get("min_units") or 1), int(service.get("max_units") or 10)
+    if not lo <= body.units <= hi:
+        raise HTTPException(400, f"Choose between {lo} and {hi} {service.get('unit_label') or 'units'}")
+    unit = service.get("unit_label") or "unit"
+    covered_units = 0
+    if covered:
+        ent = next((e for e in mv["entitlements"] if e["service_id"] == service["id"]), None)
+        covered_units = min(body.units, int((ent or {}).get("units_per_visit", 1)))
+    lines = [line(f"{service['name']} · {covered_units or body.units} {unit}(s)", service["price"], covered_units or body.units,
+                  service.get("gst_rate", 0), "service", covered, service["id"])]
+    if covered and body.units > covered_units:
+        lines.append(line(f"Extra {unit}(s) beyond membership", service["price"], body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"]))
     eligible = {a["id"]: a for a in await eligible_addons(service, m)}
     for sel in body.addons:
         a = eligible.get(sel.id)
@@ -264,7 +290,7 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     q = totals(lines)
     return {**q, "service": public_service(service), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
-            "visits_remaining": mv["visits_remaining"] if mv else None,
+            "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units,
             "duration_mins": int(service.get("duration_mins") or 0)}
 
 
@@ -456,12 +482,6 @@ async def reschedule_booking(bid: str, body: RescheduleIn, user: dict = Depends(
 
 
 # ================================================================== MEMBERSHIP
-class PurchaseIn(BaseModel):
-    plan_id: str
-    household_id: str
-    idempotency_key: str = Field(min_length=8, max_length=128)
-
-
 @api.get("/membership")
 async def my_membership(user: dict = Depends(current_user)):
     m = await active_membership(user["id"])
@@ -477,74 +497,6 @@ async def my_membership(user: dict = Depends(current_user)):
     return {"membership": {**mv, "household": hh,
                            "included_services": [{"id": i, "name": svc.get(i, "Service")} for i in m["plan_snapshot"].get("included_service_ids", [])]},
             "bookings": bookings, "addon_opportunities": addon_ops, "history": history}
-
-
-@api.post("/memberships/purchase")
-async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_user)):
-    plan = await db.plans.find_one({"id": body.plan_id, "active": True}, {"_id": 0})
-    if not plan:
-        raise HTTPException(404, "This plan is not available")
-    hh = await db.households.find_one({"id": body.household_id, "user_id": user["id"], "archived": {"$ne": True}})
-    if not hh:
-        raise HTTPException(404, "Household not found")
-    current = await active_membership(user["id"])
-    renewal = False
-    if current:
-        if current["plan_id"] != plan["id"]:
-            raise HTTPException(409, "You already have an active membership. Contact support to change plans.")
-        if (date.fromisoformat(current["end_date"]) - today_ist()).days > int(plan.get("renewal_window_days", 7)):
-            raise HTTPException(409, f"Renewal opens {plan.get('renewal_window_days', 7)} days before your membership ends.")
-        renewal = True
-    gst = r2(plan["price"] * plan.get("gst_rate", 0) / 100)
-    total = r2(plan["price"] + gst)
-    intent = {"plan_id": plan["id"], "household_id": hh["id"], "renewal": renewal, "membership_id": current["id"] if current else None}
-    idem = f"membership:{user['id']}:{body.idempotency_key}"
-    if total <= 0:
-        m = await activate_membership(user["id"], intent, None, "app")
-        return {"membership": m, "payment": None}
-    order = await create_order(user, "membership", plan["id"], total, idem, f"{plan['name']}{' renewal' if renewal else ''}")
-    await db.orders.update_one({"id": order["id"]}, {"$set": {"intent": intent}})
-    return {"membership": None, "payment": checkout_payload(order, user),
-            "summary": {"plan": plan["name"], "price": plan["price"], "gst": gst, "total": total, "renewal": renewal}}
-
-
-async def activate_membership(user_id: str, intent: dict, order_id: str | None, source: str) -> dict:
-    plan = await db.plans.find_one({"id": intent["plan_id"]}, {"_id": 0})
-    days = int(plan.get("duration_days", 30))
-    visits = int(plan.get("visits_per_cycle", 1))
-    if order_id:
-        done = await db.memberships.find_one({"$or": [{"activation_order_id": order_id}, {"renewal_order_ids": order_id}]}, {"_id": 0})
-        if done:
-            return done
-    if intent.get("renewal") and intent.get("membership_id"):
-        m = await db.memberships.find_one({"id": intent["membership_id"]}, {"_id": 0})
-        new_end = (date.fromisoformat(m["end_date"]) + timedelta(days=days)).isoformat()
-        res = await db.memberships.update_one(
-            {"id": m["id"], "renewal_order_ids": {"$ne": order_id}},
-            {"$set": {"end_date": new_end, "status": "active"}, "$inc": {"visits_total": visits, "renewals": 1},
-             "$push": {"renewal_order_ids": order_id, "history": {"at": now_iso(), "event": f"renewed until {new_end}"}}})
-        if res.modified_count:
-            await notify(user_id, "membership", "Membership renewed", f"{plan['name']} is renewed until {new_end}.", "/(tabs)/membership")
-        return clean(await db.memberships.find_one({"id": m["id"]}))
-    start = today_ist()
-    m = {"id": uid(), "user_id": user_id, "household_id": intent["household_id"], "plan_id": plan["id"],
-         "plan_snapshot": {k: plan.get(k) for k in ("name", "description", "price", "gst_rate", "duration_days", "visits_per_cycle",
-                                                     "included_service_ids", "complimentary", "benefits", "terms", "renewal_rule",
-                                                     "cancel_cutoff_hours", "reschedule_cutoff_hours", "household_bound")},
-         "status": "active", "start_date": start.isoformat(), "end_date": (start + timedelta(days=days - 1)).isoformat(),
-         "visits_total": visits, "visits_used_offset": 0, "renewals": 0, "renewal_order_ids": [], "source": source,
-         "concierge_enabled": True, "history": [{"at": now_iso(), "event": "activated"}], "created_at": now_iso()}
-    if order_id:
-        m["activation_order_id"] = order_id
-    try:
-        await db.memberships.insert_one(m)
-    except DuplicateKeyError:
-        return clean(await db.memberships.find_one({"activation_order_id": order_id}))
-    m.pop("_id", None)
-    await notify(user_id, "membership", "Welcome to your membership",
-                 f"{plan['name']} is active until {m['end_date']}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
-    await audit({"id": user_id}, "membership_activated", "membership", m["id"], {"source": source})
-    return m
 
 
 # ================================================================== PAYMENTS
@@ -599,6 +551,7 @@ async def payment_failed(body: FailedIn, user: dict = Depends(current_user)):
     return {"ok": True}
 
 
+@api.post("/webhooks/razorpay")
 @api.post("/payments/webhook")
 async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(default=""), x_razorpay_event_id: str = Header(default="")):
     secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
@@ -607,11 +560,32 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
     raw = await request.body()
     if not hmac.compare_digest(hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(), x_razorpay_signature):
         raise HTTPException(400, "Invalid signature")
-    try:
-        await db.webhook_events.insert_one({"event_id": x_razorpay_event_id or hashlib.sha256(raw).hexdigest(), "at": now_iso()})
-    except DuplicateKeyError:
+    event_id = x_razorpay_event_id or hashlib.sha256(raw).hexdigest()
+    if await db.webhook_events.find_one({"event_id": event_id}):
         return {"ok": True, "duplicate": True}
-    payload = json.loads(raw)
+    try:
+        payload = json.loads(raw)
+        if not isinstance(payload.get("payload"), dict):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "Malformed webhook")
+    # Handlers are idempotent; the event is marked processed only after success so Razorpay retries aren't lost.
+    result = await process_webhook(payload)
+    with suppress(DuplicateKeyError):
+        await db.webhook_events.insert_one({"event_id": event_id, "at": now_iso()})
+    return result
+
+
+async def process_webhook(payload: dict) -> dict:
+    if payload.get("event", "").startswith("subscription."):
+        try:
+            from backend.membership_engine import handle_subscription_event
+        except ModuleNotFoundError:
+            from membership_engine import handle_subscription_event
+        await handle_subscription_event(payload)
+        return {"ok": True}
+    if payload.get("event") == "payment.captured" and not payload["payload"].get("payment", {}).get("entity", {}).get("order_id"):
+        return {"ok": True}
     if payload.get("event") == "payment.captured":
         p = payload["payload"]["payment"]["entity"]
         order = await db.orders.find_one({"razorpay_order_id": p.get("order_id")}, {"_id": 0})
@@ -651,6 +625,7 @@ app.mount("/api/mascot", StaticFiles(directory=str(ROOT_DIR / "static" / "mascot
 app.include_router(admin_router)
 app.include_router(csv_router)
 app.include_router(tez_router)
+app.include_router(membership_router)
 app.include_router(auth_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 

@@ -8,7 +8,7 @@ import { api, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
+import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
 
 export default function Book() {
   const { colors } = useTheme();
@@ -18,6 +18,7 @@ export default function Book() {
   const [services, setServices] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [cat, setCat] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -41,9 +42,26 @@ export default function Book() {
         contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.lg, paddingBottom: (usesNativeTabs ? insets.bottom : 0) + space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
+        <View style={{ flexDirection: "row", gap: space.md }}>
+          <Card testID="entry-one-time" style={{ flex: 1, gap: 4 }}>
+            <Icon name="calendar-plus" size={22} color={colors.brandPrimary} />
+            <T v="h3">One-time service</T>
+            <T v="caption" color={colors.muted}>Book once, pay per visit.</T>
+          </Card>
+          <Card tone="brand" testID="entry-membership" onPress={() => router.push("/(tabs)/membership")} style={{ flex: 1, gap: 4 }}>
+            <Icon name="badge-check" size={22} color={colors.onBrand} />
+            <T v="h3" color={colors.onBrand}>Explore memberships</T>
+            <T v="caption" color={colors.onBrand}>Recurring care, better value.</T>
+          </Card>
+        </View>
+        {services && new Set(services.map((s) => s.category)).size > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.sm }}>
+            {["", ...Array.from(new Set(services.map((s) => s.category || "Other")))].map((c) => <Chip key={c || "all"} label={c || "All"} selected={cat === c} onPress={() => setCat(c)} testID={`book-category-${c || "all"}`} />)}
+          </ScrollView>
+        ) : null}
         {error ? <ErrorView message={error} onRetry={load} /> : !services ? <Loading /> : !services.length ? (
           <Empty pose="emptyState" title="No services open right now" text="TezHelp will open bookings here soon." />
-        ) : services.map((s) => (
+        ) : services.filter((s) => !cat || (s.category || "Other") === cat).map((s) => (
           <Card key={s.id} testID={`book-service-${s.id}`} style={{ padding: 0, overflow: "hidden", borderRadius: radius.xl }}>
             <Image source={{ uri: s.image_url }} style={{ width: "100%", height: 160 }} contentFit="cover" transition={200} />
             <View style={{ padding: space.xl, gap: space.sm }}>
