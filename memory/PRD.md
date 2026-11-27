@@ -1,0 +1,39 @@
+# Tez — TezHelp Household Care App (PRD)
+
+## Original problem statement (summary)
+Build "Tez", the customer app for TezHelp (tezhelp.com): household care membership platform starting with Bathroom Care.
+Mobile + 4-digit PIN auth with OTP verification (self-registration, activation of admin-created accounts, PIN reset),
+one-time booking (service → household → date/slot → add-ons → summary → payment → confirmation), membership purchase
+(₹299/month + GST, 1 visit/month, complimentary Kitchen Care — all admin-editable), membership dashboard & entitlement-aware
+booking, Tez concierge (members only, never books), proactive reminders, notifications (in-app + push), households,
+profile, admin dashboard (customers, households, memberships, services, add-ons, bookings, CSV import, Tez settings).
+
+## User choices
+- Payments: Razorpay (keys NOT yet provided → payments return "not configured" honestly)
+- OTP: Emergent-managed Clerk phone verification
+- Tez: no AI — answers from real account data + handoff to a human on WhatsApp
+- Notifications: in-app + phone push (push needs google-services.json + published build)
+- Admin login: same mobile+PIN flow — 9028489568 / 3070 (env PRIMARY_ADMIN_MOBILE / PRIMARY_ADMIN_PIN)
+
+## Architecture
+- Backend FastAPI: `server.py` (auth, catalog, households, bookings, memberships, payments, notifications, Tez, seed),
+  `admin.py` (admin APIs, reminders engine, CSV import), `core.py` (db, security, pricing, availability, entitlements, notify),
+  `clerk_auth.py` (Clerk config/JWT verify), `push.py` (Emergent push relay)
+- Auth: Clerk OTP → backend issues 15-min phone verification token → register / set-pin; sessions are HS256 JWT with
+  session_version (logout/PIN reset invalidates), bcrypt PINs, lockout after 5 wrong PINs, rate limits, audit logs
+- Razorpay Standard Checkout (WebView native / checkout.js web), server-side order + HMAC verify, idempotent orders,
+  idempotent booking creation & membership activation, webhook reconciliation, admin refunds
+- Entitlements computed server-side from covered bookings (cancelled/expired never consume); 15-min slot hold for unpaid bookings
+- Frontend Expo Router: tabs Home / Book / Membership / Tez / Profile (NativeTabs on iOS 26+), booking wizard,
+  membership checkout, bookings, households, notifications, settings, support/legal, admin dashboard (/admin)
+- Brand: forest green #034C33, ivory, sage; Plus Jakarta Sans; official TH logo
+
+## Implemented (2026-11-27)
+- All flows above; admin CRUD + CSV preview/mapping/validation/partial import/logs/invites (WhatsApp share links)
+- Reminder rules (visit due, upcoming booking, renewal, complimentary) with limits, templates, channels; runs every 30 min
+- Testing: iteration 1 backend 20/20; iteration 2 UI fixes verified (session reload race fixed after)
+
+## Backlog
+- P0: Add Razorpay keys (test → live) to enable payments; add google-services.json for Android push; set WhatsApp concierge number in Admin → Tez & settings
+- P1: Razorpay webhook secret in production; professional (staff) app for assigned visits; SMS invites
+- P2: Kitchen care service when launched; ratings after visits; referral rewards

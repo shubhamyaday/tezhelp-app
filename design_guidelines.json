@@ -1,0 +1,168 @@
+{
+  "app_name": "Tez",
+  "personality": "3 Editorial Mobile (Brand Adjusted: premium, rounded-3xl cards, pill buttons)",
+  "personality_one_liner": "A premium, approachable, and trustworthy household care experience that feels minimal and refined for Indian households.",
+  "color": {
+    "surface": "#FDFCF8",
+    "onSurface": "#212523",
+    "surfaceSecondary": "#FFFFFF",
+    "onSurfaceSecondary": "#212523",
+    "surfaceTertiary": "#E6EDE8",
+    "onSurfaceTertiary": "#1C2E25",
+    "surfaceInverse": "#1C2E25",
+    "onSurfaceInverse": "#FFFFFF",
+    "brand": "#034C33",
+    "brandPrimary": "#034C33",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#023B27",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#E6EDE8",
+    "onBrandTertiary": "#034C33",
+    "success": "#2D7A5D",
+    "onSuccess": "#FFFFFF",
+    "warning": "#B88E2F",
+    "onWarning": "#FFFFFF",
+    "error": "#D34B4B",
+    "onError": "#FFFFFF",
+    "info": "#4A7A8C",
+    "onInfo": "#FFFFFF",
+    "border": "#E8EAE8",
+    "borderStrong": "#C2C9C5",
+    "divider": "#E8EAE8",
+    "muted": "#6F7571",
+    "onBrand": "#FFFFFF"
+  },
+  "typography": {
+    "displayFontFamily": "Plus Jakarta Sans",
+    "textFontFamily": "Plus Jakarta Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous vertical breathing room for editorial feel. Never cramp cards; use full width minus outer padding.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 8,
+    "md": 16,
+    "lg": 24,
+    "3xl": 32,
+    "pill": 999
+  },
+  "shadow_tier": "0",
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": "false",
+    "do's": [
+      "Use solid surfaceSecondary or surfaceTertiary for elevated elements to maintain the minimal, editorial brand feel."
+    ],
+    "dont's": [
+      "Do not use heavy blur or glassmorphism as it clashes with the minimal, solid-color brand identity requested."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Auth",
+      "purpose": "Secure login via mobile number and 4-digit PIN or OTP.",
+      "states": {
+        "loading": "Centered spinner with 'Verifying...'",
+        "empty": "N/A",
+        "error": "Inline error text below the PIN/OTP input."
+      },
+      "layout": "Minimalist screen with ivory background. Large bold display heading ('Welcome to Tez'). Single column input for mobile number, followed by a sticky pill button at the bottom inside KeyboardAvoidingView."
+    },
+    {
+      "name": "Home Dashboard",
+      "purpose": "Central hub showing membership status, upcoming bookings, and quick actions to book services.",
+      "states": {
+        "loading": "Skeleton loaders for the membership card and upcoming bookings.",
+        "empty": "Illustration of a clean home with 'No upcoming bookings. Book your first service today.'",
+        "error": "Error message with a 'Retry' button."
+      },
+      "layout": "Top section: Personalized greeting. Middle: Sage soft-green membership card (if member) or 'Join Membership' promo card. Bottom: White cards with line borders for 'Book a Service' and 'Upcoming Bookings'. Generous padding (xl) between sections."
+    },
+    {
+      "name": "Booking Wizard",
+      "purpose": "Step-by-step flow to book a service (Service -> Household -> Add-ons -> Date/Slot -> Summary -> Payment).",
+      "states": {
+        "loading": "Spinner overlay during payment processing.",
+        "empty": "N/A",
+        "error": "Toast or inline error if a slot is unavailable or payment fails."
+      },
+      "layout": "Progress indicator at the top. Content area uses white cards with line borders for selections (households, add-ons, slots). Sticky primary CTA ('Continue' / 'Pay ₹X') pinned at the bottom above the safe area."
+    },
+    {
+      "name": "Membership Dashboard",
+      "purpose": "Manage the ₹299/month membership, view benefits (1 bathroom visit/month, complimentary kitchen care).",
+      "states": {
+        "loading": "Skeleton loader for membership details.",
+        "empty": "Premium promotional view explaining the ₹299/month benefits with a sticky 'Subscribe' button.",
+        "error": "Error message with a 'Retry' button."
+      },
+      "layout": "Hero section with a premium sage green card detailing active benefits. List of past complimentary services and upcoming renewals below. Sticky CTA for managing or upgrading."
+    },
+    {
+      "name": "Tez Concierge",
+      "purpose": "Exclusive support channel for members, routing to WhatsApp.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "N/A"
+      },
+      "layout": "A dedicated premium screen with a large concierge illustration or icon. Bold heading 'We are here for you'. A large primary pill button 'Chat on WhatsApp' that hands off to the WhatsApp app."
+    },
+    {
+      "name": "Admin Dashboard",
+      "purpose": "In-app management of customers, households, plans, services, bookings, and CSV imports.",
+      "states": {
+        "loading": "Skeleton list for data rows.",
+        "empty": "Icon with 'No records found'.",
+        "error": "Error message with a 'Retry' button."
+      },
+      "layout": "Utility-focused but clean. Segmented controls or horizontal scroll chips to switch between Customers, Bookings, Services, etc. Data displayed in compact white cards with line borders. Floating Action Button (FAB) for quick actions like CSV import or adding records."
+    }
+  ],
+  "images": {
+    "home_hero_bathroom": {
+      "url": "https://images.unsplash.com/photo-1661107259637-4e1c55462428?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjBjbGVhbiUyMG1pbmltYWxpc3QlMjBiYXRocm9vbSUyMGludGVyaW9yfGVufDB8fHx8MTc5NTc3NDAzOHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Modern clean minimalist bathroom interior"
+    },
+    "concierge_illustration": {
+      "url": "https://images.unsplash.com/photo-1775257796019-3e8db981a1a6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzR8MHwxfHNlYXJjaHwxfHxjb25jaWVyZ2UlMjBzZXJ2aWNlJTIwcHJlbWl1bXxlbnwwfHx8fDE3OTU3NzQwMzh8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Premium concierge service"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Strictly adhere to the TezHelp brand colors: Forest Green (#034C33) for primary actions, Ivory (#FDFCF8) for the main background, Sage Green (#E6EDE8) for tinted cards, and White (#FFFFFF) for standard cards.",
+    "Use 1pt line borders (#E8EAE8) on white cards instead of shadows to maintain the minimal, premium editorial feel.",
+    "Ensure all primary buttons are fully rounded (pill shape) and cards use the rounded-3xl (32px) radius as explicitly requested.",
+    "Implement the Booking Wizard with a sticky bottom CTA inside a fixed container at the screen root, ensuring it remains accessible while content scrolls behind it.",
+    "For typography, use 'Plus Jakarta Sans' (loaded via TTF URL or local file, NOT @expo-google-fonts) to achieve the bold, premium display headings ('Your Home. Taken care of').",
+    "Keep the UI light-theme only, as requested. Do not implement dark mode tokens or logic.",
+    "Avoid heavy glassmorphism or excessive animations; the app must feel trustworthy, minimal, and approachable for non-technical Indian households."
+  ]
+}

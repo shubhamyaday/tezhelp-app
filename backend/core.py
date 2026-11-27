@@ -1,0 +1,335 @@
+"""Shared core: db, security, pricing, availability, entitlements, notifications."""
+import logging
+import os
+import re
+import time
+import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone, date
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import bcrypt
+import jwt
+import razorpay
+from dotenv import load_dotenv
+from fastapi import Depends, HTTPException, Request
+from motor.motor_asyncio import AsyncIOMotorClient
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / ".env")
+
+logger = logging.getLogger("tez")
+IST = ZoneInfo("Asia/Kolkata")
+
+client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+db = client[os.environ["DB_NAME"]]
+JWT_SECRET = os.environ["JWT_SECRET"]
+PENDING_HOLD_MINUTES = 15
+
+
+def uid() -> str:
+    return str(uuid.uuid4())
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def now_iso() -> str:
+    return now().isoformat()
+
+
+def today_ist() -> date:
+    return datetime.now(IST).date()
+
+
+def clean(doc: dict | None) -> dict | None:
+    if doc is None:
+        return None
+    doc.pop("_id", None)
+    doc.pop("pin_hash", None)
+    return doc
+
+
+# ---------------------------------------------------------------- mobile / pin
+def normalize_mobile(raw: str) -> str:
+    s = re.sub(r"[\s\-()]", "", raw or "")
+    if s.startswith("+"):
+        if not re.fullmatch(r"\+\d{8,15}", s):
+            raise HTTPException(400, "Enter a valid mobile number")
+        return s
+    if s.startswith("0"):
+        s = s[1:]
+    if s.startswith("91") and len(s) == 12:
+        s = s[2:]
+    if not re.fullmatch(r"[6-9]\d{9}", s):
+        raise HTTPException(400, "Enter a valid 10-digit mobile number")
+    return "+91" + s
+
+
+def validate_pin(pin: str) -> None:
+    if not re.fullmatch(r"\d{4}", pin or ""):
+        raise HTTPException(400, "PIN must be exactly 4 digits")
+
+
+def hash_pin(pin: str) -> str:
+    return bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
+
+
+def check_pin(pin: str, pin_hash: str | None) -> bool:
+    return bool(pin_hash) and bcrypt.checkpw(pin.encode(), pin_hash.encode())
+
+
+# ---------------------------------------------------------------- tokens
+def make_token(payload: dict, minutes: int) -> str:
+    data = {**payload, "exp": now() + timedelta(minutes=minutes), "iat": now()}
+    return jwt.encode(data, JWT_SECRET, algorithm="HS256")
+
+
+def read_token(token: str, purpose: str) -> dict:
+    try:
+        data = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Session expired. Please sign in again.")
+    if data.get("purpose") != purpose:
+        raise HTTPException(401, "Invalid token")
+    return data
+
+
+async def current_user(request: Request) -> dict:
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        raise HTTPException(401, "Not signed in")
+    data = read_token(auth[7:], "session")
+    user = await db.users.find_one({"id": data["sub"]})
+    if not user or user.get("status") != "active":
+        raise HTTPException(401, "Account not active")
+    if user.get("session_version", 0) != data.get("sv", 0):
+        raise HTTPException(401, "Session expired. Please sign in again.")
+    return clean(user)
+
+
+async def optional_user(request: Request) -> dict | None:
+    try:
+        return await current_user(request)
+    except HTTPException:
+        return None
+
+
+async def admin_user(user: dict = Depends(current_user)) -> dict:
+    if user.get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
+    return user
+
+
+# ---------------------------------------------------------------- rate limit
+_hits: dict[str, list[float]] = defaultdict(list)
+
+
+def rate_limit(request: Request, bucket: str, limit: int, window: int = 300, per_ip: bool = True) -> None:
+    # rightmost X-Forwarded-For entry is appended by our ingress; earlier entries are client-controlled
+    ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[-1].strip()
+    key = f"{bucket}:{ip}" if per_ip else bucket
+    t = time.time()
+    _hits[key] = [h for h in _hits[key] if t - h < window]
+    if len(_hits[key]) >= limit:
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes and try again.")
+    _hits[key].append(t)
+
+
+async def audit(actor: dict | None, action: str, entity: str, entity_id: str = "", details: dict | None = None):
+    await db.audit_logs.insert_one({
+        "id": uid(), "actor_id": (actor or {}).get("id", "system"), "actor_name": (actor or {}).get("name", "system"),
+        "action": action, "entity": entity, "entity_id": entity_id, "details": details or {}, "created_at": now_iso(),
+    })
+
+
+# ---------------------------------------------------------------- settings
+DEFAULT_SETTINGS = {
+    "id": "global",
+    "slot_times": ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"],
+    "slot_capacity": 3,
+    "booking_days_ahead": 14,
+    "min_lead_hours": 3,
+    "blocked_dates": [],
+    "cancel_cutoff_hours": 4,
+    "reschedule_cutoff_hours": 4,
+    "whatsapp_number": "",
+    "support_phone": "",
+    "support_email": "support@tezhelp.com",
+    "concierge_name": "Tez",
+    "concierge_intro": "I'm Tez, your personal household care concierge. Ask me anything about your membership, visits or bookings and a TezHelp care specialist will reply on WhatsApp.",
+    "concierge_hours": "9 AM – 8 PM, every day",
+    "knowledge": [
+        {"q": "How do membership visits work?", "a": "Your plan includes a set number of visits per billing period. Book them any time from the Membership tab; covered visits cost nothing extra."},
+        {"q": "Can I reschedule or cancel?", "a": "Yes, from the booking details screen, up to the cut-off time shown there."},
+    ],
+    "terms_text": "By using Tez you agree to TezHelp's terms of service. Memberships are billed in advance for the billing period shown. Unused visits do not roll over unless stated in your plan. Cancellations made before the cut-off time are refunded to the original payment method.",
+    "privacy_text": "TezHelp stores your name, mobile number, email and household address only to deliver and coordinate your household care services. We never sell your data. You can request deletion of your account by contacting support.",
+    "reminder_rules": [
+        {"type": "visit_due", "enabled": True, "days_after_start": 7, "max_per_period": 2,
+         "title": "Your monthly visit is waiting", "body": "Hi {name}, you have {remaining} visit(s) left on {plan}. Pick a slot that suits you.", "channels": ["in_app", "push"]},
+        {"type": "upcoming_booking", "enabled": True, "hours_before": 24, "max_per_period": 1,
+         "title": "Visit tomorrow", "body": "Hi {name}, your {service} visit is on {date} at {slot}.", "channels": ["in_app", "push"]},
+        {"type": "renewal", "enabled": True, "days_before": 5, "max_per_period": 1,
+         "title": "Membership renews soon", "body": "Hi {name}, your {plan} ends on {end_date}. Renew to keep your home cared for.", "channels": ["in_app", "push"]},
+        {"type": "complimentary", "enabled": True, "days_after_start": 3, "max_per_period": 1,
+         "title": "A complimentary service is included", "body": "Hi {name}, your {plan} includes {complimentary}. Ask Tez how to use it.", "channels": ["in_app"]},
+    ],
+}
+
+
+async def get_settings() -> dict:
+    s = await db.settings.find_one({"id": "global"}, {"_id": 0})
+    if not s:
+        await db.settings.insert_one(dict(DEFAULT_SETTINGS))
+        s = dict(DEFAULT_SETTINGS)
+    merged = {**DEFAULT_SETTINGS, **s}
+    merged.pop("_id", None)
+    return merged
+
+
+# ---------------------------------------------------------------- payments
+def razorpay_keys() -> tuple[str, str]:
+    return os.environ.get("RAZORPAY_KEY_ID", ""), os.environ.get("RAZORPAY_KEY_SECRET", "")
+
+
+def razorpay_client():
+    kid, secret = razorpay_keys()
+    if not kid or not secret:
+        raise HTTPException(503, "Online payments are not configured yet. Please contact TezHelp support.")
+    return razorpay.Client(auth=(kid, secret))
+
+
+# ---------------------------------------------------------------- pricing
+def r2(x: float) -> float:
+    return round(float(x) + 1e-9, 2)
+
+
+def line(name: str, unit_price: float, qty: int, gst_rate: float, kind: str, covered: bool = False, ref_id: str = "") -> dict:
+    base = 0.0 if covered else r2(unit_price * qty)
+    gst = r2(base * gst_rate / 100)
+    return {"ref_id": ref_id, "kind": kind, "name": name, "qty": qty, "unit_price": r2(unit_price),
+            "gst_rate": gst_rate, "amount": base, "gst": gst, "covered": covered}
+
+
+def totals(lines: list[dict]) -> dict:
+    sub = r2(sum(l["amount"] for l in lines))
+    gst = r2(sum(l["gst"] for l in lines))
+    return {"lines": lines, "subtotal": sub, "gst": gst, "total": r2(sub + gst)}
+
+
+# ---------------------------------------------------------------- bookings / availability
+def active_booking_filter() -> dict:
+    cutoff = (now() - timedelta(minutes=PENDING_HOLD_MINUTES)).isoformat()
+    return {"$or": [{"status": {"$in": ["confirmed", "completed", "in_progress"]}},
+                    {"status": "pending_payment", "created_at": {"$gte": cutoff}}]}
+
+
+async def expire_stale_pending() -> None:
+    cutoff = (now() - timedelta(minutes=PENDING_HOLD_MINUTES)).isoformat()
+    await db.bookings.update_many({"status": "pending_payment", "created_at": {"$lt": cutoff}},
+                                  {"$set": {"status": "expired", "payment_status": "expired"}})
+
+
+async def availability(service: dict, days: int | None = None) -> list[dict]:
+    s = await get_settings()
+    days = days or int(s["booking_days_ahead"])
+    lead = int(service.get("min_lead_hours") or s["min_lead_hours"])
+    cap = int(service.get("slot_capacity") or s["slot_capacity"])
+    blocked = set(s.get("blocked_dates") or []) | set(service.get("blocked_dates") or [])
+    allowed_days = service.get("available_weekdays") or [0, 1, 2, 3, 4, 5, 6]
+    start = today_ist()
+    end = start + timedelta(days=days)
+    counts: dict[tuple, int] = defaultdict(int)
+    async for b in db.bookings.find({"date": {"$gte": start.isoformat(), "$lte": end.isoformat()}, **active_booking_filter()},
+                                    {"date": 1, "slot": 1}):
+        counts[(b["date"], b["slot"])] += 1
+    earliest = datetime.now(IST) + timedelta(hours=lead)
+    out = []
+    for i in range(days + 1):
+        d = start + timedelta(days=i)
+        ds = d.isoformat()
+        if ds in blocked or d.weekday() not in allowed_days:
+            continue
+        slots = []
+        for t in s["slot_times"]:
+            hh, mm = map(int, t.split(":"))
+            dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST)
+            left = cap - counts[(ds, t)]
+            if dt >= earliest and left > 0:
+                slots.append({"time": t, "remaining": left})
+        if slots:
+            out.append({"date": ds, "slots": slots})
+    return out
+
+
+async def slot_is_free(service: dict, ds: str, slot: str, exclude_booking: str | None = None) -> bool:
+    for d in await availability(service):
+        if d["date"] == ds:
+            return any(x["time"] == slot for x in d["slots"])
+    return False
+
+
+def slot_datetime(ds: str, slot: str) -> datetime:
+    y, m, d = map(int, ds.split("-"))
+    hh, mm = map(int, slot.split(":"))
+    return datetime(y, m, d, hh, mm, tzinfo=IST)
+
+
+# ---------------------------------------------------------------- memberships
+async def refresh_membership_status(m: dict) -> dict:
+    if m["status"] == "active" and m["end_date"] < today_ist().isoformat():
+        m["status"] = "expired"
+        await db.memberships.update_one({"id": m["id"]}, {"$set": {"status": "expired"}})
+    return m
+
+
+async def visits_used(m: dict) -> int:
+    return await db.bookings.count_documents({"membership_id": m["id"], "covered": True, **active_booking_filter()})
+
+
+async def active_membership(user_id: str) -> dict | None:
+    m = await db.memberships.find_one({"user_id": user_id, "status": {"$in": ["active", "paused"]}}, {"_id": 0},
+                                      sort=[("end_date", -1)])
+    if not m:
+        return None
+    m = await refresh_membership_status(m)
+    return m if m["status"] in ("active", "paused") else None
+
+
+async def membership_view(m: dict) -> dict:
+    used = await visits_used(m) + int(m.get("visits_used_offset", 0))
+    total = int(m.get("visits_total", 0))
+    plan = m.get("plan_snapshot", {})
+    remaining = max(0, total - used)
+    days_left = (date.fromisoformat(m["end_date"]) - today_ist()).days
+    return {**m, "visits_used": used, "visits_remaining": remaining, "days_left": days_left,
+            "renewal_due": days_left <= 7, "plan_name": plan.get("name"),
+            "next_eligible_visit": "Available now" if remaining > 0 and m["status"] == "active" else f"From {m['end_date']}"}
+
+
+# ---------------------------------------------------------------- notifications
+async def notify(user_id: str, ntype: str, title: str, body: str, link: str = "", push: bool = True, dedupe: str | None = None):
+    if dedupe and await db.notifications.find_one({"dedupe": dedupe}):
+        return
+    user = await db.users.find_one({"id": user_id}, {"notif_prefs": 1})
+    prefs = (user or {}).get("notif_prefs") or {}
+    category = {"booking_confirmed": "bookings", "booking_update": "bookings", "booking_reminder": "reminders",
+                "membership": "membership", "payment": "payments", "tez_reminder": "reminders",
+                "account": "account"}.get(ntype, "account")
+    if prefs.get(category) is False and category not in ("account", "payments"):
+        return
+    await db.notifications.insert_one({"id": uid(), "user_id": user_id, "type": ntype, "title": title, "body": body,
+                                       "link": link, "read": False, "dedupe": dedupe, "created_at": now_iso()})
+    if push and prefs.get("push", True):
+        try:
+            from push import send_push
+        except ModuleNotFoundError:
+            from backend.push import send_push
+        try:
+            await send_push([user_id], {"title": title, "message": body, "action_url": link or "/"},
+                            idempotency_key=dedupe)
+        except Exception as e:  # never block
+            logger.warning(f"Push failed (non-blocking): {e}")

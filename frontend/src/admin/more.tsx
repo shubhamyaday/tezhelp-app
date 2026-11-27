@@ -1,0 +1,259 @@
+import React, { useEffect, useState } from "react";
+import { Linking, Platform, ScrollView, Switch, View } from "react-native";
+import * as DocumentPicker from "expo-document-picker";
+import { fetch as expoFetch } from "expo/fetch";
+
+import { api, BACKEND_URL } from "@/src/api";
+import { radius, space, useTheme } from "@/src/theme";
+import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Row, T, toast } from "@/src/ui";
+import { useLoad } from "./sections";
+
+type P = { tick: number; go: (s: string) => void };
+
+async function readFile(uri: string) {
+  if (Platform.OS === "web") return await (await fetch(uri)).text();
+  return await (await expoFetch(uri)).text();
+}
+
+export function ImportSection({ tick }: P) {
+  const { colors } = useTheme();
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<any>(null);
+  const [mapField, setMapField] = useState<string | null>(null);
+  const [invites, setInvites] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<any>(null);
+  const logs = useLoad<any[]>("/admin/imports", [tick, summary]);
+
+  const runPreview = async (text: string, name: string, map: Record<string, string>) => {
+    setBusy(true);
+    try { setPreview(await api("/admin/csv/preview", { body: { csv_text: text, mapping: map, file_name: name } })); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+
+  const pick = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ type: ["text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain"], copyToCacheDirectory: true });
+    if (r.canceled || !r.assets?.[0]) return;
+    try {
+      const text = await readFile(r.assets[0].uri);
+      setFile({ name: r.assets[0].name, text });
+      setSummary(null);
+      setMapping({});
+      runPreview(text, r.assets[0].name, {});
+    } catch {
+      toast("Could not read that file", "error");
+    }
+  };
+
+  const commit = async () => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const s = await api("/admin/csv/import", { body: { csv_text: file.text, mapping, send_invites: invites, file_name: file.name } });
+      setSummary(s);
+      setPreview(null);
+      toast("Import complete");
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+
+  return (
+    <View style={{ gap: space.md }}>
+      <Card style={{ gap: space.sm }}>
+        <T v="h3">Bulk import customers, households & memberships</T>
+        <T v="small" color={colors.muted}>One row per customer. Existing mobiles are updated, never duplicated. Rows with errors are skipped; valid rows still import.</T>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <Button small icon="download" variant="secondary" title="Sample CSV" onPress={() => Linking.openURL(`${BACKEND_URL}/api/admin/csv/sample`)} testID="admin-csv-sample-button" />
+          <Button small icon="upload" title={file ? "Choose another file" : "Choose CSV file"} onPress={pick} testID="admin-csv-pick-button" />
+        </View>
+        {file ? <T v="caption" color={colors.muted}>File: {file.name}</T> : null}
+      </Card>
+
+      {busy && !preview ? <Loading label="Checking rows…" /> : null}
+      {preview ? (
+        <>
+          <Card style={{ gap: space.sm }} testID="admin-csv-mapping">
+            <T v="h3">Field mapping</T>
+            <T v="caption" color={colors.muted}>Tap a field to choose which column in your file it reads from.</T>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              {preview.fields.map((f: string) => (
+                <Chip key={f} label={`${f} ← ${mapping[f] ?? (preview.headers.includes(f) ? f : "—")}`} selected={mapField === f} onPress={() => setMapField(mapField === f ? null : f)} testID={`admin-csv-field-${f}`} />
+              ))}
+            </View>
+            {mapField ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+                {["", ...preview.headers].map((h: string) => (
+                  <Chip key={h || "none"} label={h || "Not in file"} onPress={() => { const m = { ...mapping, [mapField]: h }; setMapping(m); setMapField(null); runPreview(file!.text, file!.name, m); }} testID={`admin-csv-header-${h || "none"}`} />
+                ))}
+              </ScrollView>
+            ) : null}
+          </Card>
+          <Card style={{ gap: space.sm }} testID="admin-csv-preview">
+            <T v="h3">Preview</T>
+            <Row label="Rows" value={String(preview.total)} />
+            <Row label="Valid" value={String(preview.valid)} color={colors.success} testID="admin-csv-valid-count" />
+            <Row label="With errors" value={String(preview.invalid)} color={preview.invalid ? colors.error : undefined} testID="admin-csv-invalid-count" />
+            {preview.rows.slice(0, 50).map((r: any) => (
+              <View key={r.row} style={{ padding: space.md, borderRadius: radius.md, backgroundColor: r.status === "ok" ? colors.surfaceTertiary : colors.errorSoft, gap: 2 }}>
+                <T v="small" weight="bold">Row {r.row}: {r.data.name || "—"} · {r.data.mobile}</T>
+                <T v="caption" color={colors.muted}>{r.actions.join(" · ")}</T>
+                {r.errors.map((e: string) => <T key={e} v="caption" color={colors.error}>{e}</T>)}
+              </View>
+            ))}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+              <T v="small" style={{ flex: 1 }}>Prepare activation invites for new customers</T>
+              <Switch value={invites} onValueChange={setInvites} trackColor={{ true: colors.brandPrimary, false: colors.border }} testID="admin-csv-invites-switch" />
+            </View>
+            <Button testID="admin-csv-import-button" title={`Import ${preview.valid} valid row(s)`} disabled={!preview.valid} loading={busy} onPress={commit} />
+          </Card>
+        </>
+      ) : null}
+
+      {summary ? (
+        <Card tone="sage" style={{ gap: 4 }} testID="admin-csv-summary">
+          <T v="h3">Import summary</T>
+          <Row label="Customers created" value={String(summary.customers_created)} />
+          <Row label="Customers updated" value={String(summary.customers_updated)} />
+          <Row label="Households created" value={String(summary.households_created)} />
+          <Row label="Memberships created" value={String(summary.memberships_created)} />
+          <Row label="Rows skipped" value={String(summary.skipped)} />
+          {summary.errors.map((e: any) => <T key={e.row} v="caption" color={colors.error}>Row {e.row}: {e.errors.join(", ")}</T>)}
+          {summary.invites?.length ? <T v="small" weight="bold" style={{ marginTop: space.sm }}>Send activation invites</T> : null}
+          {summary.invites?.map((inv: any, i: number) => (
+            <Button key={i} small variant="light" icon="message-circle" title={`WhatsApp invite ${i + 1}`} onPress={() => Linking.openURL(inv.whatsapp_url)} testID={`admin-csv-invite-${i}`} />
+          ))}
+        </Card>
+      ) : null}
+
+      <T v="h3">Import history</T>
+      {logs.error ? <ErrorView message={logs.error} onRetry={logs.load} /> : !logs.data ? <Loading /> : !logs.data.length ? <Empty icon="file-text" title="No imports yet" /> : logs.data.map((l) => (
+        <Card key={l.id} style={{ gap: 2 }}>
+          <T v="small" weight="bold">{l.file_name} · {l.rows} rows</T>
+          <T v="caption" color={colors.muted}>{new Date(l.created_at).toLocaleString("en-IN")} by {l.admin_name} · +{l.customers_created} customers, {l.customers_updated} updated, {l.memberships_created} memberships, {l.skipped} skipped</T>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+const RULE_LABEL: Record<string, [string, string]> = {
+  visit_due: ["Visit due / unused entitlement", "days_after_start"],
+  upcoming_booking: ["Upcoming booking", "hours_before"],
+  renewal: ["Renewal reminder", "days_before"],
+  complimentary: ["Complimentary service available", "days_after_start"],
+};
+
+export function TezSection({ tick }: P) {
+  const { colors } = useTheme();
+  const s = useLoad<any>("/admin/settings", [tick]);
+  const t = useLoad<any>("/admin/tez", [tick]);
+  const audit = useLoad<any[]>("/admin/audit", [tick]);
+  const [f, setF] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (s.data) setF({ ...s.data, slot_times: s.data.slot_times.join(", "), blocked_dates: (s.data.blocked_dates || []).join(", "), knowledge: (s.data.knowledge || []).map((k: any) => `${k.q} | ${k.a}`).join("\n") });
+  }, [s.data]);
+  if (s.error) return <ErrorView message={s.error} onRetry={s.load} />;
+  if (!f) return <Loading />;
+  const set = (k: string) => (v: any) => setF((p: any) => ({ ...p, [k]: v }));
+  const setRule = (i: number, k: string, v: any) => setF((p: any) => ({ ...p, reminder_rules: p.reminder_rules.map((r: any, j: number) => (j === i ? { ...r, [k]: v } : r)) }));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const body = {
+        ...f,
+        slot_times: f.slot_times.split(",").map((x: string) => x.trim()).filter(Boolean),
+        blocked_dates: f.blocked_dates.split(",").map((x: string) => x.trim()).filter(Boolean),
+        knowledge: f.knowledge.split("\n").filter((l: string) => l.includes("|")).map((l: string) => ({ q: l.split("|")[0].trim(), a: l.split("|").slice(1).join("|").trim() })),
+        slot_capacity: Number(f.slot_capacity) || 1, booking_days_ahead: Number(f.booking_days_ahead) || 7, min_lead_hours: Number(f.min_lead_hours) || 0,
+        cancel_cutoff_hours: Number(f.cancel_cutoff_hours) || 0, reschedule_cutoff_hours: Number(f.reschedule_cutoff_hours) || 0,
+      };
+      s.setData(await api("/admin/settings", { method: "PUT", body }));
+      toast("Settings saved");
+    } catch (e: any) { toast(e.message, "error"); } finally { setSaving(false); }
+  };
+  const run = async () => {
+    try { const r = await api("/admin/reminders/run", { method: "POST" }); toast(`${r.sent} reminder(s) sent`); t.load(); } catch (e: any) { toast(e.message, "error"); }
+  };
+
+  return (
+    <View style={{ gap: space.md }}>
+      {t.data ? (
+        <Card tone="sage" style={{ gap: 2 }} testID="admin-tez-stats">
+          <T v="h3">Tez performance</T>
+          <Row label="Members using Tez" value={String(t.data.members_using)} />
+          <Row label="Questions asked" value={String(t.data.messages_total)} />
+          <Row label="WhatsApp handoffs" value={String(t.data.handoffs_total)} />
+          <Row label="Reminders sent" value={String(t.data.reminders_sent)} />
+        </Card>
+      ) : null}
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Concierge</T>
+        <Input testID="admin-settings-whatsapp" label="WhatsApp concierge number (with country code)" value={f.whatsapp_number} onChangeText={set("whatsapp_number")} placeholder="+91 98xxxxxxx" keyboardType="phone-pad" />
+        <Input label="Concierge hours" value={f.concierge_hours} onChangeText={set("concierge_hours")} />
+        <Input label="Welcome message" value={f.concierge_intro} onChangeText={set("concierge_intro")} multiline />
+        <Input label="Knowledge (one per line: question | answer)" value={f.knowledge} onChangeText={set("knowledge")} multiline />
+        <Input label="Support phone" value={f.support_phone} onChangeText={set("support_phone")} keyboardType="phone-pad" />
+        <Input label="Support email" value={f.support_email} onChangeText={set("support_email")} autoCapitalize="none" />
+      </Card>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Reminder rules</T>
+        {f.reminder_rules.map((r: any, i: number) => {
+          const [label, timingKey] = RULE_LABEL[r.type] || [r.type, "days_before"];
+          return (
+            <View key={r.type} style={{ gap: space.sm, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.divider }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <T v="small" weight="bold" style={{ flex: 1 }}>{label}</T>
+                <Switch testID={`admin-rule-${r.type}-enabled`} value={!!r.enabled} onValueChange={(v) => setRule(i, "enabled", v)} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
+              </View>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <View style={{ flex: 1 }}><Input label={timingKey.replace(/_/g, " ")} value={String(r[timingKey] ?? "")} onChangeText={(v) => setRule(i, timingKey, Number(v.replace(/\D/g, "")) || 0)} keyboardType="number-pad" /></View>
+                <View style={{ flex: 1 }}><Input label="Max per period" value={String(r.max_per_period ?? 1)} onChangeText={(v) => setRule(i, "max_per_period", Number(v.replace(/\D/g, "")) || 1)} keyboardType="number-pad" /></View>
+              </View>
+              <Input label="Title" value={r.title} onChangeText={(v) => setRule(i, "title", v)} />
+              <Input label="Message ({name}, {plan}, {remaining}, {end_date}, {service}, {date}, {slot})" value={r.body} onChangeText={(v) => setRule(i, "body", v)} multiline />
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <T v="small" style={{ flex: 1 }}>Also send as phone push</T>
+                <Switch value={(r.channels || []).includes("push")} onValueChange={(v) => setRule(i, "channels", v ? ["in_app", "push"] : ["in_app"])} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
+              </View>
+            </View>
+          );
+        })}
+        <Button small variant="secondary" title="Run reminders now" onPress={run} testID="admin-run-reminders-button" />
+      </Card>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Booking availability & rules</T>
+        <Input testID="admin-settings-slots" label="Slot start times (comma separated, 24h)" value={f.slot_times} onChangeText={set("slot_times")} />
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Input label="Bookings per slot" value={String(f.slot_capacity)} onChangeText={set("slot_capacity")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Days bookable ahead" value={String(f.booking_days_ahead)} onChangeText={set("booking_days_ahead")} keyboardType="number-pad" /></View>
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Input label="Min lead (hours)" value={String(f.min_lead_hours)} onChangeText={set("min_lead_hours")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Cancel cut-off (h)" value={String(f.cancel_cutoff_hours)} onChangeText={set("cancel_cutoff_hours")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Reschedule cut-off (h)" value={String(f.reschedule_cutoff_hours)} onChangeText={set("reschedule_cutoff_hours")} keyboardType="number-pad" /></View>
+        </View>
+        <Input label="Blocked dates (YYYY-MM-DD, comma separated)" value={f.blocked_dates} onChangeText={set("blocked_dates")} />
+        <Input label="Terms of service" value={f.terms_text} onChangeText={set("terms_text")} multiline />
+        <Input label="Privacy policy" value={f.privacy_text} onChangeText={set("privacy_text")} multiline />
+      </Card>
+      <Button testID="admin-settings-save-button" title="Save settings" loading={saving} onPress={save} />
+      <T v="h3">Recent WhatsApp handoffs</T>
+      {!t.data ? <Loading /> : !t.data.handoffs.length ? <Empty icon="message-circle" title="No conversations yet" /> : t.data.handoffs.slice(0, 20).map((h: any) => (
+        <Card key={h.id} style={{ gap: 2 }}>
+          <T v="small" weight="bold">{h.customer_name}</T>
+          <T v="small">{h.text}</T>
+          <T v="caption" color={colors.muted}>{new Date(h.created_at).toLocaleString("en-IN")}</T>
+        </Card>
+      ))}
+      <T v="h3">Audit log</T>
+      {(audit.data || []).slice(0, 25).map((a) => (
+        <View key={a.id} style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+          <Badge label={a.action.replace(/_/g, " ")} />
+          <T v="caption" color={colors.muted} style={{ flex: 1 }}>{a.actor_name} · {new Date(a.created_at).toLocaleString("en-IN")}</T>
+        </View>
+      ))}
+    </View>
+  );
+}

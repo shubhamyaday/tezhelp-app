@@ -1,0 +1,135 @@
+import React, { useCallback, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { api, fmtDate, fmtSlot, money } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { householdLine } from "@/src/components/Household";
+import SlotPicker from "@/src/components/SlotPicker";
+import { radius, space, useTheme } from "@/src/theme";
+import { usePayment } from "@/src/usePayment";
+import { Badge, Button, Card, ErrorView, FadeIn, Header, Icon, Loading, Row, Sheet, T, toast } from "@/src/ui";
+import { PriceBreakdown } from "../booking/[serviceId]";
+
+export default function BookingDetail() {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { id, confirmed } = useLocalSearchParams<{ id: string; confirmed?: string }>();
+  const { refresh } = useAuth();
+  const { pay, element } = usePayment();
+  const [b, setB] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [resched, setResched] = useState(false);
+  const [nd, setNd] = useState<{ date?: string; slot?: string }>({});
+
+  const load = useCallback(async () => {
+    setError("");
+    try { setB(await api(`/bookings/${id}`)); } catch (e: any) { setError(e.message); }
+  }, [id]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const retryPay = async () => {
+    setBusy(true);
+    try {
+      const r = await api(`/bookings/${id}/pay`, { method: "POST" });
+      if (r.payment) {
+        const out = await pay(r.payment);
+        if (out.status === "paid") { toast("Payment verified. Booking confirmed."); refresh(); }
+        else if (out.status === "failed") toast(out.reason, "error");
+      }
+      await load();
+    } catch (e: any) {
+      toast(e.message, "error");
+      load();
+    } finally { setBusy(false); }
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      await api(`/bookings/${id}/cancel`, { method: "POST" });
+      toast("Booking cancelled");
+      setCancelOpen(false);
+      refresh();
+      load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+
+  const reschedule = async () => {
+    setBusy(true);
+    try {
+      await api(`/bookings/${id}/reschedule`, { body: nd });
+      toast("Booking rescheduled");
+      setResched(false);
+      load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+
+  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Booking" /><ErrorView message={error} onRetry={load} /></View>;
+  if (!b) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Booking" /><Loading /></View>;
+  const h = b.household_snapshot;
+  const justConfirmed = confirmed === "1" && b.status === "confirmed";
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <Header title={justConfirmed ? "Booking confirmed" : "Booking details"} back={!justConfirmed} right={justConfirmed ? <Button small variant="secondary" title="Done" onPress={() => router.replace("/(tabs)/home")} testID="booking-done-button" /> : undefined} />
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
+        {justConfirmed ? (
+          <FadeIn>
+            <Card tone="brand" testID="booking-confirmation-banner" style={{ alignItems: "center", gap: space.sm, padding: space.xl, borderRadius: radius.xl }}>
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandSecondary, alignItems: "center", justifyContent: "center" }}>
+                <Icon name="check" size={28} color={colors.onBrand} />
+              </View>
+              <T v="h1" color={colors.onBrand}>You're all set</T>
+              <T color={colors.onBrand} style={{ textAlign: "center", opacity: 0.85 }}>We'll see you on {fmtDate(b.date)} at {fmtSlot(b.slot)}.</T>
+            </Card>
+          </FadeIn>
+        ) : null}
+        {b.status === "pending_payment" ? (
+          <Card tone="sage" testID="booking-pending-card" style={{ gap: space.sm }}>
+            <T v="h3">Payment pending</T>
+            <T v="small" color={colors.muted}>Your slot is held for 15 minutes. Complete the payment to confirm.</T>
+            <Button testID="booking-retry-payment-button" title={`Pay ${money(b.total)}`} loading={busy} onPress={retryPay} />
+          </Card>
+        ) : null}
+        <Card style={{ gap: space.sm }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <T v="h2">{b.service_name}</T>
+            <Badge status={b.status} testID="booking-status-badge" />
+          </View>
+          <Row label="Booking ID" value={b.code} testID="booking-code" />
+          <Row label="Date" value={fmtDate(b.date, { weekday: "long", day: "numeric", month: "long" })} />
+          <Row label="Time" value={fmtSlot(b.slot)} />
+          <Row label="Type" value={b.type === "membership" ? "Membership visit" : "One-time service"} />
+          {b.assigned_to ? <Row label="Professional" value={b.assigned_to} /> : null}
+          <Row label="Household" value={h?.name} />
+          <T v="caption" color={colors.muted}>{h ? householdLine(h) : ""}</T>
+        </Card>
+        <Card>
+          <PriceBreakdown q={b} />
+          {b.amount_paid > 0 ? <Row label="Amount paid" value={money(b.amount_paid)} testID="booking-amount-paid" color={colors.success} /> : null}
+          {b.refund_status ? <Row label="Refund" value={b.refund_status === "refunded" ? "Refunded" : "Requested"} /> : null}
+        </Card>
+        {b.policy?.can_reschedule ? <Button testID="booking-reschedule-button" variant="outline" icon="calendar-plus" title="Reschedule" onPress={() => setResched(true)} /> : null}
+        {b.policy?.can_cancel || b.status === "pending_payment" ? <Button testID="booking-cancel-button" variant="danger" title="Cancel booking" onPress={() => setCancelOpen(true)} /> : null}
+        {b.status === "confirmed" && !b.policy?.can_cancel ? <T v="caption" color={colors.muted}>Changes close {b.policy?.cancel_cutoff_hours} hours before the visit. Contact support for help.</T> : null}
+      </ScrollView>
+      <Sheet visible={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this booking?" testID="cancel-booking-sheet">
+        <T color={colors.muted}>{b.covered ? "Your membership visit will be returned to your balance." : b.amount_paid > 0 ? "A refund to your original payment method will be requested." : "Your slot will be released."}</T>
+        <Button testID="cancel-booking-confirm-button" variant="danger" title="Yes, cancel" loading={busy} onPress={cancel} />
+        <Button variant="ghost" title="Keep booking" onPress={() => setCancelOpen(false)} testID="cancel-booking-keep-button" />
+      </Sheet>
+      <Sheet visible={resched} onClose={() => setResched(false)} title="Pick a new time" testID="reschedule-sheet">
+        <ScrollView>
+          <SlotPicker serviceId={b.service_id} date={nd.date} slot={nd.slot} onChange={(d, s) => setNd({ date: d, slot: s })} />
+        </ScrollView>
+        <Button testID="reschedule-confirm-button" title="Confirm new time" disabled={!nd.slot} loading={busy} onPress={reschedule} />
+      </Sheet>
+      {element}
+    </View>
+  );
+}

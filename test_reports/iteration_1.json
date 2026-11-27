@@ -1,0 +1,44 @@
+{
+  "summary": "Backend: 20/20 pytest pass (PIN login, lockout, ACTIVATION_REQUIRED, Clerk phone-verified -> register/set-pin/reset with session invalidation, 409 duplicate, catalog/availability, quote GST 338+60.84=398.84, add-on max_qty 400, one-time booking 503 with no pending booking, membership purchase 503, duplicate membership 409, covered booking Rs0 confirmed, visits decrement and come back on cancel, reschedule, admin membership actions, Tez MEMBER_ONLY/topics/WhatsApp handoff (null -> wa.me), data isolation, admin role 403/401, catalog CRUD + GST validation, reminders run, CSV preview/import with duplicate/row errors and partial import). Frontend (390x844): guest home/membership/Tez locked upsell, login, member home card, 4-step booking wizard -> covered confirm -> confirmation screen, cancel sheet, Tez topic chips + free text, profile/households/notifications/settings, admin login -> /admin, all section chips, create customer, edit/save service all work. Bugs found: (1) a full page load straight to /booking/:id or /membership/:planId sends a logged-in user to the login screen, (2) reloading /admin shows 'Not signed in' on its sections, (3) old pending_payment bookings stay on the home screen as 'Awaiting payment', (4) the login rate limit can be bypassed by spoofing X-Forwarded-For. The register OTP flow in the frontend could not be tested end to end because Clerk's Cloudflare Turnstile CAPTCHA blocks the headless browser. No deprecated Expo packages detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "core.py:130 rate_limit", "issue": "IP is taken from the first X-Forwarded-For entry, which the client controls. A spoofed XFF header gets around the login/register/set-pin limits (confirmed: more than 10 logins in 5 minutes all went through with random XFF values). The 5-failure account lockout still protects PINs, but per-IP throttling is ineffective. Use the last trusted proxy hop or request.client."},
+      {"endpoint": "GET /api/bookings (server.py:535) + DELETE /api/households (server.py:354)", "issue": "pending_payment bookings older than PENDING_HOLD_MINUTES are only expired lazily inside booking_with_payment. A stale one (seeded member TZBF3C88, created 10:27) still appears as an upcoming 'Awaiting payment' visit on home, and it blocks household removal. Apply the same created_at cutoff, or mark them expired on read."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "booking/[serviceId].tsx:73, membership/[planId].tsx:47", "issue": "The screen redirects to /auth/login when user is null without waiting for auth `ready`. On a cold load or deep link the session is not hydrated yet, so a logged-in user lands on login?next=... Gate on `ready` (show a loader) before redirecting.", "testID": "booking-next-button", "priority": "HIGH"},
+      {"component": "admin/index.tsx:27", "issue": "Sections render and fire API calls before `ready`, while memToken is still null. After a page reload on /admin, the Services & plans section shows the 'Not signed in' error-state (Retry). Render sections only once ready && user.", "testID": "error-state", "priority": "MEDIUM"},
+      {"component": "Register OTP (send-code-button)", "issue": "When Clerk bot protection (Turnstile) fails, the UI shows a generic 'Could not send a code to that number.' Show the Clerk error code/message (e.g. captcha) to make it clearer.", "testID": "otp-error", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Register with Clerk OTP (+12015550177 / 424242)", "issue": "NOT VERIFIED in the UI. The Clerk dev instance shows a Cloudflare Turnstile 'Verify you are human' challenge after Send OTP. Headless Playwright cannot pass it, so otp-error appears. The backend side of the same flow is fully verified through the Clerk Backend API. Disable Bot sign-up protection in the Clerk dashboard for preview, or verify manually.", "affected_testIDs": ["send-code-button", "code-input", "verify-code-button"]}
+    ],
+    "design_issues": [
+      {"screen": "Toasts (customer created, booking cancelled, service saved)", "issues": ["The toast renders over the screen header and covers the back button and title for several seconds"]},
+      {"screen": "Admin dashboard header", "issues": ["The section chip row sits tight under the 'Dashboard' title with almost no vertical gap. The chip row also scrolls horizontally with no visual hint that more chips are available"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_tez_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Wait for auth `ready` before the !user Redirect in app/booking/[serviceId].tsx and app/membership/[planId].tsx (deep links and reloads currently force re-login)",
+    "Render admin sections in app/admin/index.tsx only after ready && user, so a reload does not show 'Not signed in'",
+    "Treat pending_payment bookings older than 15 minutes as expired in GET /bookings upcoming/list and in the household-delete guard (or run a sweeper)",
+    "Harden rate_limit IP extraction: do not trust the client-supplied first X-Forwarded-For value",
+    "Show a specific error for Clerk captcha/bot-protection failures on the OTP screen; consider disabling Clerk bot protection on the dev instance so the OTP UI can be tested automatically"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 999 lines and admin.py is 709 lines, both over the 700-line guideline; split them into routers (auth, bookings, memberships, tez, admin catalog/csv)",
+    "Login lockout returns 429 on the 6th attempt and set-pin clears it, as intended. The session_version bump on PIN reset correctly invalidates old tokens"
+  ],
+  "updated_files": ["/app/backend/tests/test_tez_api.py (new)", "/app/memory/test_credentials.md (appended test numbers)"],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "~90% (all requested flows pass except the Clerk OTP register UI, which is blocked by CAPTCHA; 2 auth-hydration bugs)"},
+  "seed_data_creation": "TEST users/households/bookings/memberships for +1201555018x were created by pytest and deleted by id in teardown. Clerk test users were deleted. The UI-created TEST_UI Customer was deleted. Seeded member +12015550142: visits were temporarily set +1 for the UI booking test (booking TZ4619EF created then cancelled), then reset with -1 (back to 1 total / 1 used). The WhatsApp setting was temporarily set to +919812345678 and then restored to empty. The Bathroom Care service was saved unchanged.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "pytest.ini uses xdist (-n, loadscope); run `pytest tests/test_tez_api.py -n 0` with EXPO_PUBLIC_BACKEND_URL exported. The frontend .env uses EXPO_PUBLIC_BACKEND_URL (no EXPO_BACKEND_URL). Use wait_until='domcontentloaded' (networkidle never fires). Navigate in-app after login, because a direct URL to /booking/* currently redirects to login. Add-on testIDs: addon-add-<id>. Date/slot testIDs: date-option-YYYY-MM-DD, slot-option-HH:MM. The admin service edit save button is edit-save-button.",
+  "rca_of_issue": "Deep-link logout: AuthProvider sets ready=true only after loadToken()+refresh(). The booking and membership wizards check `!user` without `ready`, so the first render redirects. The admin page skips the ready gate in the same way, so the API runs with memToken=null and the backend returns 401 'Not signed in'."
+}

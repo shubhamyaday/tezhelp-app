@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="22" time="195.639" timestamp="2026-11-27T11:20:05.133996+00:00" hostname="agent-env-58b68607-1fcb-4f7a-9c83-ee33adbf026d"><testcase classname="tests.test_tez_api" name="test_admin_and_customer_login" time="0.658" /><testcase classname="tests.test_tez_api" name="test_wrong_pin_401" time="0.684" /><testcase classname="tests.test_tez_api" name="test_old_admin_inactive_403" time="0.148" /><testcase classname="tests.test_tez_api" name="test_register_via_clerk" time="1.471" /><testcase classname="tests.test_tez_api" name="test_lockout_after_5_failures_then_reset_pin" time="182.530"><failure message="AssertionError: assert 401 == 429&#10; +  where 401 = &lt;Response [401]&gt;.status_code&#10; +    where &lt;Response [401]&gt; = login('+12015550181', '4321')">tests/test_tez_api.py:108: in test_lockout_after_5_failures_then_reset_pin
+    assert login(REG_PHONE, "4321").status_code == 429
+E   AssertionError: assert 401 == 429
+E    +  where 401 = &lt;Response [401]&gt;.status_code
+E    +    where &lt;Response [401]&gt; = login('+12015550181', '4321')</failure></testcase><testcase classname="tests.test_tez_api" name="test_admin_created_pending_activation" time="2.194" /><testcase classname="tests.test_tez_api" name="test_catalog_and_availability" time="0.450" /><testcase classname="tests.test_tez_api" name="test_households_and_quote_gst_and_addon_limits" time="0.376" /><testcase classname="tests.test_tez_api" name="test_one_time_booking_503_no_pending" time="0.251" /><testcase classname="tests.test_tez_api" name="test_membership_purchase_503" time="0.125" /><testcase classname="tests.test_tez_api" name="test_tez_member_only" time="0.123" /><testcase classname="tests.test_tez_api" name="test_admin_membership_and_covered_booking" time="0.251"><failure message="KeyError: 'id'">tests/test_tez_api.py:189: in test_admin_membership_and_covered_booking
+    S["reg_hh"] = hh["id"]
+                  ^^^^^^^^
+E   KeyError: 'id'</failure></testcase><testcase classname="tests.test_tez_api" name="test_tez_topics_and_handoff" time="0.127"><failure message="AssertionError: {&quot;detail&quot;:&quot;Account not active&quot;}&#10;assert 401 == 200&#10; +  where 401 = &lt;Response [401]&gt;.status_code">tests/test_tez_api.py:213: in test_tez_topics_and_handoff
+    ctx = requests.get(f"{API}/tez/context", headers=h(S["reg"]), timeout=20); assert ctx.status_code == 200, ctx.text
+                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: {"detail":"Account not active"}
+E   assert 401 == 200
+E    +  where 401 = &lt;Response [401]&gt;.status_code</failure></testcase><testcase classname="tests.test_tez_api" name="test_reschedule_and_cancel_returns_visit" time="0.000"><failure message="KeyError: 'bid'">tests/test_tez_api.py:228: in test_reschedule_and_cancel_returns_visit
+    r = requests.post(f"{API}/bookings/{S['bid']}/reschedule", json={"date": d, "slot": t}, headers=h(S["reg"]), timeout=20)
+                                        ^^^^^^^^
+E   KeyError: 'bid'</failure></testcase><testcase classname="tests.test_tez_api" name="test_admin_membership_actions" time="0.000"><failure message="KeyError: 'mid'">tests/test_tez_api.py:240: in test_admin_membership_actions
+    r = requests.post(f"{API}/admin/memberships/{S['mid']}/action", json={"action": a}, headers=h(S["admin"]), timeout=20)
+                                                 ^^^^^^^^
+E   KeyError: 'mid'</failure></testcase><testcase classname="tests.test_tez_api" name="test_stale_pending_expired_and_household_delete" time="0.128"><failure message="KeyError: 'reg_hh'">tests/test_tez_api.py:254: in test_stale_pending_expired_and_household_delete
+    db.bookings.insert_one({"id": bid, "user_id": uid_, "household_id": S["reg_hh"], "service_id": S["svc"]["id"], "type": "one_time",
+                                                                        ^^^^^^^^^^^
+E   KeyError: 'reg_hh'</failure></testcase><testcase classname="tests.test_tez_api" name="test_data_isolation" time="0.000"><failure message="KeyError: 'bid'">tests/test_tez_api.py:271: in test_data_isolation
+    r = requests.get(f"{API}/bookings/{S['bid']}", headers=h(S["cust"]), timeout=20); assert r.status_code == 404
+                                       ^^^^^^^^
+E   KeyError: 'bid'</failure></testcase><testcase classname="tests.test_tez_api" name="test_admin_requires_admin_role" time="2.718" /><testcase classname="tests.test_tez_api" name="test_admin_bookings_and_catalog_crud" time="0.770" /><testcase classname="tests.test_tez_api" name="test_csv_preview_import" time="0.491" /><testcase classname="tests.test_tez_api" name="test_stats" time="0.128" /><testcase classname="tests.test_tez_api" name="test_zz_rate_limit_not_bypassable_via_xff" time="1.796"><failure message="assert 429 in [401, 401, 401, 401, 401, 401, ...]">tests/test_tez_api.py:331: in test_zz_rate_limit_not_bypassable_via_xff
+    assert 429 in codes
+E   assert 429 in [401, 401, 401, 401, 401, 401, ...]</failure></testcase></testsuite></testsuites>
