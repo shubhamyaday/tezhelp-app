@@ -23,6 +23,7 @@ export default function AdminCustomer() {
   const [plans, setPlans] = useState<any[]>([]);
   const [mf, setMf] = useState<{ plan_id?: string; household_id?: string; start_date: string; visits_used: string }>({ start_date: "", visits_used: "0" });
   const [busy, setBusy] = useState(false);
+  const [codeInfo, setCodeInfo] = useState<any>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -40,8 +41,11 @@ export default function AdminCustomer() {
     catch (e: any) { toast(e.message, "error"); }
   };
   const invite = async () => {
-    try { const r = await api(`/admin/customers/${id}/invite`, { method: "POST" }); Linking.openURL(r.whatsapp_url); }
-    catch (e: any) { toast(e.message, "error"); }
+    try {
+      const r = await api(`/admin/customers/${id}/invite`, { method: "POST" });
+      setCodeInfo(r);
+      load();
+    } catch (e: any) { toast(e.message, "error"); }
   };
   const openMembership = async () => {
     setPlans(await api("/admin/catalog/plans"));
@@ -76,7 +80,7 @@ export default function AdminCustomer() {
           {c.invited_at ? <Row label="Last invited" value={fmtDate(c.invited_at)} /> : null}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm }}>
             <Button small variant="secondary" icon="pencil" title="Edit" onPress={() => setEdit({ name: c.name, mobile: c.mobile, email: c.email || "" })} testID="admin-customer-edit-button" />
-            {c.status === "pending_activation" ? <Button small icon="message-circle" title="Send activation invite" onPress={invite} testID="admin-customer-invite-button" /> : null}
+            <Button small icon="message-circle" title={c.status === "pending_activation" ? "Send activation code" : "Send PIN reset code"} onPress={invite} testID="admin-customer-invite-button" />
             {c.status === "active" ? <Button small variant="danger" title="Deactivate" onPress={() => setStatus("inactive")} testID="admin-customer-deactivate-button" /> : null}
             {c.status === "inactive" ? <Button small variant="secondary" title="Reactivate" onPress={() => setStatus("active")} testID="admin-customer-reactivate-button" /> : null}
           </View>
@@ -133,6 +137,12 @@ export default function AdminCustomer() {
         ))}
       </ScrollView>
 
+      <Sheet visible={!!codeInfo} onClose={() => setCodeInfo(null)} title="Access code ready" testID="admin-code-sheet">
+        <T v="display" testID="admin-access-code" style={{ letterSpacing: 6 }}>{codeInfo?.code}</T>
+        <T v="small" color={colors.muted}>{codeInfo?.message}</T>
+        <Button icon="message-circle" title="Send on WhatsApp" onPress={() => Linking.openURL(codeInfo.whatsapp_url)} testID="admin-code-whatsapp-button" />
+        <Button variant="secondary" title="Send by SMS" onPress={() => Linking.openURL(codeInfo.sms_url)} testID="admin-code-sms-button" />
+      </Sheet>
       <Sheet visible={!!edit} onClose={() => setEdit(null)} title="Edit customer" testID="admin-customer-edit-sheet">
         {edit ? (
           <>

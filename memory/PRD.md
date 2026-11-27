@@ -43,3 +43,11 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - Full set + zip served at /api/mascot/tez_XX_name.png and /api/mascot/tez_mascot_pack.zip; 512px copies in frontend/assets/images/tez
 - Used in app: login (welcome), booking confirmed, add-ons step, booking status today/in-progress/completed, membership promo, Tez concierge (locked + home entry), empty states (schedule, empty_state, tips, membership)
 - Unused poses reserved for upcoming features: feedback, referral, offers, milestone
+
+## Update 2026-11-27 — Auth rework
+- OTP (Clerk) removed. Login = mobile OR email + 4-digit PIN. Registration has no OTP; duplicates (mobile/email, case-insensitive) blocked
+- Admin-created accounts activate (and PINs reset) with a 6-digit code admin sends via WhatsApp/SMS (7-day expiry, 5 attempts)
+- Google sign-in (Emergent-managed) for login + sign-up; new Google users complete mobile + PIN; Google users without PIN are prompted to create one
+- Sessions effectively permanent (10y) — revoked only by logout, PIN reset or deactivation
+- Lockout per account + client IP; backend split: auth_routes.py, tez.py, csv_import.py, seed.py
+- Testing iteration 3: all fixes pass; per-account limit made per-client afterwards

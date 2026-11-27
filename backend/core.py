@@ -107,7 +107,8 @@ async def current_user(request: Request) -> dict:
         raise HTTPException(401, "Account not active")
     if user.get("session_version", 0) != data.get("sv", 0):
         raise HTTPException(401, "Session expired. Please sign in again.")
-    return clean(user)
+    has_pin = bool(user.get("pin_hash"))
+    return {**clean(user), "has_pin": has_pin}
 
 
 async def optional_user(request: Request) -> dict | None:
@@ -136,6 +137,17 @@ def rate_limit(request: Request, bucket: str, limit: int, window: int = 300, per
     if len(_hits[key]) >= limit:
         raise HTTPException(429, "Too many attempts. Please wait a few minutes and try again.")
     _hits[key].append(t)
+
+
+def pin_failures(request: Request, user_id: str, record: bool = False) -> int:
+    """Wrong-PIN attempts for this account from this client in the last 15 min (per client, so others can't lock you out)."""
+    ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[-1].strip()
+    key = f"pinfail:{user_id}:{ip}"
+    t = time.time()
+    _hits[key] = [h for h in _hits[key] if t - h < 900]
+    if record:
+        _hits[key].append(t)
+    return len(_hits[key])
 
 
 async def audit(actor: dict | None, action: str, entity: str, entity_id: str = "", details: dict | None = None):

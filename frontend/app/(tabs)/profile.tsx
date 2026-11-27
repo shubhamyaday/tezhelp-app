@@ -62,7 +62,7 @@ export default function Profile() {
           <Item testID="profile-membership-link" icon="badge-check" label="Membership" onPress={() => router.push("/(tabs)/membership")} />
           <Item testID="profile-notifications-link" icon="bell" label="Notifications" onPress={() => router.push("/notifications")} />
           <Item testID="profile-settings-link" icon="settings" label="Account & notification settings" onPress={() => router.push("/settings")} />
-          <Item testID="profile-reset-pin-link" icon="key-round" label="Change / reset PIN" sub="Verify with OTP" onPress={() => router.push({ pathname: "/auth/verify", params: { purpose: "reset", mobile: user.mobile } })} />
+          <Item testID="profile-reset-pin-link" icon="key-round" label="Change PIN" sub="Use your current PIN" onPress={() => router.push("/settings")} />
         </Card>
       ) : null}
       <Card style={{ paddingVertical: space.sm }}>

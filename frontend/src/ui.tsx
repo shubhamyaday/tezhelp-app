@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Modal,
   Pressable,
   Text,
@@ -160,7 +161,7 @@ export function PinInput({ value, onChange, testID, label, autoFocus }: { value:
           keyboardType="number-pad"
           secureTextEntry
           maxLength={4}
-          style={{ position: "absolute", width: "100%", height: "100%", opacity: 0.02, color: "transparent" }}
+          style={{ position: "absolute", width: "100%", height: "100%", opacity: 0.02, color: "transparent", borderWidth: 0, ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : {}) }}
         />
       </Pressable>
     </View>

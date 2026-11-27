@@ -153,7 +153,7 @@ export function CustomersSection({ tick }: P) {
         <Input testID="admin-customer-name-input" label="Full name" value={f.name} onChangeText={(v) => setF({ ...f, name: v })} />
         <PhoneInput testID="admin-customer-mobile-input" value={f.mobile} onChangeText={(v) => setF({ ...f, mobile: v })} />
         <Input testID="admin-customer-email-input" label="Email (optional)" value={f.email} onChangeText={(v) => setF({ ...f, email: v })} autoCapitalize="none" />
-        <T v="caption" color={colors.muted}>The customer activates the account by verifying this mobile with OTP and setting their own PIN.</T>
+        <T v="caption" color={colors.muted}>The customer activates the account with a 6-digit code you send them (or Google sign-in with the same email) and sets their own PIN.</T>
         <Button testID="admin-customer-save-button" title="Create customer" loading={saving} onPress={create} />
       </Sheet>
     </View>

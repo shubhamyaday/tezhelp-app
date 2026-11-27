@@ -1,0 +1,45 @@
+{
+  "summary": "Tested the OTP-free PIN auth rework and the earlier regressions, on both backend and frontend. Backend: 16/16 pytest tests pass (test_pin_auth.py). Covered: login with mobile or email (email is case-insensitive), wrong PIN 401, lockout after 5 wrong PINs (429 even with the right PIN), pending_activation 403 ACTIVATION_REQUIRED, register without OTP, duplicate mobile or email 409 ACCOUNT_EXISTS, PIN validation, admin invite (6-digit code + wa.me link), set-pin activation and reset, old sessions revoked after reset, code invalid after 5 wrong attempts, change-pin requires the current PIN, logout revokes the token, token exp about 10 years, Google with an invalid session_id 401, stale pending_payment bookings expire on GET /bookings, Tez context/message, CSV sample/preview/import. Frontend at 375x667: login (identifier + PIN + Google + Forgot PIN/Activate links), register (no OTP step, Google button, account-exists card), activate screen (identifier + 6-digit code + PIN, ends on /home), settings Change PIN (wrong current PIN gives an error toast, correct one gives 'PIN updated'), admin 'Send activation code' sheet showing the code, WhatsApp and SMS buttons. Reloading /booking/<id>, /membership/<planId>, /membership tab and /admin while logged in stays on the page with data. 'Not signed in' no longer appears. Logout works and protected routes then redirect to login with ?next=. Google button on web goes through auth.emergentagent.com to accounts.google.com. Toasts appear near the bottom. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/login", "issue": "Lockout is keyed on the public identifier alone. Anyone who knows a mobile number or email (including the admin 9028489568) can lock that account for 15 minutes by sending 5 wrong PINs, and can keep repeating it. The per-identifier rate limit (10 per 900s) adds to this. Consider IP+account keying, or allowing a valid set-pin code to clear the lock (set-pin already clears locked_until)."},
+      {"endpoint": "POST /api/admin/customers/{id}/invite", "issue": "There is no role filter (find_one({'id': cid})), so an admin can issue a PIN-reset code for another admin account. Restrict to role 'customer', or audit it explicitly."},
+      {"endpoint": "rate_limit (core.py:132)", "issue": "Uses the rightmost X-Forwarded-For entry. This is correct only if the ingress appends the client IP. Not verified live, because a test would trip the 30-per-5-minute login limit for every tester."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Google web return (src/auth.tsx:98-104)", "issue": "If /api/auth/google fails (expired or invalid session_id), the catch {} swallows the error. The user lands on guest /home with no message. Reproduced by opening /#session_id=bogus. Show a toast such as 'Google sign-in expired, try again'.", "testID": "login-google-button", "priority": "MEDIUM"},
+      {"component": "Google sign-in needs_pin", "issue": "The backend returns needs_pin=true when Google activates a pending account that has no PIN. The frontend never reads needs_pin, so the user is not prompted to create a PIN and cannot log in with phone+PIN later. Route them to a set-PIN step (Settings Change PIN works with an empty current PIN).", "testID": "", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Login", "issues": ["Forgot PIN (64x34) and Activate account (88x34) links are below the 44px minimum touch height", "A small green half-circle shape at the top-left of the hero (y about 170) looks like a clipped or partly rendered logo"]},
+      {"screen": "Activate account (verify)", "issues": ["The Confirm PIN row shows a faint full-width bordered box behind the 4 PIN cells (focus outline of the hidden input on web)"]},
+      {"screen": "Membership tab / Admin dashboard", "issues": ["The title sits only about 10-15px from the top edge on web, with no top safe-area padding"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_pin_auth.py", "/app/test_reports/pytest/pytest_pin_auth.xml"],
+  "action_items": [
+    "Show an error toast when the web Google return with session_id fails (src/auth.tsx catch block), and clean the URL in that case too",
+    "Handle needs_pin from /api/auth/google: prompt the user to create a PIN",
+    "Mitigate account-lockout DoS on /api/auth/login (identifier-only lockout lets anyone lock the admin out)",
+    "Restrict /api/admin/customers/{id}/invite to role=customer",
+    "Raise the Forgot PIN / Activate account link touch targets to at least 44px; check the clipped logo shape on the login hero",
+    "server.py is 705 lines, still just over the 700-line guideline (issue 7 partly done); move a few routes (e.g. payments/notifications) out"
+  ],
+  "critical_code_review_comments": [
+    "Old test file /app/backend/tests/test_tez_api.py still targets the removed Clerk/OTP API and should be deleted or updated; the new regression suite is test_pin_auth.py",
+    "change-pin does not bump session_version (other devices stay signed in). Acceptable, but reset via set-pin does revoke sessions",
+    "Google pending_activation users are activated without a PIN (pin_hash None), and login with mobile+PIN then returns 401 'incorrect' instead of guiding them"
+  ],
+  "updated_files": ["/app/backend/tests/test_pin_auth.py (new)"],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "95% (all flows work; Google error feedback missing)"},
+  "seed_data_creation": "Created TEST_ users via the API and UI (TEST_User x2, TEST_Pending, TEST_Csv User, TEST_UIPending, TEST_UIReg) and one TEST_ booking. All were deleted by id, along with their notifications and households. Seed accounts were not modified (tester@example.com failed attempts back to 0, no lock).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest /app/backend/tests/test_pin_auth.py. Rate limits are in-memory per IP (login 30 per 5 min, register and set-pin 10 per 5 min), so avoid running the suite repeatedly back to back, or restart the backend. Service id e3a5dc22-08e1-4280-adc8-8a8b280d487f, plan id 90afc30c-1ba5-4a0d-84c0-e6482cc6bffb. The frontend .env key is EXPO_PUBLIC_BACKEND_URL.",
+  "rca_of_issue": "Silent Google failure: AuthProvider calls completeGoogle(sid) inside try {} catch {} with no toast. On failure, cleanWebUrl is skipped and the router sends the guest to /home."
+}

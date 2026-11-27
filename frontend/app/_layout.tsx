@@ -9,7 +9,6 @@ import { LogBox } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
-import ClerkAuthProvider from "@/src/auth/ClerkAuthProvider";
 import { AuthProvider } from "@/src/auth";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
@@ -73,7 +72,6 @@ export default function RootLayout() {
   });
   if (!loaded) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
   return (
-    <ClerkAuthProvider>
       <GestureHandlerRootView style={styles.root}>
         <ErrorBoundary>
           <QueryClientProvider client={queryClient}>
@@ -87,7 +85,6 @@ export default function RootLayout() {
           </QueryClientProvider>
         </ErrorBoundary>
       </GestureHandlerRootView>
-    </ClerkAuthProvider>
   );
 }
 

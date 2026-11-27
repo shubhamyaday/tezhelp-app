@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
-import { Button, Card, Header, Input, T, toast } from "@/src/ui";
+import { Button, Card, Header, Input, PinInput, T, toast } from "@/src/ui";
 
 const PREFS = [
   { key: "bookings", label: "Booking updates", sub: "Confirmations, changes and cancellations" },
@@ -23,6 +23,18 @@ export default function Settings() {
   const [email, setEmail] = useState(user?.email || "");
   const [prefs, setPrefs] = useState<Record<string, boolean>>({ bookings: true, reminders: true, membership: true, push: true, ...(user?.notif_prefs || {}) });
   const [saving, setSaving] = useState(false);
+  const [pins, setPins] = useState({ current: "", pin: "", confirm: "" });
+  const [pinBusy, setPinBusy] = useState(false);
+
+  const changePin = async () => {
+    setPinBusy(true);
+    try {
+      await api("/auth/change-pin", { body: { current_pin: pins.current || null, pin: pins.pin, confirm_pin: pins.confirm } });
+      setPins({ current: "", pin: "", confirm: "" });
+      await refresh();
+      toast("PIN saved");
+    } catch (e: any) { toast(e.message, "error"); } finally { setPinBusy(false); }
+  };
 
   const save = async (next = prefs) => {
     setSaving(true);
@@ -43,6 +55,13 @@ export default function Settings() {
           <Input testID="settings-email-input" label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
           <T v="caption" color={colors.muted}>Mobile {user?.mobile} is your login. Contact support to change it.</T>
           <Button testID="settings-save-button" title="Save details" loading={saving} onPress={() => save()} />
+        </Card>
+        <Card style={{ gap: space.md }} testID="settings-change-pin-card">
+          <T v="h3">{user?.has_pin === false ? "Create your 4-digit PIN" : "Change PIN"}</T>
+          {user?.has_pin === false ? <T v="small" color={colors.muted}>Set a PIN so you can also log in with your mobile or email.</T> : <PinInput testID="settings-current-pin-input" label="Current PIN" value={pins.current} onChange={(v) => setPins({ ...pins, current: v })} />}
+          <PinInput testID="settings-new-pin-input" label="New PIN" value={pins.pin} onChange={(v) => setPins({ ...pins, pin: v })} />
+          <PinInput testID="settings-confirm-pin-input" label="Confirm new PIN" value={pins.confirm} onChange={(v) => setPins({ ...pins, confirm: v })} />
+          <Button testID="settings-change-pin-button" variant="secondary" title="Update PIN" loading={pinBusy} disabled={pins.pin.length !== 4 || pins.confirm.length !== 4} onPress={changePin} />
         </Card>
         <Card style={{ gap: space.md }}>
           <T v="h3">Notifications</T>

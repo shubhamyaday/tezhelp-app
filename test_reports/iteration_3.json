@@ -1,0 +1,40 @@
+{
+  "summary": "Retest of iteration_2 fixes. Backend: 26/27 pytest pass (test_pin_auth.py 16/16 plus new test_iter3_fixes.py 10/11). FIX 1 (bad Google session_id with ?query or #hash shows error toast 'Google sign-in expired' and cleans the URL), FIX 2 (has_pin on /me; a no-PIN user is sent from / to /settings?setPin=1, sees 'Create your 4-digit PIN' with no current-PIN field, saves the PIN, then lands on home; seeded admin/member/email users are not redirected), FIX 3 (lockout per account + client: 5 wrong PINs give 429 for that client and the right PIN from another client works; a spoofed XFF is ignored because the ingress appends the real IP), FIX 4 (invite returns 404 for the admin id, 200 for a customer, 401/403 for a non-admin), FIX 6 (Forgot PIN 64x44, Activate account 108x44) and FIX 7/8 (server.py 673 lines, test_tez_api.py removed) all PASS. Regressions all PASS in the UI: login by mobile and by email, admin lands on /admin, session survives reload, register with no OTP, change PIN (old PIN rejected, new one works), logout survives reload, admin-created account -> activation code -> PIN -> home, member books a covered visit (Rs0, 'Confirm booking', code shown, then cancelled and the visit returned), Tez topics answer from account context, all 7 admin sections render. One remaining gap: a separate per-account bucket of 10 login attempts per 15 min, shared by all IPs, still lets other clients lock the owner out.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/login", "issue": "FIX 3 is not complete. auth_routes.py:73 runs rate_limit(request, f'login:{user_id}', 10, 900, per_ip=False), so every login attempt from any IP counts toward one global 10-per-15-min bucket for the account. 5 wrong PINs from each of 2 other IPs give the real owner a 429 ('Too many attempts...') even with the right PIN from a new IP. Reproduced in test_iter3_fixes.py::test_other_clients_cannot_block_owner."},
+      {"endpoint": "push notifications (tez/notify)", "issue": "backend.err.log: 'Push failed (non-blocking): 500: EMERGENT_PUSH_KEY missing or invalid' (integrations push/trigger returns 401). Bookings still work, but push is not delivered."},
+      {"endpoint": "rate limits (core.rate_limit)", "issue": "The per-IP buckets (register 10/5 min, set-pin 10/5 min) are keyed on the rightmost X-Forwarded-For entry. A spoofed XFF is ignored, which is good. But if that rightmost hop is a shared load balancer rather than the real client, all users share one bucket; during testing, set-pin returned 429 for the UI after the pytest run. Check in production that the rightmost entry is the real client IP."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PinInput", "issue": "On the register and verify screens, the hidden TextInput's faint focus outline shows as a box past the 4 PIN cells on the Confirm PIN row (src/ui.tsx PinInput TextInput)", "testID": "register-confirm-pin-input", "priority": "low"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Cancel booking sheet", "issues": ["'Yes, cancel' is light-red text on a pale pink background, so contrast is low"]},
+      {"screen": "Home (guest)", "issues": ["The error toast covers the 'Need help?' card for about 3s. Acceptable, but it sits over content just above the tab bar"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter3_fixes.py", "/app/backend/tests/test_pin_auth.py", "/app/backend/tests/make_nopin_user.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "auth_routes.py:73: remove the per_ip=False 'login:{user_id}' bucket, or key it by account+IP, or raise it a lot (e.g. 100) so other clients cannot lock out the account owner; keep the per-IP pinfail lockout as the brute-force guard",
+    "Set a valid EMERGENT_PUSH_KEY, or accept that push is disabled (currently logs a 500 warning on every notify)",
+    "Optional: hide the PinInput's hidden TextInput outline (outlineStyle: 'none' / opacity 0) and raise the contrast of the cancel-booking 'Yes, cancel' button"
+  ],
+  "critical_code_review_comments": [
+    "auth_routes.py login: the global per-account bucket (10/900s, per_ip=False) undoes the per-client lockout design (see action item)",
+    "index.tsx enforces the no-PIN redirect only on '/'. A no-PIN user who goes straight to /home is not prompted. Google return paths route to '/', so this is acceptable",
+    "test_pin_auth.py relied on DB locked_until, which no longer exists (lockout is now in memory per IP). It was updated to use a unique XFF via localhost:8001 and turned into module-level functions so xdist loadscope runs it in order on one worker"
+  ],
+  "updated_files": ["/app/backend/tests/test_pin_auth.py", "/app/backend/tests/test_iter3_fixes.py (new)", "/app/backend/tests/make_nopin_user.py (new helper)"],
+  "success_rate": {"backend": "96% (26/27)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Created and then deleted by id: TEST_NoPin, TEST_UIReg, TEST_Activate users, the pytest TEST_ users, and member booking TZBAED0E (cancelled, then deleted with its 2 notifications and 2 audit logs). The 3 seeded accounts are untouched (active, have PINs). The member still has 1 visit left.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend suite with `pytest tests/test_pin_auth.py tests/test_iter3_fixes.py`. It registers about 8 users; the register and set-pin limits are 10 per 5 min per IP, so wait 5 min between full runs or you get 429s. Use -n 0 for serial runs (never -p no:xdist). Different-client tests call http://localhost:8001 with a unique X-Forwarded-For; the public ingress appends the real IP, so a spoofed XFF has no effect. In the UI, the Book tab needs 'Book covered visit' tapped before the wizard opens.",
+  "rca_of_issue": "Remaining lockout DoS: login() runs rate_limit(... f'login:{user_id}', 10, 900, per_ip=False) before the per-client pin_failures check, so 10 attempts from any mix of IPs block every client for 15 min. Repro: 5 wrong PINs from XFF A and 5 from XFF B (localhost:8001), then the right PIN from XFF C gives 429."
+}
