@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 11 retested the poster-upload 'Session expired' bug, at 375x667 on the web preview. The fix works. (1) I opened a fresh, logged-out session (localStorage empty) and logged in as admin with no reload. Then Admin -> Services & plans -> Bathroom Care -> edit-image_url-upload -> file chooser (jpg). POST /api/admin/uploads sent 'Bearer eyJ...', not 'Bearer null', and got 200 with /api/files/<id>. The preview switched to the uploaded image. 'Session expired' did not appear. (2) After a reload while logged in, the upload returned 200, the toast 'Image uploaded' showed, and the preview updated. (3) Switching accounts: admin logged out, then tester@example.com logged in. /api/me used the new token, and the profile shows 'Email Tester' +919811100001 with no admin link. Tester then logged out and admin logged in again in the same session. The upload used the new admin token, returned 200, and showed the toast. I never saved the service. Bathroom Care image_url is still the original Unsplash URL, checked in the DB. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DB data", "issue": "There are 5 leftover services named 'TEST_Kitchen' from earlier iterations. Another earlier-run leftover: 'TEST_H' household on tester. I did not create these and did not delete them."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Logout", "issue": "Minor race, harmless. On logout, router.replace('/(tabs)/home') runs home.tsx:67 refresh() while POST /auth/logout is still in flight. So GET /api/me goes out with the old token and returns 401. The guard in api.ts:63 (token-match check) stops it from clearing anything, and no toast appears. It is still a wasted request. You could skip refresh when there is no user or token.", "affected_testIDs": ["profile-logout-button", "admin-logout-button"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/iter11_cleanup.py"],
+  "action_items": [
+    "Optional: avoid the extra /api/me call during logout (home.tsx:67 focus refresh runs at the same time as /auth/logout).",
+    "Optional: when a poster is uploaded but the edit is discarded, the upload stays orphaned in db.uploads. Consider cleaning these up on a schedule.",
+    "Before launch: remove leftover TEST_Kitchen services and the TEST_H household."
+  ],
+  "critical_code_review_comments": [
+    "api.ts loadToken: the ??= promise is memoised and it returns the live memToken. saveToken awaits loadToken first, so a late initial storage read cannot overwrite a token that was just set. Correct.",
+    "ImageField.tsx:32 builds the Authorization header by hand and does not handle 401 the way api() does. If the token is null it still sends 'Bearer null'. Add a guard such as `if (!token) toast('Please sign in')`, or share a header helper with api()."
+  ],
+  "updated_files": ["/app/backend/tests/iter11_cleanup.py"],
+  "success_rate": {"backend": "N/A (frontend-only request)", "frontend": "100% (4/4 requested flows)"},
+  "seed_data_creation": "3 poster uploads were created while testing (6c4b87b2..., 006f4cca..., d00f8c5c...). All 3 are soft-deleted by id with tests/iter11_cleanup.py. The service was never saved, and the Bathroom Care image_url is unchanged.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Each browser_automation call starts with empty localStorage, which is a logged-out fresh session. Use the visible 'Log in' header button: locator('text=\"Log in\"').locator('visible=true').first, because the hidden profile screen has a second one. Upload works on web: page.expect_file_chooser() -> click edit-image_url-upload -> fc.set_files(jpg). The toast lasts 3.2s, so poll for it. Bathroom Care id is e3a5dc22-08e1-4280-adc8-8a8b280d487f.",
+  "rca_of_issue": "Confirmed fixed. Before the fix, loadToken returned the token read at startup, which was null when the user logged in later. Now it awaits the first load and then returns the current in-memory token. Network capture shows a real JWT on /admin/uploads in all 3 scenarios."
+}

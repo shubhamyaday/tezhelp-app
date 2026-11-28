@@ -10,12 +10,13 @@ let tokenLoad: Promise<string | null> | null = null;
 let onUnauthorized: (() => void) | null = null;
 
 // Loads the stored session once; every api() call waits for it so a reload never sends an unauthenticated request.
-export function loadToken() {
+export async function loadToken() {
   tokenLoad ??= (async () => {
     memToken = (await storage.secureGet(TOKEN_KEY, null)) as string | null;
     return memToken;
   })();
-  return tokenLoad;
+  await tokenLoad;
+  return memToken; // always the current session (it changes after sign-in / sign-out)
 }
 export async function saveToken(t: string | null) {
   await loadToken();
