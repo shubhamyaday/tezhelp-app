@@ -76,4 +76,4 @@ export const font = {
   extrabold: "PJS-ExtraBold",
 };
 export const LOGO_URL =
-  "https://customer-assets-gfyr7b9c.emergentagent.net/job_76c2b281-5be3-4af2-97b4-8a2a335446c8/artifacts/49d070d489065b50_Minimal%20White%20TH%20Monogram%20on%20Forest%20Green-modified.png";
+  "https://customer-assets-rejwkqb3.emergentagent.net/job_tezhelp-care--3wdwhjzd/artifacts/faa59c8b5762150a_Minimal%20White%20TH%20Monogram%20on%20Forest%20Green-modified.png";
