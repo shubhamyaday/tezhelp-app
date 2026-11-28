@@ -251,19 +251,47 @@ async def expire_stale_pending() -> None:
                                   {"$set": {"status": "expired", "payment_status": "expired"}})
 
 
+def _mins(t: str) -> int:
+    h, m = map(int, t.split(":"))
+    return h * 60 + m
+
+
+def partner_works(p: dict, ds: str, t: str, duration: int) -> bool:
+    """Partner is online, not on leave, and the whole visit fits inside their working hours that weekday."""
+    pp = p.get("partner") or {}
+    if not pp.get("online", True) or ds in (pp.get("leave_dates") or []):
+        return False
+    wk = (pp.get("weekly") or {}).get(str(date.fromisoformat(ds).weekday())) or {}
+    return bool(wk.get("on")) and _mins(wk.get("start", "09:00")) <= _mins(t) and _mins(t) + duration <= _mins(wk.get("end", "18:00"))
+
+
+async def category_partners(category: str) -> list[dict]:
+    return await db.users.find({"role": "partner", "status": "active", "partner.categories": category}, {"_id": 0, "pin_hash": 0}).to_list(500)
+
+
+def _overlaps(b: dict, t: str, duration: int) -> bool:
+    s = _mins(b["slot"])
+    return s < _mins(t) + duration and _mins(t) < s + int(b.get("duration_mins") or 60)
+
+
 async def availability(service: dict, days: int | None = None) -> list[dict]:
     s = await get_settings()
     days = days or int(s["booking_days_ahead"])
     lead = int(service.get("min_lead_hours") or s["min_lead_hours"])
     cap = int(service.get("slot_capacity") or s["slot_capacity"])
+    duration = int(service.get("duration_mins") or 60)
     blocked = set(s.get("blocked_dates") or []) | set(service.get("blocked_dates") or [])
     allowed_days = service.get("available_weekdays") or [0, 1, 2, 3, 4, 5, 6]
     start = today_ist()
     end = start + timedelta(days=days)
-    counts: dict[tuple, int] = defaultdict(int)
+    # Capacity comes from the partners who do this category; with no partners set up yet it falls back to the slot capacity setting.
+    pool = await category_partners(service.get("category") or "")
+    pool_ids = {p["id"] for p in pool}
+    same_cat = {x["id"] async for x in db.services.find({"category": service.get("category") or ""}, {"id": 1})}
+    by_date: dict[str, list[dict]] = defaultdict(list)
     async for b in db.bookings.find({"date": {"$gte": start.isoformat(), "$lte": end.isoformat()}, **active_booking_filter()},
-                                    {"date": 1, "slot": 1}):
-        counts[(b["date"], b["slot"])] += 1
+                                    {"_id": 0, "id": 1, "date": 1, "slot": 1, "duration_mins": 1, "service_id": 1, "assigned_to": 1}):
+        by_date[b["date"]].append(b)
     earliest = datetime.now(IST) + timedelta(hours=lead)
     out = []
     for i in range(days + 1):
@@ -275,12 +303,32 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
         for t in s["slot_times"]:
             hh, mm = map(int, t.split(":"))
             dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST)
-            left = cap - counts[(ds, t)]
-            if dt >= earliest and left > 0:
+            if dt < earliest:
+                continue
+            if pool:
+                free = [p for p in pool if partner_works(p, ds, t, duration)
+                        and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration) for b in by_date[ds])]
+                # unassigned jobs of this category in the same window still need one of these partners
+                waiting = sum(1 for b in by_date[ds] if b.get("service_id") in same_cat and b.get("assigned_to") not in pool_ids and _overlaps(b, t, duration))
+                left = len(free) - waiting
+            else:
+                left = cap - sum(1 for b in by_date[ds] if b["slot"] == t)
+            if left > 0:
                 slots.append({"time": t, "remaining": left})
         if slots:
             out.append({"date": ds, "slots": slots})
     return out
+
+
+async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None) -> dict | None:
+    """Free partner for this category and window with the fewest jobs that day."""
+    duration = int(service.get("duration_mins") or 60)
+    day = [b async for b in db.bookings.find({"date": ds, "id": {"$ne": exclude_booking}, "status": {"$in": ["confirmed", "in_progress"]}},
+                                             {"_id": 0, "slot": 1, "duration_mins": 1, "assigned_to": 1})]
+    free = [p for p in await category_partners(service.get("category") or "") if partner_works(p, ds, t, duration)
+            and p["id"] not in (skip or set()) and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration) for b in day)]
+    free.sort(key=lambda p: sum(1 for b in day if b.get("assigned_to") == p["id"]))
+    return free[0] if free else None
 
 
 async def slot_is_free(service: dict, ds: str, slot: str, exclude_booking: str | None = None) -> bool:

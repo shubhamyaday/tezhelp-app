@@ -71,3 +71,10 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - Payment history (/payments) with GST tax invoice PDFs (fpdf2), numbering TH/<FY>/<n>, CGST+SGST for UP PINs else IGST; business details in Admin → Settings
 - Admin → Revenue: 6-month membership income, booking income, platform fees, active/autopay members
 - Fixes: GST-inclusive plan total, member price clearing, plan item validation, GSTIN validation, Tez copy for ₹99 members, login rate limits relaxed for shared IPs
+
+## Service partners (Nov 2026)
+- Partners = users role "partner" (admin-set phone + 4-digit PIN, photo, categories, weekly hours, leave dates, online switch); partner app at /partner
+- Slots = free partners of the service category working that window (fallback to settings slot_capacity if category has no partners)
+- Auto-assign on confirmation (fewest jobs that day); admin reassign on confirmed bookings; reschedule re-checks assignment
+- Partner steps strictly in order on job day: on the way → started → completed; before/after photos; customer sees partner card + progress
+- Admin memberships list: due/renewal date, autopay, bookings, paid total

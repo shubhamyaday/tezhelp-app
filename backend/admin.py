@@ -18,6 +18,15 @@ except ModuleNotFoundError:
     from core import *  # noqa
     from auth_routes import CODE_DAYS, issue_access_code, normalize_email
 
+try:
+    from backend.extras import user_payments
+except ModuleNotFoundError:
+    from extras import user_payments
+try:
+    from backend.partners import recheck_assignment
+except ModuleNotFoundError:
+    from partners import recheck_assignment
+
 admin_router = APIRouter(prefix="/api/admin")
 A = Depends(admin_user)
 
@@ -107,7 +116,7 @@ async def customer_detail(cid: str, admin: dict = A):
             "households": await db.households.find({"user_id": cid}, {"_id": 0}).to_list(50),
             "memberships": await db.memberships.find({"user_id": cid}, {"_id": 0}).sort("start_date", -1).to_list(50),
             "bookings": await db.bookings.find({"user_id": cid}, {"_id": 0, "idempotency_key": 0}).sort("date", -1).to_list(100),
-            "payments": await db.orders.find({"user_id": cid}, {"_id": 0, "idempotency_key": 0}).sort("created_at", -1).to_list(100)}
+            "payments": [{k: v for k, v in p.items() if k not in ("lines", "household")} for p in await user_payments(cid)]}
 
 
 @admin_router.patch("/customers/{cid}")
@@ -384,6 +393,11 @@ async def memberships(status: str = "", admin: dict = A):
         m = await refresh_membership_status(m)
         mv = await membership_view(m)
         mv["customer_name"], mv["customer_mobile"] = names.get(m["user_id"], ("", ""))
+        mv["autopay"] = m.get("autopay")
+        mv["bookings_count"] = await db.bookings.count_documents({"user_id": m["user_id"], "status": {"$in": ["confirmed", "in_progress", "completed"]}, "date": {"$gte": m["start_date"]}})
+        pays = await user_payments(m["user_id"])
+        mv["paid_total"] = r2(sum(p["amount"] for p in pays if p["kind"] == "membership"))
+        mv["last_payment"] = next((p["date"] for p in pays if p["kind"] == "membership"), None)
         out.append(mv)
     return out
 
@@ -484,16 +498,29 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
                 upd["refund_status"] = "requested"
         if body.status == "completed":
             upd["completed_at"] = now_iso()
+        if b.get("assigned_to") and body.status in ("in_progress", "completed"):
+            upd["progress"] = "started" if body.status == "in_progress" else "completed"
         events.append(f"status → {body.status}")
     if body.date and body.slot and (body.date != b["date"] or body.slot != b["slot"]):
+        if b["status"] != "confirmed":
+            raise HTTPException(400, "Only confirmed bookings that haven't started can be rescheduled")
         service = await db.services.find_one({"id": b["service_id"]}, {"_id": 0})
         if not await slot_is_free(service, body.date, body.slot):
             raise HTTPException(409, "That slot is full or unavailable")
         upd.update({"date": body.date, "slot": body.slot})
         events.append(f"rescheduled to {body.date} {body.slot}")
-    if body.assigned_to is not None:
-        upd["assigned_to"] = body.assigned_to.strip()
-        events.append(f"assigned to {body.assigned_to.strip() or 'nobody'}")
+    if body.assigned_to is not None and body.assigned_to.strip() != (b.get("assigned_to") or ""):
+        pid = body.assigned_to.strip()
+        if (upd.get("status") or b["status"]) != "confirmed":
+            raise HTTPException(400, "Partners can be changed only on confirmed bookings that haven't started")
+        partner = await db.users.find_one({"id": pid, "role": "partner", "status": "active"}, {"_id": 0}) if pid else None
+        if pid and not partner:
+            raise HTTPException(400, "Choose an active service partner")
+        upd.update({"assigned_to": pid, "assigned_name": partner["name"] if partner else "", "progress": "assigned" if partner else "",
+                    "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else ""})
+        events.append(f"assigned to {partner['name'] if partner else 'nobody'}")
+        if partner:
+            await notify(pid, "booking_update", "New job assigned", f"{b['service_name']} on {b['date']} at {b['slot']}", "/partner")
     if body.admin_note is not None:
         upd["admin_note"] = body.admin_note
     if not upd:
@@ -504,6 +531,10 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
             upd.get("status", ""), "; ".join(e for e in events if not e.startswith("assigned")).capitalize() + ".")
         await notify(b["user_id"], "booking_update", f"Booking {b['code']} updated", msg, f"/bookings/{bid}")
     await audit(admin, "booking_updated", "booking", bid, upd)
+    if "date" in upd and "assigned_to" not in upd:
+        await recheck_assignment(bid)
+    if upd.get("status") == "cancelled" and b.get("assigned_to"):
+        await notify(b["assigned_to"], "booking_update", "Job cancelled", f"{b['service_name']} on {b['date']} at {b['slot']} was cancelled.", "/partner")
     return await db.bookings.find_one({"id": bid}, {"_id": 0, "idempotency_key": 0})
 
 

@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { api, money } from "@/src/api";
 import { Stars } from "@/src/components/ReviewCard";
+import { Avatar } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Loading, Row, T, toast } from "@/src/ui";
 import { useLoad } from "./sections";
@@ -76,6 +78,29 @@ export function ReviewsSection({ tick }: P) {
             {r.status !== "approved" ? <Button small title="Approve" onPress={() => set(r.id, "approved")} testID={`admin-review-approve-${r.id}`} style={{ flex: 1 }} /> : null}
             {r.status !== "hidden" ? <Button small variant="secondary" title="Hide" onPress={() => set(r.id, "hidden")} testID={`admin-review-hide-${r.id}`} style={{ flex: 1 }} /> : null}
           </View>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+export function PartnersSection({ tick }: P) {
+  const { colors } = useTheme();
+  const router = useRouter();
+  const { data, error, load } = useLoad<any[]>("/admin/partners", [tick]);
+  return (
+    <View style={{ gap: space.md }}>
+      <Button small icon="plus" title="Add service partner" onPress={() => router.push("/admin/partner/new")} testID="admin-partner-create" />
+      <T v="caption" color={colors.muted}>Partners log in with their phone number and the PIN you set. Booking slots open only when a partner of that category is working and free.</T>
+      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="users" title="No partners yet" text="Until you add partners, slots use the capacity in Settings." /> : data.map((p) => (
+        <Card key={p.id} testID={`admin-partner-${p.id}`} onPress={() => router.push(`/admin/partner/${p.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <Avatar url={p.photo_url} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="h3">{p.name}</T>
+            <T v="small" color={colors.muted}>{p.categories.join(", ") || "No category"} · {p.mobile}</T>
+            <T v="caption" color={colors.muted}>{p.jobs_today} job(s) today</T>
+          </View>
+          <Badge label={p.status !== "active" ? "inactive" : p.online ? "online" : "offline"} status={p.status === "active" && p.online ? "active" : "inactive"} />
         </Card>
       ))}
     </View>

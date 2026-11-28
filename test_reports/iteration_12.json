@@ -1,0 +1,52 @@
+{
+  "summary": "Iteration 12 tested Service Partners on the backend and the frontend at 375x667. Backend: 17 of 19 pytest tests pass. Admin partner CRUD and validation pass: no PIN gives 400, bad PIN 422, duplicate mobile 409, bad hours 400, bad leave date 400. A PIN reset or deactivation revokes the partner's session, and an inactive partner gets 403 on login. Availability follows the partner pool. A second partner adds +1 per slot. Offline, leave and hours all reduce it. With every partner offline there are no slots, and with no partners it falls back to slot_capacity. A free member booking is auto-assigned and the partner is notified. Admin reassign, unassign and invalid-id 400 work, and the booking partner list shows the free flag. The partner API covers jobs today/upcoming/recent, the step order on_the_way->started->completed, the job-day rule, repeat 400, photo upload, 403 for other roles and 404 for other partners' jobs. Two failures: (1) partners can skip steps (assigned->completed returns 200); (2) a rescheduled booking keeps its partner even when that partner is on leave at the new time. Frontend: everything works end to end. This covers partner login -> /partner, the online switch, the job list, the job screen (call, before/after photo upload, next-step x3, done), the customer partner card and photos, Admin Partners, add partner with photo/categories/weekly/leave/PIN, and admin booking partner chips + save. The memberships list shows due date, autopay, bookings and paid. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/partner/jobs/{id}/progress", "issue": "Steps can be skipped. partners.py:240 only rejects steps that are not ahead of the current one (index <= current). So assigned->completed and assigned->started both return 200. Repro: test_iter12_partners.py::test_skip_step_rejected. Fix: require STEP_ORDER.index(step) == STEP_ORDER.index(cur)+1.", "priority": "HIGH"},
+      {"endpoint": "POST /api/bookings/{id}/reschedule (server.py:485-503) and PATCH /api/admin/bookings/{id} date/slot (admin.py:498-503)", "issue": "Rescheduling never re-checks the assigned partner. slot_is_free passes because another partner is free, but assigned_to stays on the original partner. That partner may be on leave, offline, outside their hours, or already busy at the new time, which means double-booking. Repro: test_iter12_reschedule_assign.py (partner put on leave for D2, booking moved to D2, still assigned to them). Fix: after the move, if the current partner fails partner_works or overlaps another job, call pick_partner(exclude_booking=bid) and assign() the result, or unassign. Notify both partners.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PATCH /api/admin/bookings/{id} assigned_to", "issue": "Reassign is allowed on completed, cancelled and in-progress bookings, and it resets progress to 'assigned'. Verified: a completed booking ended up with status=completed, progress=assigned. The admin status buttons (Start visit / Mark completed) also don't update `progress`, so the partner app and the customer card can show a stale step. Reassign is also allowed on pending_payment bookings, and the partner still gets a 'New job assigned' push. admin.py:504-513"},
+      {"endpoint": "POST /api/bookings (free booking)", "issue": "The response 'booking' is the local dict from before auto_assign. assign() updates only the DB, so the response has assigned_to='' even when a partner was assigned. A GET shows the right value. server.py:388-392"},
+      {"endpoint": "GET /api/admin/partners/{id}", "issue": "jobs includes cancelled bookings, because there is no status filter (partners.py:99)."},
+      {"endpoint": "GET /api/files/{id}", "issue": "Served without auth. In-home before/after job photos are public to anyone who has the URL. Consider signed or authenticated access."},
+      {"endpoint": "Availability design", "issue": "online=false removes the partner from capacity on every future day, not just right now. A partner who goes offline at the end of a shift wipes their future slots until they come back online. Please confirm this is intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin memberships list", "issue": "Each card, including cancelled memberships, still shows '+1 visit' / '−1 visit' buttons. That contradicts the simple ₹99 benefits (not visit-based) membership.", "testID": "admin-membership-{id}", "priority": "MEDIUM"},
+      {"component": "Partner job screen", "issue": "On a future-dated job, after 'I'm on the way' the 'Start job' button is still enabled. It only shows a 400 toast ('only on its day'). Disable it and show a hint.", "testID": "partner-next-step", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Partner home / Admin partner form", "issues": ["Switch touch targets render 40x20 on web (partner-online-switch, partner-day-N, partner-active-switch). Wrap them in a 44pt hit area.", "The Before/After photo buttons are 40px high, below the 44px minimum."]},
+      {"screen": "Partner job screen", "issues": ["The bottom toast covers the 'next step' button for about 3s after each action.", "'Mark job completed' runs right away with no confirmation, and it can't be undone."]},
+      {"screen": "Customer booking detail", "issues": ["The photo strip shows blank space for 2-5s while images load. It has no placeholder or loader, and it sits outside a Card (layout differs from the other cards)."]},
+      {"screen": "Admin add partner", "issues": ["ImageField shape='square' is labelled 'Square photo', but the preview renders as a circle."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter12_partners.py", "/app/backend/tests/test_iter12_reschedule_assign.py", "/app/backend/tests/iter12_ui_seed.py", "/app/backend/tests/iter12_ui_partner_cleanup.py", "/app/backend/tests/iter12_dbpeek.py", "/app/test_reports/pytest/iter12_partners.xml"],
+  "action_items": [
+    "HIGH: Enforce strict step order in job_progress (partners.py:240), next step only.",
+    "HIGH: Re-evaluate the partner on reschedule, both customer and admin (pick_partner/assign, or unassign + notify).",
+    "Block reassign on non-open bookings and keep `progress` in sync when admin changes status. Don't assign or notify partners for pending_payment bookings.",
+    "Return the post-assignment booking from POST /api/bookings (re-read it after on_booking_confirmed).",
+    "Remove the +1/−1 visit buttons from the admin memberships list, or hide them for cancelled memberships.",
+    "Give switches and photo buttons 44pt touch targets. Add a confirm step for 'Mark job completed'. Disable 'Start job' on future days. Add an image placeholder to PhotoStrip.",
+    "Optional: filter cancelled jobs out of the admin partner detail. Consider authenticated access to job photos."
+  ],
+  "critical_code_review_comments": [
+    "admin.py:504-513 duplicates partners.assign(). Reuse assign() so history, notifications and assigned_photo stay consistent.",
+    "slot_is_free(..., exclude_booking) ignores exclude_booking (core.py:334). When an admin moves a booking to an overlapping time, its own old slot still counts against capacity.",
+    "partner_only gates the partner endpoints, but partners pass current_user on customer endpoints. A partner account can call /bookings, /membership and similar. Consider blocking role=partner there."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter12_partners.py", "/app/backend/tests/test_iter12_reschedule_assign.py", "/app/backend/tests/iter12_ui_seed.py", "/app/backend/tests/iter12_ui_partner_cleanup.py", "/app/backend/tests/iter12_dbpeek.py"],
+  "success_rate": {"backend": "89% (17/19)", "frontend": "100% functional (10/10 requested flows); design issues only"},
+  "seed_data_creation": "TEST partners were created and then deactivated: 71de16b2, 37c09027 (TEST_Partner Two), a98dd128 (TEST_UI Partner, mobile 9000077711), fa154221 and 70ea724d (TEST_Partner Resched). TEST bookings 36bfc7a0, 8acefee8 and d06b5fde, plus one more reschedule booking, are all cancelled. One Mongo-inserted TEST_ booking was deleted by id. d06b5fde created one Razorpay TEST-mode order; it was never paid and the booking is cancelled. 5 job/DP uploads are left in db.uploads. Ravi is active and online, with all days 08:00-20:00 and no leave. Bathroom Care is unchanged. The legacy member's covered visit was used temporarily and is restored: the quote shows total 0, covered=True.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with `cd /app/backend && python -m pytest tests/test_iter12_partners.py tests/test_iter12_reschedule_assign.py -n0 -p no:randomly`. xdist is on by default and breaks the ordered tests. In IST the min lead is 3h, so same-day slots often don't exist. Move a TEST booking's date to today in Mongo. The member gets covered visits only while visits remain, so cancel your TEST bookings to give them back. UI seed: PYTHONPATH=/app/backend python tests/iter12_ui_seed.py seed | cleanup <bid>. Web photo upload: page.expect_file_chooser() on partner-photo-before/after.",
+  "rca_of_issue": "Skip-step bug: the progress check is a monotonic comparison (<=), not a next-step check. Reschedule bug: the reschedule paths update only date and slot, and never consult partner_works or pick_partner for the existing assigned_to."
+}

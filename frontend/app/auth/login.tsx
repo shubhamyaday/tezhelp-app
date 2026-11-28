@@ -31,6 +31,7 @@ export default function Login() {
       const r = await api("/auth/login", { body: { identifier: identifier.trim(), pin }, auth: false });
       await signIn(r.token);
       if (r.user.role === "admin") router.replace("/admin");
+      else if (r.user.role === "partner") router.replace("/partner");
       else router.replace((next as any) || "/(tabs)/home");
     } catch (e: any) {
       if (e.message === "ACTIVATION_REQUIRED") {

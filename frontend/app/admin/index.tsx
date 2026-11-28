@@ -6,12 +6,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth";
 import { BookingsSection, CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { ImportSection, TezSection } from "@/src/admin/more";
-import { RevenueSection, ReviewsSection } from "@/src/admin/insights";
+import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { space, useTheme } from "@/src/theme";
 import { Button, Chip, T } from "@/src/ui";
 
 const SECTIONS = [
-  ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
   ["catalog", "Services & plans"], ["reviews", "Reviews"], ["import", "CSV import"], ["tez", "Tez & settings"],
 ] as const;
 
@@ -51,6 +51,7 @@ export default function Admin() {
       >
         {section === "overview" ? <Overview {...props} /> : null}
         {section === "revenue" ? <RevenueSection {...props} /> : null}
+        {section === "partners" ? <PartnersSection {...props} /> : null}
         {section === "reviews" ? <ReviewsSection {...props} /> : null}
         {section === "bookings" ? <BookingsSection {...props} /> : null}
         {section === "customers" ? <CustomersSection {...props} /> : null}

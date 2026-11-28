@@ -12,6 +12,7 @@ import { usePayment } from "@/src/usePayment";
 import { Badge, Button, Card, ErrorView, FadeIn, Header, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 import { PriceBreakdown } from "../booking/[serviceId]";
 import ReviewCard from "@/src/components/ReviewCard";
+import { Avatar, PhotoStrip, PROGRESS_LABEL } from "@/src/components/Partner";
 
 export default function BookingDetail() {
   const { colors } = useTheme();
@@ -92,11 +93,21 @@ export default function BookingDetail() {
           <Card tone="sage" testID="booking-status-illustration" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <Mascot pose={b.status === "completed" ? "serviceCompleted" : b.status === "in_progress" ? "serviceProgress" : "onTheWay"} size={96} />
             <View style={{ flex: 1, gap: 2 }}>
-              <T v="h3">{b.status === "completed" ? "Visit complete" : b.status === "in_progress" ? "Your home is being cared for" : "Your visit is today"}</T>
+              <T v="h3">{b.status === "completed" ? "Visit complete" : b.status === "in_progress" ? "Your home is being cared for" : b.progress === "on_the_way" ? "Your partner is on the way" : "Your visit is today"}</T>
               <T v="small" color={colors.muted}>{b.status === "completed" ? "Thank you for choosing TezHelp." : b.status === "in_progress" ? "Our professional is working on it now." : `See you at ${fmtSlot(b.slot)}.`}</T>
             </View>
           </Card>
         ) : null}
+        {b.assigned_name && b.status !== "cancelled" ? (
+          <Card testID="booking-partner-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <Avatar url={b.assigned_photo} />
+            <View style={{ flex: 1 }}>
+              <T v="h3">{b.assigned_name}</T>
+              <T v="small" color={colors.muted}>Your TezHelp partner · {PROGRESS_LABEL[b.progress] || "Assigned"}</T>
+            </View>
+          </Card>
+        ) : null}
+        <PhotoStrip photos={b.photos} testID="booking-photos" />
         {b.status === "completed" ? <ReviewCard bookingId={b.id} /> : null}
         {b.status === "pending_payment" ? (
           <Card tone="sage" testID="booking-pending-card" style={{ gap: space.sm }}>
@@ -114,7 +125,7 @@ export default function BookingDetail() {
           <Row label="Date" value={fmtDate(b.date, { weekday: "long", day: "numeric", month: "long" })} />
           <Row label="Time" value={fmtSlot(b.slot)} />
           <Row label="Type" value={b.type === "membership" ? "Membership visit" : "One-time service"} />
-          {b.assigned_to ? <Row label="Professional" value={b.assigned_to} /> : null}
+          {b.assigned_name ? <Row label="Partner" value={b.assigned_name} /> : null}
           <Row label="Household" value={h?.name} />
           <T v="caption" color={colors.muted}>{h ? householdLine(h) : ""}</T>
         </Card>

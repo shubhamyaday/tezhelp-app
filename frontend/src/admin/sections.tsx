@@ -172,8 +172,12 @@ export function MembershipActions({ m, onDone }: { m: any; onDone: () => void })
       {m.status === "active" ? <Button small variant="secondary" title="Pause" loading={busy === "pause0"} onPress={() => act("pause")} testID={`membership-pause-${m.id}`} /> : null}
       {m.status === "paused" ? <Button small variant="secondary" title="Resume" loading={busy === "resume0"} onPress={() => act("resume")} testID={`membership-resume-${m.id}`} /> : null}
       {m.status !== "cancelled" ? <Button small variant="secondary" title="Renew" loading={busy === "renew0"} onPress={() => act("renew")} testID={`membership-renew-${m.id}`} /> : null}
-      <Button small variant="secondary" title="+1 visit" onPress={() => act("adjust_visits", 1)} testID={`membership-add-visit-${m.id}`} />
-      <Button small variant="secondary" title="−1 visit" onPress={() => act("adjust_visits", -1)} testID={`membership-remove-visit-${m.id}`} />
+      {m.visits_total > 0 && ["active", "paused"].includes(m.status) ? (
+        <>
+          <Button small variant="secondary" title="+1 visit" onPress={() => act("adjust_visits", 1)} testID={`membership-add-visit-${m.id}`} />
+          <Button small variant="secondary" title="−1 visit" onPress={() => act("adjust_visits", -1)} testID={`membership-remove-visit-${m.id}`} />
+        </>
+      ) : null}
       {["active", "paused"].includes(m.status) ? <Button small variant="danger" title="Cancel" loading={busy === "cancel0"} onPress={() => act("cancel")} testID={`membership-cancel-${m.id}`} /> : null}
     </View>
   );
@@ -198,7 +202,8 @@ export function MembershipsSection({ tick }: P) {
               <Badge status={m.status} />
             </View>
             <T v="small" color={colors.muted}>{m.plan_name} · {m.customer_mobile} · via {m.source}</T>
-            <T v="small">{fmtDate(m.start_date)} → {fmtDate(m.end_date)} · {m.visits_remaining}/{m.visits_total} visits left</T>
+            <T v="small">Since {fmtDate(m.start_date)} · {m.autopay?.status === "active" ? "Renews" : "Due"} {fmtDate(m.end_date)}{m.autopay ? ` · Autopay ${m.autopay.status}` : ""}</T>
+            <T v="small" color={colors.muted}>{m.bookings_count} booking(s) · {money(m.paid_total || 0)} paid{m.last_payment ? ` · last ${fmtDate(m.last_payment.slice(0, 10))}` : ""}</T>
           </Pressable>
           <MembershipActions m={m} onDone={load} />
         </Card>

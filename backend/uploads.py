@@ -43,26 +43,29 @@ def _request(method: str, path: str, **kw) -> requests.Response:
     return r
 
 
-def to_poster(raw: bytes) -> bytes:
-    """Centre-crop to 16:9 and resize to 1600x900 JPEG so every poster looks consistent."""
+def to_poster(raw: bytes, shape: str = "poster") -> bytes:
+    """poster: centre-crop 16:9 (1600x900); square: profile photo 600x600; photo: keep ratio, max 1600px."""
     try:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
     except Exception:
         raise HTTPException(400, "This file is not a supported image")
-    img = ImageOps.fit(img, (1600, 900), Image.LANCZOS)
+    if shape == "square":
+        img = ImageOps.fit(img, (600, 600), Image.LANCZOS)
+    elif shape == "photo":
+        img.thumbnail((1600, 1600), Image.LANCZOS)
+    else:
+        img = ImageOps.fit(img, (1600, 900), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, "JPEG", quality=85, optimize=True)
     return out.getvalue()
 
 
-@uploads_router.post("/admin/uploads")
-async def upload_image(file: UploadFile = File(...), admin: dict = Depends(current_user)):
-    if admin.get("role") != "admin":
-        raise HTTPException(403, "Admins only")
+async def store_image(file: UploadFile, owner: dict, shape: str) -> dict:
     raw = await file.read()
     if len(raw) > MAX_BYTES:
         raise HTTPException(400, "Image is larger than 10 MB")
-    data = await run_in_threadpool(to_poster, raw)
+    data = await run_in_threadpool(to_poster, raw, shape)
+    admin = owner
     fid = uid()
     path = f"{APP_NAME}/uploads/{admin['id']}/{fid}.jpg"
     r = await run_in_threadpool(_request, "PUT", path, headers={"Content-Type": "image/jpeg"}, data=data)
@@ -74,6 +77,13 @@ async def upload_image(file: UploadFile = File(...), admin: dict = Depends(curre
     await db.uploads.insert_one({"id": fid, "path": r.json().get("path", path), "owner_id": admin["id"], "content_type": "image/jpeg",
                                  "original_name": file.filename, "size": len(data), "created_at": now_iso()})
     return {"id": fid, "url": f"/api/files/{fid}"}
+
+
+@uploads_router.post("/admin/uploads")
+async def upload_image(file: UploadFile = File(...), shape: str = "poster", admin: dict = Depends(current_user)):
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Admins only")
+    return await store_image(file, admin, shape if shape in ("poster", "square", "photo") else "poster")
 
 
 @uploads_router.get("/files/{fid}")

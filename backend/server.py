@@ -386,6 +386,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
     b.pop("_id", None)
     if not paid_needed:
         await on_booking_confirmed(b)
+        b = await db.bookings.find_one({"id": b["id"]}, {"_id": 0})  # include the auto-assigned partner
     await audit(user, "booking_created", "booking", b["id"], {"total": b["total"]})
     return await booking_with_payment(b, user)
 
@@ -411,6 +412,10 @@ async def retry_booking_payment(bid: str, user: dict = Depends(current_user)):
 
 
 async def on_booking_confirmed(b: dict):
+    try:
+        await auto_assign(b)
+    except Exception as e:  # assignment must never block a confirmed booking
+        logger.error(f"auto-assign failed for {b['id']}: {e}")
     when = f"{date.fromisoformat(b['date']).strftime('%a, %d %b')} at {b['slot']}"
     await notify(b["user_id"], "booking_confirmed", "Booking confirmed",
                  f"{b['service_name']} on {when}. Booking ID {b['code']}.", f"/bookings/{b['id']}", dedupe=f"confirm:{b['id']}")
@@ -474,6 +479,8 @@ async def cancel_booking(bid: str, user: dict = Depends(current_user)):
     msg = "Your visit was cancelled." + (" Your refund has been requested." if upd.get("refund_status") else "") + \
           (" The membership visit has been returned to your balance." if b.get("covered") else "")
     await notify(user["id"], "booking_update", "Booking cancelled", f"{b['code']}: {msg}", f"/bookings/{bid}")
+    if b.get("assigned_to"):
+        await notify(b["assigned_to"], "booking_update", "Job cancelled", f"{b['service_name']} on {b['date']} at {b['slot']} was cancelled by the customer.", "/partner")
     await audit(user, "booking_cancelled", "booking", bid)
     return {"ok": True}
 
@@ -496,6 +503,7 @@ async def reschedule_booking(bid: str, body: RescheduleIn, user: dict = Depends(
     await db.bookings.update_one({"id": bid}, {"$set": {"date": body.date, "slot": body.slot},
                                                "$push": {"history": {"at": now_iso(), "event": f"rescheduled to {body.date} {body.slot}"}}})
     await notify(user["id"], "booking_update", "Booking rescheduled", f"{b['code']} is now on {body.date} at {body.slot}.", f"/bookings/{bid}")
+    await recheck_assignment(bid)
     return {"ok": True}
 
 
@@ -655,6 +663,11 @@ try:
 except ModuleNotFoundError:
     from extras import extras_router, ratings_map
 app.include_router(extras_router)
+try:
+    from backend.partners import partners_router, auto_assign, recheck_assignment
+except ModuleNotFoundError:
+    from partners import partners_router, auto_assign, recheck_assignment
+app.include_router(partners_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 import logging as _logging  # noqa

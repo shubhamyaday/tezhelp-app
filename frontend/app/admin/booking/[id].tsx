@@ -3,11 +3,12 @@ import { ScrollView, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PhotoStrip, PROGRESS_LABEL } from "@/src/components/Partner";
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { householdLine } from "@/src/components/Household";
 import SlotPicker from "@/src/components/SlotPicker";
 import { space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, Sheet, T, toast } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, Sheet, T, toast, Chip } from "@/src/ui";
 import { PriceBreakdown } from "../../booking/[serviceId]";
 
 export default function AdminBooking() {
@@ -18,6 +19,7 @@ export default function AdminBooking() {
   const [b, setB] = useState<any>(null);
   const [error, setError] = useState("");
   const [assign, setAssign] = useState("");
+  const [partners, setPartners] = useState<any[]>([]);
   const [note, setNote] = useState("");
   const [resched, setResched] = useState(false);
   const [nd, setNd] = useState<{ date?: string; slot?: string }>({});
@@ -25,7 +27,10 @@ export default function AdminBooking() {
 
   const load = useCallback(async () => {
     setError("");
-    try { const x = await api(`/admin/bookings/${id}`); setB(x); setAssign(x.assigned_to || ""); setNote(x.admin_note || ""); } catch (e: any) { setError(e.message); }
+    try {
+      const x = await api(`/admin/bookings/${id}`); setB(x); setAssign(x.assigned_to || ""); setNote(x.admin_note || "");
+      setPartners(await api(`/admin/bookings/${id}/partners`).catch(() => []));
+    } catch (e: any) { setError(e.message); }
   }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -69,9 +74,16 @@ export default function AdminBooking() {
         </Card>
         <Card style={{ gap: space.md }}>
           <T v="h3">Operations</T>
-          <Input testID="admin-booking-assign-input" label="Assigned professional" value={assign} onChangeText={setAssign} placeholder="Name of the care professional" />
+          <T v="label" color={colors.muted}>SERVICE PARTNER{b.progress ? ` · ${PROGRESS_LABEL[b.progress] || b.progress}` : ""}</T>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="admin-booking-partners">
+            {b.status !== "confirmed" ? <T v="caption" color={colors.muted}>{b.assigned_name ? `Assigned to ${b.assigned_name}. ` : ""}Partner can be changed only before the visit starts.</T> : null}
+            {b.status === "confirmed" ? <Chip label="Unassigned" selected={!assign} onPress={() => setAssign("")} testID="admin-booking-partner-none" /> : null}
+            {b.status !== "confirmed" ? null : partners.map((p) => <Chip key={p.id} label={`${p.name}${p.free || p.id === b.assigned_to ? "" : " (busy)"}`} selected={assign === p.id} onPress={() => setAssign(p.id)} testID={`admin-booking-partner-${p.id}`} />)}
+          </View>
+          {!partners.length ? <T v="caption" color={colors.muted}>No active partners yet — add them in Admin → Partners.</T> : null}
+          <PhotoStrip photos={b.photos} testID="admin-booking-photos" />
           <Input label="Internal note" value={note} onChangeText={setNote} multiline />
-          <Button small variant="secondary" title="Save assignment & note" loading={busy === "assign"} onPress={() => update({ assigned_to: assign, admin_note: note }, "assign")} testID="admin-booking-assign-save" />
+          <Button small variant="secondary" title={b.status === "confirmed" ? "Save partner & note" : "Save note"} loading={busy === "assign"} onPress={() => update(b.status === "confirmed" ? { assigned_to: assign, admin_note: note } : { admin_note: note }, "assign")} testID="admin-booking-assign-save" />
           {active ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
               {b.status === "confirmed" ? <Button small variant="secondary" title="Start visit" loading={busy === "in_progress"} onPress={() => update({ status: "in_progress" }, "in_progress")} testID="admin-booking-start" /> : null}

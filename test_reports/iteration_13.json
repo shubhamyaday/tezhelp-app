@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 13 retested the iteration-12 Service Partner fixes. Backend: 32/32 pytest pass (19 iter12 regression + 13 new iter13). Verified: (1) strict step order — assigned->completed and assigned->started return 400 'Please complete the previous step first', a repeated step returns 'already done'; (2) customer reschedule keeps a still-free partner (who gets a 'Job rescheduled' notification) and re-picks another free partner when the assigned one is on leave, offline, outside hours or busy (old partner gets 'Job reassigned', new one gets 'New job assigned'); admin PATCH date/slot behaves the same and returns the updated assignment; (3) admin reassign on completed/cancelled/in_progress/pending_payment returns 400, no partner notification, and unpaid bookings are not auto-assigned; (4) admin in_progress/completed sets progress started/completed; (5) the free covered booking create response includes assigned_to/assigned_name/progress; (6) admin partner detail excludes cancelled and expired jobs. Frontend (375x667): partner login -> /partner, online switch toggles and persists; a future job shows 'You can start this job on Tue, 1 Dec.' after 'I'm on the way'; 'Mark job completed' asks for confirmation (dismiss keeps the job open, accept completes it); photo buttons are 52px tall; admin memberships list shows +1/-1 only on the active ₹299 membership; the customer partner card renders. New issues: (a) progress is not reset after a reschedule that keeps the partner, so the booking stays 'On the way' days ahead, and partners can mark 'on the way' on a future day; (b) the customer booking detail shows the raw partner UUID in the 'Professional' row; (c) the admin booking screen still lets you pick and save partner chips on completed/cancelled/unpaid bookings, which only fails afterwards with a toast. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/bookings/{id}/reschedule & PATCH /api/admin/bookings/{id} (date/slot)", "issue": "When the partner is kept (recheck_assignment, partners.py:183-185), progress is not reset. Repro: partner marks on_the_way, customer reschedules to D+4, booking stays progress='on_the_way', and the customer card says 'On the way' for a visit days later. Fix: reset progress to 'assigned' (and clear on_the_way_at) when the date/slot changes."},
+      {"endpoint": "POST /api/partner/jobs/{id}/progress", "issue": "step 'on_the_way' is allowed on any future date (partners.py:259 only checks started/completed), so the customer is told 'Your TezHelp partner is on the way' days early. Restrict on_the_way to the job day."},
+      {"endpoint": "PATCH /api/admin/bookings/{id}", "issue": "Admin can reschedule an in_progress booking (date check isn't limited to confirmed). recheck_assignment then skips it, so the partner isn't notified. Limit reschedule to confirmed bookings."},
+      {"endpoint": "PATCH /api/admin/bookings/{id} status=cancelled", "issue": "The assigned partner isn't notified when admin or customer cancels the job; it just disappears from their list. Consider a 'Job cancelled' notification."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Customer booking detail", "issue": "The 'Professional' row shows the raw partner UUID (e.g. 201e3d8a-92ea-...). Reference: frontend/app/bookings/[id].tsx:128 uses b.assigned_to; it should use b.assigned_name, or drop the row because the partner card already shows it.", "testID": "booking-partner-card", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Admin booking -> partner chips on non-confirmed booking", "issue": "Chips and 'Save partner & note' stay active on completed/cancelled/pending_payment/in_progress bookings. Choosing another chip and saving returns 400 'Partners can be changed only on confirmed bookings…', and the internal note in the same request isn't saved either. Disable the chips (or send only admin_note) unless status is confirmed. Reference: frontend/app/admin/booking/[id].tsx:78-85", "affected_testIDs": ["admin-booking-partners", "admin-booking-assign-save"]}
+    ],
+    "design_issues": [
+      {"screen": "Partner home", "issues": ["Online Switch renders 40x20 on web with no hitSlop; native sizes are OK, but consider a larger pressable row (iter12 also asked for this)."]},
+      {"screen": "Admin booking", "issues": ["'Cancel' and 'Mark completed' run without a confirmation step (destructive)."]},
+      {"screen": "Admin memberships", "issues": ["Cancelled memberships still show 'Due <date>', which is misleading."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter13_partner_fixes.py", "/app/backend/tests/iter13_ui_seed.py", "/app/test_reports/pytest/pytest_iter13.xml"],
+  "action_items": [
+    "Reset booking progress to 'assigned' whenever date/slot changes and the partner is kept (partners.py recheck_assignment).",
+    "Allow the 'on_the_way' step only on the job day (partners.py:259).",
+    "frontend/app/bookings/[id].tsx:128: show assigned_name instead of the assigned_to UUID (or remove the row).",
+    "Admin booking screen: disable partner chips/assignment unless status === 'confirmed'; save the note separately so it isn't lost when reassignment is blocked.",
+    "Optional: block admin reschedule on non-confirmed bookings; notify the partner on cancellation; confirm before admin Cancel/Mark completed; bigger online switch hit area."
+  ],
+  "critical_code_review_comments": [
+    "slot_is_free(service, ds, slot, exclude_booking) ignores exclude_booking (core.py:334), so availability counts the booking being rescheduled. It's harmless today (60 min jobs, 2 h slots) but wrong for longer services.",
+    "The partner job screen compares j.date with the device-local date (new Date().toLocaleDateString), while the backend uses IST, so devices outside IST may disagree around midnight.",
+    "GET /api/admin/memberships scans every user and runs user_payments per membership (N+1). It will get slow as data grows.",
+    "test_iter12_partners.py / test_iter12_reschedule_assign.py only deactivate the TEST_ partners they create, so inactive TEST_Partner records pile up. iter13 tests delete their own partners by id."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter13_partner_fixes.py (new)", "/app/backend/tests/iter13_ui_seed.py (new)"],
+  "success_rate": {"backend": "100% (32/32 tests); 4 minor logic gaps found by manual probe", "frontend": "~90% (all requested flows pass; 1 UI bug + 1 integration UX issue)"},
+  "seed_data_creation": "Created TEST_ partners A13/B13, a TEST_iter13 household for tester@example.com and TEST_ bookings. All were deleted by id with their notifications. Ravi is active and online with 08:00-20:00 every day and no leave. The legacy member membership is unchanged (visits_total 2, 1 covered booking active, as before).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter12_partners.py tests/test_iter12_reschedule_assign.py tests/test_iter13_partner_fixes.py -n0 -p no:randomly. All of tester@example.com's households are archived, so iter13 creates a temporary TEST_iter13 household. UI seed: PYTHONPATH=/app/backend python tests/iter13_ui_seed.py seed (prints today_bid future_bid assigned to Ravi) | cleanup <bid> <bid>. The member has 1 covered visit left, so the first member booking is free (auto-assigned) and later ones are pending_payment (force-confirmed in the DB).",
+  "rca_of_issue": "Progress stuck after reschedule: recheck_assignment returns early when the old partner is still free (partners.py:183-185) without touching progress. assign() (which resets progress) only runs on reassignment. Repro: assign partner -> POST progress on_the_way (allowed on a future date) -> customer reschedule -> progress still 'on_the_way'."
+}

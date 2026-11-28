@@ -10,7 +10,10 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.emergent.tezhelpcare.u1pups",
-      "infoPlist": {},
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take before and after photos of your jobs",
+        "NSPhotoLibraryUsageDescription": "Choose photos for services and profiles"
+      },
       "icon": "./assets/images/icon.png"
     },
     "android": {
@@ -19,7 +22,10 @@
         "backgroundColor": "#014B30"
       },
       "package": "com.emergent.tezhelpcare.u1pups",
-      "icon": "./assets/images/icon.png"
+      "icon": "./assets/images/icon.png",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "bundler": "metro",

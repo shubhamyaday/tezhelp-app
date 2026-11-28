@@ -9,7 +9,8 @@ import { Button, Icon, T, toast } from "@/src/ui";
 import { uploadForm } from "@/src/utils/upload";
 
 // Admin poster picker: crops to 16:9 on the phone, and the server crops again so every poster is 1600x900.
-export default function ImageField({ label, value, onChange, testID }: { label: string; value: string; onChange: (url: string) => void; testID?: string }) {
+export default function ImageField({ label, value, onChange, testID, shape = "poster" }: { label: string; value: string; onChange: (url: string) => void; testID?: string; shape?: "poster" | "square" }) {
+  const square = shape === "square";
   const { colors } = useTheme();
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -24,13 +25,13 @@ export default function ImageField({ label, value, onChange, testID }: { label: 
         return;
       }
     }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [16, 9], quality: 0.85 });
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: square ? [1, 1] : [16, 9], quality: 0.85 });
     if (res.canceled || !res.assets?.[0]) return;
     const a = res.assets[0];
     setBusy(true);
     try {
       const token = await loadToken();
-      const r = await uploadForm(`${BACKEND_URL}/api/admin/uploads`, {
+      const r = await uploadForm(`${BACKEND_URL}/api/admin/uploads?shape=${shape}`, {
         headers: { Authorization: `Bearer ${token}` },
         files: { file: { uri: a.uri, name: a.fileName ?? "poster.jpg", mimeType: a.mimeType ?? "image/jpeg" } },
       });
@@ -48,11 +49,11 @@ export default function ImageField({ label, value, onChange, testID }: { label: 
   return (
     <View style={{ gap: space.sm }} testID={testID}>
       <T v="label" color={colors.onSurfaceTertiary}>{label}</T>
-      <View style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: square ? 120 : "100%", aspectRatio: square ? 1 : 16 / 9, borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
         {value ? <Image source={{ uri: fileUrl(value) }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : (
           <View style={{ alignItems: "center", gap: 4 }}>
             <Icon name="image" size={28} color={colors.brandPrimary} />
-            <T v="caption" color={colors.muted}>Landscape 16:9 · auto-cropped</T>
+            <T v="caption" color={colors.muted}>{square ? "Square photo" : "Landscape 16:9 · auto-cropped"}</T>
           </View>
         )}
       </View>
