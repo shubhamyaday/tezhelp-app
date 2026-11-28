@@ -97,7 +97,9 @@ def public_service(s: dict) -> dict:
 async def catalog_services():
     # Active services are bookable; coming-soon services are listed but cannot be booked.
     items = await db.services.find({"$or": [{"active": True}, {"coming_soon": True}]}, {"_id": 0}).sort("sort", 1).to_list(100)
-    return [public_service({**s, "coming_soon": not s.get("active") and bool(s.get("coming_soon"))}) for s in items]
+    ratings = await ratings_map()
+    return [public_service({**s, "coming_soon": not s.get("active") and bool(s.get("coming_soon"))}) | ratings.get(s["id"], {"rating_avg": None, "rating_count": 0})
+            for s in items]
 
 
 @api.get("/catalog/services/{sid}")
@@ -140,8 +142,8 @@ async def catalog_plans():
     svc = {s["id"]: s["name"] async for s in db.services.find({}, {"id": 1, "name": 1})}
     for p in plans:
         p["included_services"] = [{"id": i, "name": svc.get(i, "Service")} for i in p.get("included_service_ids", [])]
-        p["gst_amount"] = r2(p["price"] * p.get("gst_rate", 0) / 100)
-        p["total"] = r2(p["price"] + p["gst_amount"])
+        p["gst_amount"] = p["quote"]["gst"]
+        p["total"] = p["quote"]["due_today"]
     return plans
 
 
@@ -648,6 +650,11 @@ try:
 except ModuleNotFoundError:
     from uploads import uploads_router, init_storage
 app.include_router(uploads_router)
+try:
+    from backend.extras import extras_router, ratings_map
+except ModuleNotFoundError:
+    from extras import extras_router, ratings_map
+app.include_router(extras_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 import logging as _logging  # noqa

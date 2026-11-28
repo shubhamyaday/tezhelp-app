@@ -1,0 +1,49 @@
+{
+  "summary": "Iteration 9 tested service reviews, payment history with GST invoices, admin revenue and the pre-launch fixes. Backend: the new suite tests/test_iter9_reviews_payments_revenue.py passes 20/20. Reviews: only completed visits can be rated (400 otherwise); rating 0 or 6 returns 422; a non-owner gets 404; a second review returns 409; new reviews start as pending. Only approved reviews show up publicly and in the rating_avg/rating_count fields, hiding one removes it again, and admin-only endpoints return 403 for customers. Payments: a customer sees only their own PAID orders and autopay charges, and taxable + gst always equals amount. The invoice link returns a PDF with a stable number (TH/2026-27/xxxxx). A bad token, or a token used on a different payment, returns 401; another customer's payment returns 404. PDF content checked: CGST/SGST for a Lucknow address, IGST otherwise. Revenue: 6 months plus totals; a PAID booking order shows up in booking_income; customers get 403. Fixes: plan total is 99.0; member_price=null through the API clears the price; a plan with an unknown service_id returns 400; Tez answers for a ₹99 member contain no '0 visit(s)'. BUG: a race condition lets two concurrent review POSTs store 2 reviews for one booking. Full suite (-n 0): 95 passed, 22 skipped, 10 failed, all in the stale test_iter6 membership tests (custom memberships are retired). Frontend (375x667), all working: Account > Payment history shows 15 cards with 'GST invoice' buttons that open a new tab; the review form works (44px stars) and then shows 'It will appear once our team reviews it'; admin Revenue and Reviews (approve moves Pending to Approved) work; the service card shows '4 (1 review)' after approval; join Pay is disabled for both the legacy and the ₹99 member (no purchase request sent); the /tez header shows 'TezHelp Membership · member' for the ₹99 member; admin settings show the GST invoice fields. BUG: clearing Member price in the admin edit screen shows 'Saved' but the price stays 249. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/bookings/{id}/review (extras.py:43-48)", "issue": "Race condition: the duplicate check is find_one followed by insert, and reviews.booking_id has no unique index. 8 concurrent POSTs returned [200,200,409x6] and stored 2 reviews. Add a unique index on reviews.booking_id and catch DuplicateKeyError -> 409."},
+      {"endpoint": "GET /api/payments/{id}/invoice.pdf (extras.py:128-141 invoice_number)", "issue": "invoices.payment_id has no unique index, so the try/except never fires. Two concurrent first downloads can give the same payment two invoice numbers. The counter is also incremented before the insert, which leaves gaps. Add a unique index on invoices.payment_id."},
+      {"endpoint": "invoice.pdf place of supply (extras.py:161,209)", "issue": "The intra-state check uses PIN prefixes 20-28. That range includes Uttarakhand (PIN 244-263, e.g. Dehradun 248xxx), which would wrongly get CGST+SGST. For other states the place of supply prints the city ('Gurugram') instead of the state name and code. With no household, it falls back to the first non-archived household."},
+      {"endpoint": "GET /api/admin/stats (admin.py:50-53) vs /api/admin/revenue", "issue": "The Overview cards 'Revenue this month' and 'Total revenue' count only db.orders and ignore autopay charges in payments_log. Overview showed ₹0 while the Revenue section showed ₹3,193 of membership income. Use the same source for both."},
+      {"endpoint": "PUT /api/admin/settings (admin.py:535)", "issue": "business_gstin and business_address are saved without validation. An empty or invalid GSTIN would be printed on every tax invoice. Validate the 15-character GSTIN format."},
+      {"endpoint": "tests/test_iter6_razorpay_autopay.py", "issue": "10 membership tests fail with 400 'Custom memberships are not available right now' (custom plans are retired). Skip or port them to the ₹99 plan, as was done for iter4. The booking-order and webhook-signature tests in that file still pass."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin edit service - Member price", "issue": "When the field is cleared, edit.tsx:94 maps '' to undefined. JSON drops the key, so the PUT body has no member_price. The 'Saved' toast appears but member_price stays 249 (verified via UI + API). Send null when a num field is blank (at least for member_price).", "testID": "edit-member_price", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Booking detail 'Your rating' / Admin Reviews cards", "issues": ["The 16px stars are outline icons; filled and empty stars differ only by colour (warning vs border), so the rating is hard to read. Use a filled star icon for selected stars."]},
+      {"screen": "Payment history", "issues": ["The tester account shows 15+ '₹99 monthly autopay' rows created by test webhooks (pay_TEST...). Test data also inflates admin revenue (₹3,193 membership income is all test data)."]},
+      {"screen": "Tez (₹99 member)", "issues": ["The quick chips 'Do I have a visit remaining?' and 'Show my recent visits' are still offered. The how_to_book answer says 'Covered visits are free; only add-ons are charged' and 'open the Book tab', which does not fit the ₹99 model or the current tab names."]},
+      {"screen": "Service catalog", "issues": ["Approved review comments (GET /catalog/services/{id}/reviews) are not shown anywhere to customers; only the average rating is shown."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter9_reviews_payments_revenue.py", "/app/backend/tests/iter9_review_race.py", "/app/backend/tests/iter9_ui_seed.py", "/app/backend/tests/iter9_invoice_text.py", "/app/backend/tests/iter9_pdf_dump.py", "/app/test_reports/pytest/iter9_results.xml", "/app/test_reports/pytest/iter9_full.xml"],
+  "action_items": [
+    "HIGH: app/admin/edit.tsx:94 - send member_price: null when the field is blank, so an admin can actually clear it from the UI.",
+    "Add unique indexes on reviews.booking_id and invoices.payment_id and handle DuplicateKeyError (review race confirmed; invoice number race likely).",
+    "Make admin Overview revenue include autopay payments_log, matching /admin/revenue.",
+    "Invoice place of supply: compare by state, not by PIN prefix (prefixes 24-26 include Uttarakhand), and print the state name and code.",
+    "Validate the GSTIN format in PUT /admin/settings.",
+    "Skip or port the stale membership tests in tests/test_iter6_razorpay_autopay.py.",
+    "Optional: show approved review comments on the service/booking screen; use filled stars; adjust Tez chips and copy for ₹99 members; on web, window.open after an await may be blocked by Safari popup blockers (payments.tsx:30); bookings/[id].tsx:91 has an &&/|| precedence slip (the illustration also shows when justConfirmed and the date is today)."
+  ],
+  "critical_code_review_comments": [
+    "extras.py: user_payments makes N+1 Mongo queries (one booking/subscription lookup per payment). Fine now, but it is called up to 3 times per invoice request (list, link, pdf).",
+    "Revenue booking_income and membership_income include GST, but the UI labels do not say so; only platform fees are marked 'excl. GST'. Refunded or cancelled paid bookings are not subtracted.",
+    "Admin settings 'Registered address' input had no testID; added testID='admin-settings-business-address'."
+  ],
+  "updated_files": ["/app/frontend/src/admin/more.tsx (added testID only)", "/app/backend/tests/test_iter9_reviews_payments_revenue.py", "/app/backend/tests/iter9_*.py helpers"],
+  "success_rate": {"backend": "100% of new tests (20/20); full suite 95 pass / 10 stale iter6 failures / 22 skipped", "frontend": "91% (10/11 flows; member-price clear via UI fails)"},
+  "seed_data_creation": "Created TEST households, bookings and PAID orders (TEST_ prefix) for tester@example.com and forced the bookings to completed in Mongo; activated a ₹99 membership via a signed test webhook. Everything was cleaned up by id: reviews 0, TEST orders 0, tester membership cancelled. Side effects that cannot be undone: the invoice counter TH/2026-27 went from 1 to 6 (numbers 2-5 were consumed by test invoices that were then deleted), and 3 more pay_TEST autopay payments_log rows were added for tester by the webhook activations (shown in the tester's payment history and in admin revenue).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use tests/iter9_ui_seed.py seed|cleanup to get a completed booking plus a PAID order for tester (UI review/invoice tests). tests/iter7_member_helper.py activate|cleanup makes tester a ₹99 member. The landing page is public; go to /auth/login. Login rate limit: 20 per user per 15 min. Run the suite with -n 0.",
+  "rca_of_issue": "Member price not clearable from the UI: app/admin/edit.tsx save() turns a blank 'num' field into undefined, and JSON.stringify drops undefined keys, so admin.py:229 (the null-clears logic) never receives member_price. Repro: admin > edit Bathroom Care > clear Member price > Save > GET /api/catalog/services still returns 249. Fix: send null instead of undefined for a blank member_price."
+}

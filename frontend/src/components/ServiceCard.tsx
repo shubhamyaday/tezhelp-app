@@ -59,6 +59,13 @@ export function ServiceCard({ s, isMember }: { s: any; isMember: boolean }) {
           {soon ? <Badge label="Coming soon" status="soon" testID={`service-soon-${s.id}`} /> : null}
         </View>
         <T v="small" color={colors.muted} numberOfLines={1}>{s.description}</T>
+        {s.rating_count > 0 ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }} testID={`service-rating-${s.id}`}>
+            <Icon name="star" size={14} color={colors.warning} />
+            <T v="small" weight="bold">{s.rating_avg}</T>
+            <T v="small" color={colors.muted}>({s.rating_count} review{s.rating_count > 1 ? "s" : ""})</T>
+          </View>
+        ) : null}
         {soon ? null : (
           <>
             <ServicePrice s={s} isMember={isMember} />

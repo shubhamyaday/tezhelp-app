@@ -91,7 +91,7 @@ export default function EditEntity() {
       fields.forEach((f) => {
         const x = v[f.k];
         if (f.t === "json") { try { body[f.k] = JSON.parse(x || "[]"); } catch { throw new Error(`${f.label.split(" (")[0]}: invalid JSON`); } }
-        else if (f.t === "num") body[f.k] = x === "" ? undefined : Number(x);
+        else if (f.t === "num") body[f.k] = x === "" ? (f.k === "member_price" ? null : undefined) : Number(x);
         else if (f.t === "lines") body[f.k] = x.split("\n").map((l: string) => l.trim()).filter(Boolean);
         else if (f.t === "comp") body[f.k] = x.split("\n").map((l: string) => l.trim()).filter(Boolean).map((l: string) => { const [n, ...d] = l.split("—"); return { name: n.trim(), description: d.join("—").trim() }; });
         else body[f.k] = x;

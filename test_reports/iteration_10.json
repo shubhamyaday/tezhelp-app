@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 10 retested the iteration 9 fixes. All of them pass. Backend: the new suite tests/test_iter10_retest.py passes 9/9. Regression run of test_iter9 + test_pin_auth passes 36/36. Races: unique indexes now exist on reviews.booking_id and invoices.payment_id. 8 concurrent review POSTs give exactly one 200 and seven 409, with 1 review stored. 6 concurrent first invoice downloads give one invoice number and 1 invoices doc. Place of supply: 248001 (Dehradun) gives IGST only; 226002 (Lucknow) gives CGST+SGST. GSTIN: invalid values return 400; ' 09abcde1234f1z5 ' is saved as 09ABCDE1234F1Z5; restored to 09ASUPY0435F1Z7. Overview revenue_total/membership/bookings/month now equal the /admin/revenue totals, with autopay included. member_price=null clears the price. Tez for a ₹99 member: topics are only includes/next/renewal/how_to_book, and how_to_book says 'Your member price is applied automatically', with no 'Covered visits'. Frontend (375x667), all working: admin edit clears Member price and saves; the API then returns member_price null and the customer card shows the single price ₹338 with no member-price block. Reopening shows a blank field; typing 249 and saving restores it (DB 249.0). The Overview stat (₹4,442.10) equals the Revenue section (membership ₹3,985.44 + bookings ₹456.66). The admin settings GSTIN 'BADGSTIN' shows the error toast 'GSTIN must be 15 characters...'. In the booking wizard, step 1 shows booking-reviews ('What customers say' with the approved TEST review). Booking detail ?confirmed=1 for a confirmed booking dated today shows only the banner, with no status illustration; without ?confirmed it shows only the illustration. Regression: the 5 tabs are visible; Services shows 'Non-member ₹338 / Member price ₹249' for the member; the join Pay button is inert for the member (no purchase request; already-member message shown); Payment history lists cards and 'GST invoice' opens a popup tab; the Tez header reads 'TezHelp Membership · member'. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/payments/{pid}/invoice.pdf", "issue": "Place of supply is still decided by PIN prefix. Some prefixes are shared by two states, so a few towns get the wrong tax: Saharanpur UP 247001 and Pilibhit/Lakhimpur UP 262xxx get IGST, but they are in Uttar Pradesh; Kashipur/Jaspur in Uttarakhand (2447xx) get CGST+SGST. Better: store a state on the household (or use a pincode→state lookup) and compare states. extras.py:166"},
+      {"endpoint": "GET /api/admin/stats", "issue": "revenue_month compares the UTC paid_at string with the IST month-start date. Payments made between 00:00 and 05:30 IST on the 1st land in the previous month, while /admin/revenue uses the IST month. They differ only at the month boundary. admin.py:53"},
+      {"endpoint": "DB data", "issue": "Many ₹99 autopay rows in payments_log were left by earlier test iterations' webhook hooks (iter7_member_helper and test_iter9 do not delete them). There are 22 membership payments, ₹3,985.44 in Nov 2026, and tester's Payment history has about 20 'monthly autopay' cards. This inflates admin revenue before launch. Tester also has a leftover 'TEST_H' household (Gurugram) that I did not create."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Stars (src/components/ReviewCard.tsx:13)", "issues": ["Feather 'star' is outline-only, so a 5-star review shows 5 thin yellow outlines and is hard to tell apart from a low rating. Use a filled star icon (e.g. MaterialCommunityIcons 'star')."]},
+      {"screen": "Tez (app/tez.tsx:139)", "issues": ["Topic chips are 36px high, below the 44px touch-target minimum.", "Tez answer for 'next' prints the raw 24h slot ('at 18:00') while the booking screen shows '6:00 PM'."]},
+      {"screen": "Join (app/membership/join.tsx:80)", "issues": ["The disabled Pay button has no aria-disabled or disabled attribute on web (only opacity 0.5). It works, but screen readers do not know it is disabled. Pass accessibilityState={{disabled}} in Button."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter10_retest.py", "/app/backend/tests/iter10_ui_seed.py", "/app/test_reports/pytest/iter10_results.xml"],
+  "action_items": [
+    "Optional (GST correctness): decide place of supply by state, not PIN prefix (extras.py:166). Shared prefixes 244/247/262 are misclassified.",
+    "Optional: compute revenue_month in /admin/stats by IST month, like /admin/revenue.",
+    "Before launch: remove test-generated payments_log autopay rows, subscriptions, memberships and the TEST_H household of tester@example.com (or exclude TEST data), and make iter7_member_helper cleanup delete its payments_log row.",
+    "Minor UI: filled stars, 44px Tez chips, accessibilityState.disabled on Button, 12h slot format in the Tez 'next' answer."
+  ],
+  "critical_code_review_comments": [
+    "Home and Services tabs both render ServiceCard with identical testIDs (service-book-<id>), so selectors resolve to 2 elements. Use :visible or nth(1) in tests, or prefix the testIDs per screen.",
+    "admin/edit.tsx:94 now sends null for a blank member_price; backend coerce treats 0/''/None as cleared. OK.",
+    "Unique indexes are created in seed.ensure_indexes with errors only logged. If old duplicate reviews ever exist, index creation fails silently except in the logs. It is currently present (verified)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter10_retest.py", "/app/backend/tests/iter10_ui_seed.py"],
+  "success_rate": {"backend": "100% (9/9 new + 36/36 regression)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Temporary only, all removed. TEST booking/order/review/household via iter10_ui_seed.py (cleaned up), TEST confirmed booking TEST_e7951b8d1b (deleted), ₹99 membership for tester via iter7 helper (cancelled; its payments_log row deleted). member_price restored to 249, GSTIN restored to 09ASUPY0435F1Z7.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use tests/iter10_ui_seed.py seed|cleanup to get an approved review on Bathroom Care plus a confirmed booking dated today for tester (writes /tmp/iter10_ui.json). On the Services tab the Home tab's hidden ServiceCard shares testIDs; tap by coordinates or use .nth(1). Tez chat history is persistent, so old 'Covered visits' messages from earlier sessions still show in the UI; check the latest message via the API. The PDF text can be checked without pypdf by zlib-inflating the streams (see pdf_text in test_iter10_retest.py). Run with -n 0."
+}

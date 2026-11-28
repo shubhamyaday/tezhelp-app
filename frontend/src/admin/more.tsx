@@ -248,6 +248,10 @@ export function TezSection({ tick }: P) {
           <View style={{ flex: 1 }}><Input label="Platform fee GST %" value={String(f.platform_fee_gst_rate ?? 0)} onChangeText={set("platform_fee_gst_rate")} keyboardType="decimal-pad" /></View>
         </View>
         <Input label="Blocked dates (YYYY-MM-DD, comma separated)" value={f.blocked_dates} onChangeText={set("blocked_dates")} />
+        <T v="h3">GST invoice details</T>
+        <Input testID="admin-settings-business-name" label="Business legal name" value={f.business_name} onChangeText={set("business_name")} />
+        <Input testID="admin-settings-gstin" label="GSTIN" value={f.business_gstin} onChangeText={set("business_gstin")} autoCapitalize="characters" />
+        <Input testID="admin-settings-business-address" label="Registered address" value={f.business_address} onChangeText={set("business_address")} multiline />
         <Input label="Terms of service" value={f.terms_text} onChangeText={set("terms_text")} multiline />
         <Input label="Privacy policy" value={f.privacy_text} onChangeText={set("privacy_text")} multiline />
       </Card>

@@ -65,3 +65,9 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - Tabs: Home, Services, Tez (membership), Bookings, Account; floating tab bar; Tez concierge at /tez
 - Admin: 16:9 poster upload (Emergent Object Storage, /api/admin/uploads, served at /api/files/<id>), permanent delete for catalog items (archived copy in deleted_<entity>)
 - App icon / adaptive icon / splash = TH monogram on #014B30
+
+## Pre-launch additions (Nov 2026)
+- Service reviews: customers rate completed visits; admin approves/hides (Admin → Reviews); approved ratings on service cards + booking wizard
+- Payment history (/payments) with GST tax invoice PDFs (fpdf2), numbering TH/<FY>/<n>, CGST+SGST for UP PINs else IGST; business details in Admin → Settings
+- Admin → Revenue: 6-month membership income, booking income, platform fees, active/autopay members
+- Fixes: GST-inclusive plan total, member price clearing, plan item validation, GSTIN validation, Tez copy for ₹99 members, login rate limits relaxed for shared IPs

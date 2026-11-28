@@ -30,6 +30,8 @@ INDEXES: dict[str, list[IndexModel]] = {
                       IndexModel([("dedupe", ASCENDING)], sparse=True, name="dedupe")],
     "tez_messages": [IndexModel([("user_id", ASCENDING), ("created_at", ASCENDING)], name="user_time")],
     "webhook_events": [IndexModel([("event_id", ASCENDING)], unique=True, name="event")],
+    "reviews": [IndexModel([("booking_id", ASCENDING)], unique=True, name="booking"), IndexModel([("service_id", ASCENDING), ("status", ASCENDING)], name="svc_status")],
+    "invoices": [IndexModel([("payment_id", ASCENDING)], unique=True, name="payment")],
 }
 
 

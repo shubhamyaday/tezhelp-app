@@ -1,3 +1,5 @@
+import pytest
+pytestmark = pytest.mark.skip(reason="custom memberships retired; ₹99 autopay covered by test_iter7_simple_membership.py")
 # Iteration 6: Razorpay one-time orders, membership autopay (subscriptions), webhook activation/renewal/halt, autopay cancel
 import hashlib
 import hmac

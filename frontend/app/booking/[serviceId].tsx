@@ -7,6 +7,7 @@ import { api, fmtDate, fmtSlot, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Household, HouseholdForm, HouseholdOption, householdLine } from "@/src/components/Household";
 import SlotPicker from "@/src/components/SlotPicker";
+import { Stars } from "@/src/components/ReviewCard";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Button, Card, ErrorView, Footer, Header, Icon, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
@@ -44,6 +45,7 @@ export default function BookingWizard() {
   const [qty, setQty] = useState<Record<string, number>>({});
   const [units, setUnits] = useState(1);
   const [quote, setQuote] = useState<any>(null);
+  const [reviews, setReviews] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const idem = useRef(newKey());
@@ -51,7 +53,8 @@ export default function BookingWizard() {
   const load = async () => {
     setError("");
     try {
-      const [s, h] = await Promise.all([api(`/catalog/services/${serviceId}`), api("/households")]);
+      const [s, h, r] = await Promise.all([api(`/catalog/services/${serviceId}`), api("/households"), api(`/catalog/services/${serviceId}/reviews`, { auth: false }).catch(() => [])]);
+      setReviews(r);
       setService(s);
       setHouseholds(h);
       const preferred = h.find((x: Household) => x.id === membership?.household_id) || h[0];
@@ -114,6 +117,18 @@ export default function BookingWizard() {
           <T v="h2">Where should we come?</T>
           {households.map((h) => <HouseholdOption key={h.id} h={h} selected={hid === h.id} onPress={() => setHid(h.id)} />)}
           <Button testID="booking-add-household-button" variant="outline" icon="plus" title="Add a household" onPress={() => setAddHousehold(true)} />
+          {reviews.length ? (
+            <View style={{ gap: space.sm, marginTop: space.lg }} testID="booking-reviews">
+              <T v="h3">What customers say</T>
+              {reviews.slice(0, 3).map((r) => (
+                <Card key={r.id} style={{ gap: 4 }}>
+                  <Stars value={r.rating} size={14} />
+                  {r.comment ? <T v="small">{r.comment}</T> : null}
+                  <T v="caption" color={colors.muted}>{r.customer_name}</T>
+                </Card>
+              ))}
+            </View>
+          ) : null}
         </View>
       );
     }

@@ -6,12 +6,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth";
 import { BookingsSection, CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { ImportSection, TezSection } from "@/src/admin/more";
+import { RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { space, useTheme } from "@/src/theme";
 import { Button, Chip, T } from "@/src/ui";
 
 const SECTIONS = [
-  ["overview", "Overview"], ["bookings", "Bookings"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & plans"], ["import", "CSV import"], ["tez", "Tez & settings"],
+  ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["catalog", "Services & plans"], ["reviews", "Reviews"], ["import", "CSV import"], ["tez", "Tez & settings"],
 ] as const;
 
 export default function Admin() {
@@ -49,6 +50,8 @@ export default function Admin() {
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}
       >
         {section === "overview" ? <Overview {...props} /> : null}
+        {section === "revenue" ? <RevenueSection {...props} /> : null}
+        {section === "reviews" ? <ReviewsSection {...props} /> : null}
         {section === "bookings" ? <BookingsSection {...props} /> : null}
         {section === "customers" ? <CustomersSection {...props} /> : null}
         {section === "memberships" ? <MembershipsSection {...props} /> : null}

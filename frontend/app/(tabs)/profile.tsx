@@ -62,6 +62,7 @@ export default function Profile() {
           <Item testID="profile-bookings-link" icon="calendar-check" label="My bookings" onPress={() => router.push("/(tabs)/bookings")} />
           {membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your member concierge on WhatsApp" onPress={() => router.push("/tez")} /> : null}
           <Item testID="profile-membership-link" icon="badge-check" label="Membership" onPress={() => router.push("/(tabs)/membership")} />
+          <Item testID="profile-payments-link" icon="receipt" label="Payment history" sub="Charges & GST invoices" onPress={() => router.push("/payments")} />
           <Item testID="profile-notifications-link" icon="bell" label="Notifications" onPress={() => router.push("/notifications")} />
           <Item testID="profile-settings-link" icon="settings" label="Account & notification settings" onPress={() => router.push("/settings")} />
           <Item testID="profile-reset-pin-link" icon="key-round" label="Change PIN" sub="Use your current PIN" onPress={() => router.push("/settings")} />

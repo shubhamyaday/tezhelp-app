@@ -11,6 +11,7 @@ import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Badge, Button, Card, ErrorView, FadeIn, Header, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 import { PriceBreakdown } from "../booking/[serviceId]";
+import ReviewCard from "@/src/components/ReviewCard";
 
 export default function BookingDetail() {
   const { colors } = useTheme();
@@ -87,7 +88,7 @@ export default function BookingDetail() {
             </Card>
           </FadeIn>
         ) : null}
-        {!justConfirmed && ["in_progress", "completed"].includes(b.status) || (b.status === "confirmed" && b.date === new Date().toLocaleDateString("en-CA")) ? (
+        {!justConfirmed && (["in_progress", "completed"].includes(b.status) || (b.status === "confirmed" && b.date === new Date().toLocaleDateString("en-CA"))) ? (
           <Card tone="sage" testID="booking-status-illustration" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <Mascot pose={b.status === "completed" ? "serviceCompleted" : b.status === "in_progress" ? "serviceProgress" : "onTheWay"} size={96} />
             <View style={{ flex: 1, gap: 2 }}>
@@ -96,6 +97,7 @@ export default function BookingDetail() {
             </View>
           </Card>
         ) : null}
+        {b.status === "completed" ? <ReviewCard bookingId={b.id} /> : null}
         {b.status === "pending_payment" ? (
           <Card tone="sage" testID="booking-pending-card" style={{ gap: space.sm }}>
             <T v="h3">Payment pending</T>

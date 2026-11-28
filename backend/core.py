@@ -181,6 +181,9 @@ DEFAULT_SETTINGS = {
     "privacy_text": "TezHelp stores your name, mobile number, email and household address only to deliver and coordinate your household care services. We never sell your data. You can request deletion of your account by contacting support.",
     "custom_membership": {},
     "platform_fee": 49,
+    "business_name": "TezHelp Hospitality",
+    "business_gstin": "09ASUPY0435F1Z7",
+    "business_address": "5B/B-104 Vrindavan Colony, Telibagh, Lucknow, Uttar Pradesh 226002",
     "platform_fee_gst_rate": 18,
     "reminder_rules": [
         {"type": "visit_due", "enabled": True, "days_after_start": 7, "max_per_period": 2,

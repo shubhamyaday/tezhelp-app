@@ -1,3 +1,5 @@
+import pytest
+pytestmark = pytest.mark.skip(reason="custom/visit-based memberships retired in favour of the single ₹99 membership")
 # Iteration 4: membership builder/quote/purchase, catalog plans, units booking quote, admin plans & settings
 import os
 import uuid

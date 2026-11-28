@@ -96,7 +96,7 @@ export default function Tez() {
         <View style={{ flex: 1 }}>
           <T v="h2">Tez</T>
           <T v="caption" color={colors.muted} testID="tez-context-summary">
-            {ctx ? `${ctx.membership.plan_name} · ${ctx.membership.visits_remaining} visit(s) left` : "Your personal concierge"}
+            {ctx ? (ctx.membership.visits_total > 0 ? `${ctx.membership.plan_name} · ${ctx.membership.visits_remaining} visit(s) left` : `${ctx.membership.plan_name} · member`) : "Your personal concierge"}
           </T>
         </View>
         <Pressable testID="tez-clear-button" onPress={clear} hitSlop={8} style={{ padding: space.sm }}>
@@ -118,8 +118,8 @@ export default function Tez() {
                 <View style={{ backgroundColor: mine ? colors.brandPrimary : colors.surfaceSecondary, borderWidth: mine ? 0 : 1, borderColor: colors.border, borderRadius: radius.lg, borderBottomRightRadius: mine ? 6 : radius.lg, borderBottomLeftRadius: mine ? radius.lg : 6, padding: space.md }}>
                   <T color={mine ? colors.onBrandPrimary : colors.onSurface}>{item.text}</T>
                 </View>
-                {item.links?.map((l) => (
-                  <Pressable key={l.href} testID={`tez-link-${l.href.replace(/[^a-z]/gi, "")}`} onPress={() => router.push(l.href as any)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, height: 36, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
+                {item.links?.map((l: { label: string; href: string }) => (
+                  <Pressable key={l.href} testID={`tez-link-${l.href.replace(/[^a-z]/gi, "")}`} onPress={() => router.push(l.href as any)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, minHeight: 44, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
                     <T v="small" weight="bold" color={colors.brandPrimary}>{l.label}</T>
                     <Icon name="arrow-right" size={14} color={colors.brandPrimary} />
                   </Pressable>
@@ -136,7 +136,7 @@ export default function Tez() {
         <View style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.divider, paddingTop: space.sm, paddingBottom: bottomChrome + space.sm }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ height: 52, flexGrow: 0 }} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, alignItems: "center" }}>
             {(ctx?.topics || []).map((t: any) => (
-              <Pressable key={t.id} testID={`tez-topic-${t.id}`} onPress={() => send({ topic: t.id })} style={{ height: 36, flexShrink: 0, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" }}>
+              <Pressable key={t.id} testID={`tez-topic-${t.id}`} onPress={() => send({ topic: t.id })} style={{ minHeight: 44, flexShrink: 0, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" }}>
                 <T v="small" weight="semibold">{t.label}</T>
               </Pressable>
             ))}

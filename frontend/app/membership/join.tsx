@@ -77,7 +77,7 @@ export default function JoinMembership() {
       </ScrollView>
       <Footer>
         {error ? <T testID="join-error" v="small" color={colors.error}>{error}</T> : null}
-        <Button testID="join-pay-button" title={autopay ? `Pay ${price} & start autopay` : `Pay ${price}`} disabled={!plan} loading={busy} onPress={purchase} />
+        <Button testID="join-pay-button" title={autopay ? `Pay ${price} & start autopay` : `Pay ${price}`} disabled={!plan || isMember} loading={busy} onPress={purchase} />
       </Footer>
       {element}
     </View>

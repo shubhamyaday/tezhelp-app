@@ -2,6 +2,7 @@
 import csv
 import io
 import urllib.parse
+import re
 from datetime import date, timedelta
 from typing import Any, Optional
 
@@ -25,9 +26,12 @@ A = Depends(admin_user)
 @admin_router.get("/stats")
 async def stats(admin: dict = A):
     today = today_ist().isoformat()
-    month_start = today_ist().replace(day=1).isoformat()
+    _t = today_ist()
+    from datetime import datetime as _dt, timezone as _tz
+    month_start = _dt(_t.year, _t.month, 1, tzinfo=IST).astimezone(_tz.utc).isoformat()  # IST month start, compared to UTC timestamps
     b = db.bookings
     paid = [o async for o in db.orders.find({"status": "PAID"}, {"amount": 1, "kind": 1, "paid_at": 1})]
+    paid += [{"amount": p["amount"], "kind": "membership", "paid_at": p["at"]} async for p in db.payments_log.find({"kind": "autopay"}, {"amount": 1, "at": 1})]
     sources = {}
     async for u in db.users.find({"role": "customer"}, {"source": 1}):
         sources[u.get("source", "app")] = sources.get(u.get("source", "app"), 0) + 1
@@ -226,6 +230,9 @@ REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans":
 
 def coerce(entity: str, data: dict) -> dict:
     out = {}
+    if entity == "services" and "member_price" in data and data["member_price"] in (None, "", 0):
+        out["member_price"] = None  # cleared: members pay the regular price
+        data = {k: v for k, v in data.items() if k != "member_price"}
     for k, t in FIELDS[entity].items():
         if k not in data or data[k] is None:
             continue
@@ -268,6 +275,12 @@ def check_entity(entity: str):
         raise HTTPException(404, "Unknown entity")
 
 
+async def check_plan_services(entity: str, data: dict) -> None:
+    ids = {it["service_id"] for it in data.get("items") or []} | set(data.get("included_service_ids") or []) if entity == "plans" else set()
+    if ids and await db.services.count_documents({"id": {"$in": list(ids)}}) != len(ids):
+        raise HTTPException(400, "A plan item refers to a service that doesn't exist")
+
+
 @admin_router.get("/catalog/{entity}")
 async def list_entity(entity: str, admin: dict = A):
     check_entity(entity)
@@ -278,6 +291,7 @@ async def list_entity(entity: str, admin: dict = A):
 async def create_entity(entity: str, body: dict, admin: dict = A):
     check_entity(entity)
     data = coerce(entity, body)
+    await check_plan_services(entity, data)
     for r in REQUIRED[entity]:
         if r not in data or data[r] in ("", None):
             raise HTTPException(400, f"{r} is required")
@@ -310,6 +324,7 @@ async def delete_entity(entity: str, eid: str, admin: dict = A):
 async def update_entity(entity: str, eid: str, body: dict, admin: dict = A):
     check_entity(entity)
     data = coerce(entity, body)
+    await check_plan_services(entity, data)
     res = await db[entity].update_one({"id": eid}, {"$set": {**data, "updated_at": now_iso()}})
     if not res.matched_count:
         raise HTTPException(404, "Not found")
@@ -533,6 +548,10 @@ async def settings_put(body: dict, admin: dict = A):
                           ("products", ("id", "name")), ("complimentary", ("name",))):
             if key in cm and (not isinstance(cm[key], list) or any(not isinstance(x, dict) or any(n not in x for n in need) for x in cm[key])):
                 raise HTTPException(400, f"custom_membership.{key}: each entry needs {', '.join(need)}")
+    if data.get("business_gstin") and not re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", str(data["business_gstin"]).strip().upper()):
+        raise HTTPException(400, "GSTIN must be 15 characters, e.g. 09ABCDE1234F1Z5")
+    if "business_gstin" in data:
+        data["business_gstin"] = str(data["business_gstin"]).strip().upper()
     for k in ("platform_fee", "platform_fee_gst_rate"):
         if k in data:
             try:

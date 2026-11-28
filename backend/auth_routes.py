@@ -68,10 +68,10 @@ class LoginIn(BaseModel):
 
 @auth_router.post("/auth/login")
 async def login(body: LoginIn, request: Request):
-    rate_limit(request, "login", 30)
+    rate_limit(request, "login", 60)  # generous: many users share carrier NAT IPs
     validate_pin(body.pin)
     user = await find_by_identifier(body.identifier)
-    rate_limit(request, f"login:{(user or {}).get('id') or body.identifier.strip().lower()}", 10, 900)
+    rate_limit(request, f"login:{(user or {}).get('id') or body.identifier.strip().lower()}", 20, 900)
     if user and user["status"] == "pending_activation":
         raise HTTPException(403, "ACTIVATION_REQUIRED")
     if user and user["status"] == "inactive":

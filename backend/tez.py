@@ -46,7 +46,13 @@ async def tez_answer(user: dict, mv: dict, topic: str) -> dict:
     svc = {s["id"]: s["name"] async for s in db.services.find({}, {"id": 1, "name": 1})}
     included = ", ".join(svc.get(i, "Service") for i in plan.get("included_service_ids", [])) or "your selected services"
     comp = plan.get("complimentary") or []
-    if topic == "includes":
+    simple = not plan.get("included_service_ids") and not mv.get("visits_total")
+    perks = "; ".join(b.split(" — ")[0] for b in plan.get("benefits") or []) or "member prices and no platform fees"
+    if simple and topic in ("includes", "visits"):
+        text = (f"{first}, your {plan['name']} gives you {perks} on every booking, valid until {fmt_date(mv['end_date'])}. "
+                "Book any service whenever you need it — member prices are applied automatically.")
+        links = [book, {"label": "Open membership", "href": "/(tabs)/membership"}]
+    elif topic == "includes":
         text = (f"{first}, your {plan['name']} includes {plan.get('visits_per_cycle', 1)} visit(s) of {included} every "
                 f"{plan.get('duration_days', 30)} days.")
         if comp:
@@ -84,8 +90,8 @@ async def tez_answer(user: dict, mv: dict, topic: str) -> dict:
             text += " " + plan["renewal_rule"]
         links = [{"label": "Membership & renewal", "href": "/(tabs)/membership"}]
     elif topic == "how_to_book":
-        text = ("I can't book for you, but it takes a minute: open the Book tab, choose the service, your household and a free slot. "
-                "Covered visits are free; only add-ons are charged.")
+        text = ("I can't book for you, but it takes a minute: open the Services tab, choose the service, your household and a free slot. "
+                + ("Covered visits are free; only add-ons are charged." if mv.get("visits_total") else "Your member price is applied automatically, with no platform fee."))
         links = [book]
     else:
         past = await db.bookings.find({"user_id": user["id"], "status": "completed"}, {"_id": 0}).sort("date", -1).to_list(3)
@@ -104,7 +110,8 @@ async def tez_context(user: dict = Depends(current_user)):
     if not msgs:
         msgs = [{"id": "intro", "role": "tez", "text": f"Hi {user['name'].split()[0]}! {s['concierge_intro']}", "links": [], "created_at": now_iso()}]
     return {"membership": {k: mv[k] for k in ("plan_name", "visits_remaining", "visits_total", "end_date", "status", "days_left")},
-            "topics": [{"id": k, "label": v} for k, v in TEZ_TOPICS.items()], "messages": msgs,
+            "topics": [{"id": k, "label": v} for k, v in TEZ_TOPICS.items()
+                       if mv.get("visits_total") or k not in ("visits", "complimentary", "history")], "messages": msgs,
             "whatsapp_available": bool(s["whatsapp_number"]), "concierge_hours": s["concierge_hours"],
             "knowledge": s.get("knowledge", [])}
 
