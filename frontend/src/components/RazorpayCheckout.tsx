@@ -11,7 +11,7 @@ export type CheckoutResult =
   | { type: "dismiss" }
   | { type: "failed"; reason: string };
 
-const BRAND = "#034C33"; // Razorpay modal accent must stay brand green
+const BRAND = "#145A42"; // Razorpay modal accent must stay brand green
 
 function options(o: CheckoutOrder) {
   const base = { key: o.key_id, name: "TezHelp", description: o.description, prefill: o.prefill, theme: { color: BRAND } };

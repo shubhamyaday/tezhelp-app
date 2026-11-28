@@ -90,9 +90,9 @@ export default function Tez() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.md, flexDirection: "row", alignItems: "center", gap: space.md, borderBottomWidth: 1, borderBottomColor: colors.divider }}>
-        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}>
-          <Icon name="sparkles" size={20} color={colors.onBrand} />
-        </View>
+        <Pressable testID="tez-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/membership"))} hitSlop={8} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="chevron-left" size={22} color={colors.onSurface} />
+        </Pressable>
         <View style={{ flex: 1 }}>
           <T v="h2">Tez</T>
           <T v="caption" color={colors.muted} testID="tez-context-summary">

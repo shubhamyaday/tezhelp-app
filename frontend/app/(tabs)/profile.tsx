@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
-import { usesNativeTabs } from "@/src/navigation";
+import { useTabBarSpace } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Icon, T } from "@/src/ui";
 
@@ -27,11 +27,12 @@ function Item({ icon, label, onPress, testID, sub }: { icon: any; label: string;
 export default function Profile() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const router = useRouter();
   const { user, membership, signOut } = useAuth();
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.xl, paddingBottom: (usesNativeTabs ? insets.bottom : 0) + space.xl }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.xl, paddingBottom: tabSpace + space.lg }}>
       <T v="display">Profile</T>
       {user ? (
         <Card tone="sage" style={{ flexDirection: "row", alignItems: "center", gap: space.lg, borderRadius: radius.xl }}>
@@ -58,7 +59,8 @@ export default function Profile() {
         <Card style={{ paddingVertical: space.sm }}>
           {user.role === "admin" ? <Item testID="profile-admin-link" icon="layout-dashboard" label="Admin dashboard" onPress={() => router.push("/admin")} /> : null}
           <Item testID="profile-households-link" icon="house" label="My households" sub="Addresses & access instructions" onPress={() => router.push("/households")} />
-          <Item testID="profile-bookings-link" icon="calendar-check" label="My bookings" onPress={() => router.push("/bookings")} />
+          <Item testID="profile-bookings-link" icon="calendar-check" label="My bookings" onPress={() => router.push("/(tabs)/bookings")} />
+          {membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your member concierge on WhatsApp" onPress={() => router.push("/tez")} /> : null}
           <Item testID="profile-membership-link" icon="badge-check" label="Membership" onPress={() => router.push("/(tabs)/membership")} />
           <Item testID="profile-notifications-link" icon="bell" label="Notifications" onPress={() => router.push("/notifications")} />
           <Item testID="profile-settings-link" icon="settings" label="Account & notification settings" onPress={() => router.push("/settings")} />

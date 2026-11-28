@@ -58,3 +58,10 @@ profile, admin dashboard (customers, households, memberships, services, add-ons,
 - Endpoints: /api/memberships/autopay/verify, /api/memberships/autopay/cancel, webhook /api/webhooks/razorpay (also /api/payments/webhook)
 - Webhook: subscription.charged activates/renews idempotently per payment id; halted/cancelled/completed update membership.autopay.status
 - Server blocks manual renewal while autopay is active
+
+## Simplified model + admin media (Nov 2026)
+- Single ₹99/month TezHelp Membership (plan.simple, price_includes_gst, monthly autopay); old plans unpublished, custom builder disabled
+- Non-members: flat platform fee (settings.platform_fee 49 + GST); members: service.member_price, no fee
+- Tabs: Home, Services, Tez (membership), Bookings, Account; floating tab bar; Tez concierge at /tez
+- Admin: 16:9 poster upload (Emergent Object Storage, /api/admin/uploads, served at /api/files/<id>), permanent delete for catalog items (archived copy in deleted_<entity>)
+- App icon / adaptive icon / splash = TH monogram on #014B30

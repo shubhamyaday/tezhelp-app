@@ -2,6 +2,8 @@ import { storage } from "@/src/utils/storage";
 
 export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "tez_session";
+// Uploaded images are stored as "/api/files/<id>"; external links pass through unchanged.
+export const fileUrl = (u?: string) => (u && u.startsWith("/api/") ? `${BACKEND_URL}${u}` : u || "");
 
 let memToken: string | null = null;
 let tokenLoad: Promise<string | null> | null = null;

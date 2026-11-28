@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -6,9 +6,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
-import { usesNativeTabs } from "@/src/navigation";
+import { ServiceCard } from "@/src/components/ServiceCard";
+import { planPrice, useMembershipPlan } from "@/src/membershipPlan";
+import { useTabBarSpace } from "@/src/navigation";
 import { LOGO_URL, radius, space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, FadeIn, Icon, Loading, Mascot, Section, T } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, Icon, Loading, Section, T } from "@/src/ui";
 
 export function BookingCard({ b }: { b: any }) {
   const { colors } = useTheme();
@@ -31,50 +33,56 @@ export function BookingCard({ b }: { b: any }) {
   );
 }
 
+const STEPS = [
+  { icon: "list-checks", title: "Choose a service", text: "Pick what your home needs." },
+  { icon: "calendar-clock", title: "Book a convenient slot", text: "Choose a date and time that suits you." },
+  { icon: "sparkles", title: "We take care of your home", text: "A trained professional arrives on time." },
+];
+const TRUST = [
+  { icon: "shield-check", title: "Verified professionals" },
+  { icon: "clipboard-check", title: "Standard service checklists" },
+  { icon: "calendar-check", title: "Reliable scheduling" },
+  { icon: "headset", title: "Support when you need it" },
+];
+
 export default function Home() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const router = useRouter();
-  const { user, membership, isMember, unread, refresh } = useAuth();
+  const { user, isMember, unread, refresh } = useAuth();
+  const { plan } = useMembershipPlan();
   const [services, setServices] = useState<any[] | null>(null);
-  const [plans, setPlans] = useState<any[]>([]);
-  const [bookings, setBookings] = useState<{ upcoming: any[]; past: any[] }>({ upcoming: [], past: [] });
+  const [next, setNext] = useState<any>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [s, p] = await Promise.all([api("/catalog/services", { auth: false }), api("/catalog/plans", { auth: false })]);
-      setServices(s);
-      setPlans(p);
+      setServices(await api("/catalog/services", { auth: false }));
       if (user) {
-        setBookings(await api("/bookings"));
+        const b = await api("/bookings");
+        setNext(b.upcoming[0] || null);
         refresh();
       }
     } catch (e: any) {
       setError(e.message);
     }
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   useFocusEffect(useCallback(() => { load(); }, [load]));
-  useEffect(() => { load(); }, [load]);
 
-  const first = user?.name?.split(" ")[0];
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const plan = plans[0];
-  const next = bookings.upcoming[0];
-  const bottomChrome = usesNativeTabs ? insets.bottom : 0;
+  const price = plan ? money(planPrice(plan)) : "";
+  const goServices = () => router.push("/(tabs)/book");
+  const goMember = () => router.push("/(tabs)/membership");
+  const active = (services || []).filter((s) => !s.coming_soon);
+  const soon = (services || []).filter((s) => s.coming_soon);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.md, flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: colors.surface }}>
+      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: "row", alignItems: "center", gap: space.md }}>
         <Image source={{ uri: LOGO_URL }} style={{ width: 40, height: 40, borderRadius: 20 }} contentFit="cover" />
-        <View style={{ flex: 1 }}>
-          <T v="caption" color={colors.muted}>{greet}</T>
-          <T v="h2" testID="home-greeting">{first ? `Hi, ${first}` : "Welcome to Tez"}</T>
-        </View>
+        <T v="h2" style={{ flex: 1 }} testID="home-greeting">{user?.name ? `Hi, ${user.name.split(" ")[0]}` : "TezHelp"}</T>
         {user ? (
           <Pressable testID="home-notifications-button" onPress={() => router.push("/notifications")} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
             <Icon name="bell" size={20} color={colors.brandPrimary} />
@@ -85,112 +93,96 @@ export default function Home() {
         )}
       </View>
       <ScrollView
-        contentContainerStyle={{ padding: space.lg, paddingBottom: bottomChrome + space.xl, gap: space.xl }}
+        contentContainerStyle={{ padding: space.lg, paddingBottom: tabSpace + space.xl, gap: space.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
         {error ? <ErrorView message={error} onRetry={load} /> : null}
-        {!services && !error ? <Loading /> : null}
 
-        {isMember && membership ? (
-          <FadeIn>
-            <Card tone="sage" testID="home-membership-card" onPress={() => router.push("/(tabs)/membership")} style={{ borderRadius: radius.xl, padding: space.xl, gap: space.md }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <T v="label" color={colors.brandPrimary}>YOUR HOUSEHOLD CARE</T>
-                <Badge status={membership.status} testID="home-membership-status" />
-              </View>
-              <T v="h1" color={colors.onSurfaceTertiary}>{membership.plan_name}</T>
-              <View style={{ flexDirection: "row", gap: space.md }}>
-                <View style={{ flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: space.md }}>
-                  <T v="caption" color={colors.muted}>Visits left</T>
-                  <T v="h1" testID="home-visits-remaining" color={colors.brandPrimary}>{membership.visits_remaining}<T v="small" color={colors.muted}> / {membership.visits_total}</T></T>
-                </View>
-                <View style={{ flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: space.md }}>
-                  <T v="caption" color={colors.muted}>Next eligible visit</T>
-                  <T v="h3" color={colors.onSurface} style={{ marginTop: 4 }}>{membership.next_eligible_visit}</T>
-                </View>
-              </View>
-              <T v="small" color={membership.renewal_due ? colors.warning : colors.muted}>
-                {membership.renewal_due ? `Renews soon · valid until ${fmtDate(membership.end_date)}` : `Valid until ${fmtDate(membership.end_date)}`}
-              </T>
-              <Button testID="home-book-visit-button" title={membership.visits_remaining > 0 ? "Book my visit" : "Book a service"} icon="calendar-plus" onPress={() => router.push("/(tabs)/book")} />
-            </Card>
-          </FadeIn>
-        ) : null}
+        {/* Hero */}
+        <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
+          <T v="display" color={colors.onBrand}>We take care of your home.</T>
+          <T color={colors.onBrand} style={{ opacity: 0.88 }}>Book trusted home care services or become a TezHelp member for better prices and easier home maintenance.</T>
+          <Button variant="light" title="Explore Services" icon="arrow-right" onPress={goServices} testID="home-explore-services-button" />
+          {isMember ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center" }}>
+              <Icon name="badge-check" size={16} color={colors.onBrand} />
+              <T v="small" weight="semibold" color={colors.onBrand} testID="home-member-chip">You&apos;re a TezHelp member</T>
+            </View>
+          ) : (
+            <Pressable onPress={goMember} testID="home-hero-member-link" style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+              <T weight="semibold" color={colors.onBrand}>Become a Member{price ? ` · ${price}/month` : ""}</T>
+            </Pressable>
+          )}
+        </Card>
 
         {next ? (
-          <FadeIn delay={60}>
-            <Section title="Upcoming visit" action={<Pressable onPress={() => router.push("/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
-              <BookingCard b={next} />
-            </Section>
-          </FadeIn>
-        ) : null}
-
-        {isMember ? (
-          <FadeIn delay={90}>
-            <Card testID="home-tez-entry" onPress={() => router.push("/(tabs)/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-              <Mascot pose="concierge" size={64} />
-              <View style={{ flex: 1 }}>
-                <T v="h3">Ask Tez, your concierge</T>
-                <T v="small" color={colors.muted}>Visits, benefits, renewal — answered from your account.</T>
-              </View>
-              <Icon name="chevron-right" size={20} color={colors.muted} />
-            </Card>
-          </FadeIn>
-        ) : null}
-
-        {services && services.length ? (
-          <FadeIn delay={120}>
-            <Section title={isMember ? "Services" : "Home care, by category"}>
-              {services.map((s) => (
-                <Card key={s.id} testID={`home-service-${s.id}`} onPress={() => router.push(`/booking/${s.id}`)} style={{ flexDirection: "row", gap: space.lg, alignItems: "center", borderRadius: radius.xl }}>
-                  <Image source={{ uri: s.image_url }} style={{ width: 88, height: 88, borderRadius: radius.md }} contentFit="cover" transition={200} />
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <T v="h3">{s.name}</T>
-                    <T v="small" color={colors.muted} numberOfLines={2}>{s.description}</T>
-                    <T v="small" weight="bold" color={colors.brandPrimary}>{money(s.price)} {s.unit_label || ""} + GST</T>
-                  </View>
-                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}>
-                    <Icon name="arrow-right" size={18} color={colors.onBrandPrimary} />
-                  </View>
-                </Card>
-              ))}
-            </Section>
-          </FadeIn>
-        ) : null}
-
-        {!isMember && plan ? (
-          <FadeIn delay={160}>
-            <Card tone="brand" testID="home-membership-promo" style={{ borderRadius: radius.xl, padding: space.xl, gap: space.md }}>
-              <View style={{ alignSelf: "flex-start", backgroundColor: colors.brandSecondary, paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill }}>
-                <T v="caption" weight="bold" color={colors.onBrand}>Save more with a plan</T>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                <T v="display" color={colors.onBrand} style={{ flex: 1 }}>Stop booking. Start maintaining.</T>
-                <Mascot pose="membership" size={110} />
-              </View>
-              <T color={colors.onBrand} style={{ opacity: 0.85 }}>
-                {plan.name}: {plan.visits_per_cycle} visit(s) every {plan.duration_days} days{plan.complimentary?.length ? ` + complimentary ${plan.complimentary.map((c: any) => c.name).join(", ")}` : ""}, and your own Tez concierge.
-              </T>
-              <T v="h2" color={colors.onBrand}>{money(plan.price)}<T v="small" color={colors.onBrand}> / {plan.billing_label || `${plan.duration_days} days`} + GST</T></T>
-              <Button variant="light" title="Explore membership" icon="badge-check" onPress={() => router.push("/(tabs)/membership")} testID="home-explore-membership-button" />
-            </Card>
-          </FadeIn>
-        ) : null}
-
-        {bookings.past.length ? (
-          <Section title="Past bookings">
-            {bookings.past.slice(0, 2).map((b) => <BookingCard key={b.id} b={b} />)}
+          <Section title="Your next visit" action={<Pressable onPress={() => router.push("/(tabs)/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
+            <BookingCard b={next} />
           </Section>
         ) : null}
 
-        <Card testID="home-support-card" onPress={() => router.push("/support")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-          <Icon name="circle-help" size={22} color={colors.brandPrimary} />
-          <View style={{ flex: 1 }}>
-            <T v="h3">Need help?</T>
-            <T v="small" color={colors.muted}>Call, email or WhatsApp the TezHelp team.</T>
-          </View>
-          <Icon name="chevron-right" size={20} color={colors.muted} />
-        </Card>
+        {/* Services */}
+        <Section title="Explore Services">
+          {!services && !error ? <Loading /> : null}
+          {active.map((s) => <ServiceCard key={s.id} s={s} isMember={isMember} />)}
+          {soon.length ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="home-coming-soon">
+              <T v="small" color={colors.muted} style={{ width: "100%" }}>Coming soon</T>
+              {soon.map((s) => (
+                <View key={s.id} style={{ paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary }}>
+                  <T v="small" weight="semibold" color={colors.brandPrimary}>{s.name}</T>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </Section>
+
+        {/* Membership highlight */}
+        {plan && !isMember ? (
+          <Card tone="sage" testID="home-membership-highlight" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
+            <T v="label" color={colors.brandPrimary}>TEZHELP MEMBERSHIP</T>
+            <T v="display" color={colors.brandPrimary}>{price}<T v="h3" color={colors.muted}> / month</T></T>
+            {["No platform fees on every booking", "Member-only service prices", "Priority booking"].map((t) => (
+              <View key={t} style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+                <Icon name="check" size={18} color={colors.brandPrimary} />
+                <T>{t}</T>
+              </View>
+            ))}
+            <Button title="Become a Member" onPress={goMember} testID="home-become-member-button" style={{ marginTop: space.sm }} />
+          </Card>
+        ) : null}
+
+        {/* How it works */}
+        <Section title="How TezHelp works">
+          {STEPS.map((s, i) => (
+            <View key={s.title} style={{ flexDirection: "row", gap: space.md, alignItems: "center" }} testID={`home-step-${i + 1}`}>
+              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+                <T v="h3" color={colors.brandPrimary}>{i + 1}</T>
+              </View>
+              <View style={{ flex: 1 }}>
+                <T v="h3">{s.title}</T>
+                <T v="small" color={colors.muted}>{s.text}</T>
+              </View>
+            </View>
+          ))}
+        </Section>
+
+        {/* Trust */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }} testID="home-trust">
+          {TRUST.map((t) => (
+            <Card key={t.title} style={{ width: "47%", flexGrow: 1, gap: space.sm }}>
+              <Icon name={t.icon as any} size={22} color={colors.brandPrimary} />
+              <T v="small" weight="semibold">{t.title}</T>
+            </Card>
+          ))}
+        </View>
+
+        {/* Final CTA */}
+        <View style={{ gap: space.md, alignItems: "stretch" }} testID="home-final-cta">
+          <T v="h1" style={{ textAlign: "center" }}>A better way to take care of your home.</T>
+          <Button title="Explore Services" onPress={goServices} testID="home-final-services-button" />
+          {!isMember ? <Button variant="outline" title="Join Membership" onPress={goMember} testID="home-final-member-button" /> : null}
+        </View>
       </ScrollView>
     </View>
   );

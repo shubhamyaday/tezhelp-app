@@ -80,3 +80,51 @@ async def seed():
             "renewal_rule": "Renew from the Membership tab up to 7 days before it ends; new visits are added when you renew.",
             "renewal_window_days": 7, "cancel_cutoff_hours": 4, "reschedule_cutoff_hours": 4, "household_bound": True,
             "active": True, "sort": 1, "created_at": now_iso()})
+    await migrate_simple_membership()
+
+
+SIMPLE_BENEFITS = [
+    "No Platform Fees — No additional TezHelp platform fee on your bookings.",
+    "Member Prices — Get exclusive prices on selected services.",
+    "Priority Booking — Priority access to booking slots, subject to availability.",
+    "Home Care Convenience — Manage your household services in one place.",
+]
+COMING_SOON = [
+    ("Kitchen Care", "Kitchen", "Deep-cleaned counters, sink, hob and cabinets."),
+    ("Laundry", "Laundry", "Wash, dry and fold, picked up from your door."),
+    ("Home Reset", "Home", "A full refresh of your home, room by room."),
+    ("Cook Services", "Cooking", "Trained cooks for everyday home meals."),
+]
+
+
+async def migrate_simple_membership():
+    """One-time move to a single ₹99/month membership; old plans are unpublished, existing members keep their snapshot."""
+    s = await db.settings.find_one({"id": "global"})
+    if s and s.get("simple_model_v1"):
+        return
+    if not await db.plans.find_one({"simple": True}):
+        await db.plans.update_many({}, {"$set": {"active": False}})
+        await db.plans.insert_one({
+            "id": uid(), "simple": True, "name": "TezHelp Membership",
+            "headline": "Your home deserves regular care.",
+            "subheadline": "Become a member for ₹99/month and enjoy better prices, a simpler booking experience and no platform fees on every booking.",
+            "description": "One simple membership for better prices and no platform fees.",
+            "price": 99, "price_includes_gst": True, "gst_rate": 18, "duration_days": 30, "billing_label": "month",
+            "billing": "monthly", "commitment_months": 1, "visits_per_cycle": 0, "included_service_ids": [], "items": [],
+            "complimentary": [], "benefits": SIMPLE_BENEFITS, "household_bound": False,
+            "terms": "₹99 (incl. GST) is charged every month by autopay — UPI, card or bank mandate — until you cancel. "
+                     "Cancel anytime from the Membership tab; your benefits continue until the end of the month you've paid for. "
+                     "Service bookings are paid separately.",
+            "renewal_rule": "Renews automatically every month. Cancel anytime.",
+            "renewal_window_days": 7, "cancel_cutoff_hours": 4, "reschedule_cutoff_hours": 4,
+            "active": True, "sort": 0, "created_at": now_iso()})
+    await db.services.update_many({"name": "Bathroom Care", "member_price": {"$exists": False}}, {"$set": {"member_price": 249}})
+    n = await db.services.count_documents({})
+    for i, (name, cat, desc) in enumerate(COMING_SOON):
+        if not await db.services.find_one({"name": name}):
+            await db.services.insert_one({"id": uid(), "name": name, "category": cat, "description": desc, "price": 0, "gst_rate": 18,
+                                          "duration_mins": 60, "unit_label": "", "image_url": "", "includes": [], "instructions": "",
+                                          "active": False, "coming_soon": True, "one_time_enabled": True, "min_lead_hours": 3,
+                                          "slot_capacity": 0, "available_weekdays": [0, 1, 2, 3, 4, 5, 6], "blocked_dates": [],
+                                          "sort": n + i + 1, "created_at": now_iso()})
+    await db.settings.update_one({"id": "global"}, {"$set": {"simple_model_v1": True, "custom_membership.enabled": False}}, upsert=True)

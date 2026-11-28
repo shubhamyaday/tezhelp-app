@@ -85,6 +85,8 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
                              "units_per_visit": int(it.get("units", 1)), "visits_per_month": float(it.get("visits_per_month", 1)),
                              "visits_total": int(round(float(it.get("visits_per_month", 1)) * pm))})
         base = r2(plan["price"] * pm)
+        if plan.get("price_includes_gst"):  # e.g. "₹99/month" all-inclusive
+            base = r2(base / (1 + float(plan.get("gst_rate", 18)) / 100))
         lines.append({"name": f"{plan['name']} ({pm} month{'s' if pm > 1 else ''})", "amount": base})
         sub, value = base, sum(services[e["service_id"]]["price"] * e["units_per_visit"] * e["visits_per_month"] for e in ents if e["service_id"] in services)
         gst_rate = float(plan.get("gst_rate", 18))
@@ -172,7 +174,7 @@ async def membership_quote(body: MQuoteIn):
 
 
 class PurchaseIn(MQuoteIn):
-    household_id: str
+    household_id: Optional[str] = None
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
@@ -182,9 +184,11 @@ async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_use
         from backend.server import checkout_payload, create_order
     except ModuleNotFoundError:
         from server import checkout_payload, create_order
-    hh = await db.households.find_one({"id": body.household_id, "user_id": user["id"], "archived": {"$ne": True}})
-    if not hh:
+    q_hh = {"user_id": user["id"], "archived": {"$ne": True}} | ({"id": body.household_id} if body.household_id else {})
+    hh = await db.households.find_one(q_hh)
+    if body.household_id and not hh:
         raise HTTPException(404, "Household not found")
+    hh = hh or {"id": None}
     current = await active_membership(user["id"])
     renewal = False
     if current:

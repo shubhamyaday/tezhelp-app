@@ -15,14 +15,14 @@ const light = {
   onSurfaceInverse: "#FFFFFF",
   muted: "#6F7571",
 
-  brand: "#034C33",
+  brand: "#145A42",
   onBrand: "#FFFFFF",
-  brandPrimary: "#034C33",
+  brandPrimary: "#145A42",
   onBrandPrimary: "#FFFFFF",
-  brandSecondary: "#023B27",
+  brandSecondary: "#0F4734",
   onBrandSecondary: "#FFFFFF",
   brandTertiary: "#E6EDE8",
-  onBrandTertiary: "#034C33",
+  onBrandTertiary: "#145A42",
 
   success: "#2D7A5D",
   onSuccess: "#FFFFFF",

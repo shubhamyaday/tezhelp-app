@@ -1,0 +1,42 @@
+{
+  "summary": "Tested the simplified Services & Membership model on backend and frontend (390x844). Backend: 17/17 new tests pass (tests/test_iter7_simple_membership.py). Covered: catalog services with member_price and coming_soon; only the simple ₹99 plan (due_today 99.0, monthly); non-member quote (Platform fee 49, is_member false, member_total 293.82, savings 162.84); coming-soon quote/booking/detail return 404; admin platform_fee change appears in quote and app-config; invalid fee (abc/-5/99999/null) returns 400; admin member_price and coming_soon edits; admin plan headline/benefits edit; legacy member quote (covered, no fee); purchase with household_id null returns sub_ (autopay); signed subscription.charged webhook activates the membership; member quote is then 249+GST=293.82 with no fee; a second purchase returns 409; autopay cancel works. Frontend: home hero, Explore Services, service card Non-member ₹338 / Member price ₹249, membership highlight, How TezHelp works, trust and final CTA all render. Five tabs (tab-home/book/membership/bookings/profile) are not truncated. The Services tab shows 'Our Services', Book Now, and 4 Coming soon cards without a Book button. The non-member Membership tab shows the headline, ₹99/month, 4 benefit cards, the billing card and a sticky CTA, which sends a guest to /auth/login?next=/membership/join. The join page shows terms and 'Pay ₹99 & start autopay', which opened the Razorpay checkout (Cards/EMandate); no payment was made. The non-member review step shows the Platform fee line and booking-member-nudge (Pay ₹456.66). Member flow (after webhook activation): review shows booking-member-applied (Pay ₹293.82); the Membership tab shows the status card, 'Autopay On · ₹99/month' and Cancel autopay, which turns it Off. The Chat with Tez card opens /tez, and its back button returns to /membership. Account shows profile-tez-link. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "Tez concierge (backend/tez.py:50-65) + frontend/app/tez.tsx:99", "issue": "Tez still uses visit-based copy for simple-plan members. The /tez header shows 'TezHelp Membership · 0 visit(s) left'. The 'includes' topic answers 'includes 0 visit(s) of your selected services every 30 days'. The 'visits' topic answers 'You've used all 0 visit(s)'."},
+      {"endpoint": "GET /api/catalog/plans", "issue": "For the GST-inclusive ₹99 plan, gst_amount/total are computed as price + 18% (17.82 / 116.82), which is wrong. quote.due_today (99) is correct, and the app UI does not use total, but the field is misleading (server.py:143-144)."},
+      {"endpoint": "PUT /api/admin/catalog/services/{id}", "issue": "An admin cannot clear member_price: coerce() skips null values. member_price=0 is treated as 'no member price' (server.py:291 truthiness check)."},
+      {"endpoint": "core.rate_limit (auth)", "issue": "The in-memory per-IP limiter is tripped by running the regression suite: later logins for tester@example.com got 429 until a backend restart. Known test-environment friction; not a functional bug."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Tez header", "issue": "Shows '0 visit(s) left' for simple ₹99 members", "testID": "tez-context-summary", "priority": "MEDIUM"},
+      {"component": "Join page", "issue": "For a user who is already a member, join-pay-button stays enabled (only an informational line is shown) and leads to a backend 409", "testID": "join-pay-button", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Bottom tab bar", "issues": ["Inactive tab icon/label colour colors.borderStrong #C2C9C5 on #FFFFFF is about 1.6:1 contrast, far below WCAG 4.5:1. 'Services', 'My Bookings' and 'Account' are hard to read ((tabs)/_layout.tsx:36)"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter7_simple_membership.py", "/app/backend/tests/iter7_member_helper.py", "/app/test_reports/pytest/pytest_iter7.xml"],
+  "action_items": [
+    "Update Tez (backend/tez.py includes/visits topics and app/tez.tsx header) so simple-plan members (no included_service_ids) get copy about member prices and no platform fee instead of visits",
+    "Fix catalog_plans gst_amount/total for price_includes_gst plans (or drop them)",
+    "Darken inactive tab tint (e.g. colors.muted) for readable tab labels",
+    "Optional: allow clearing member_price (null) in admin coerce; disable join-pay-button when isMember",
+    "Retire/update obsolete regression tests that use custom-config memberships, which are now disabled by design: test_iter4_membership_flow (quote/purchase custom), test_iter6_razorpay_autopay (cfg() purchases), test_iter5 plan-items test"
+  ],
+  "critical_code_review_comments": [
+    "build_quote: a paused membership gives is_member=False, so paused simple members pay the platform fee and non-member prices. Confirm this is intended.",
+    "Full regression run: 79 passed, 17 failed. Of the failures, 16 are obsolete tests that purchase custom-config memberships ('Custom memberships are not available right now', by design) or are their dependents. 1 (test_pin_auth reset) failed because of the per-IP rate limit. The legacy member's membership is still active and unchanged."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter7_simple_membership.py (new)", "/app/backend/tests/iter7_member_helper.py (new helper)"],
+  "success_rate": {"backend": "100% (17/17 new); regression 79/96, failures are obsolete custom-plan tests", "frontend": "100% of requested flows"},
+  "seed_data_creation": "TEST_SimpleHome households (archived), simple-plan memberships for tester@example.com activated via signed webhook. Cleanup done: autopay was cancelled and the memberships were set to cancelled. platform_fee was restored to 49, Bathroom Care member_price to 249, Cook Services coming_soon to true, and the plan headline/benefits to their originals. Opening the Razorpay checkout from the UI created an unpaid subscription record for tester; no payment was made. Backend was restarted once to clear the in-memory login rate limit.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_iter7_simple_membership.py -n 0. Member UI testing: `python tests/iter7_member_helper.py activate` makes tester@example.com a simple-plan member, and `... cleanup` cancels it. The PIN hidden input is [data-testid=login-pin-input]; use page.fill. Running the full suite can trigger a 429 login limit; restart the backend to clear it.",
+  "rca_of_issue": ""
+}

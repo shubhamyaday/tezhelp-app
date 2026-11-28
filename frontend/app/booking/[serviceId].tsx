@@ -32,7 +32,7 @@ export default function BookingWizard() {
   const { colors } = useTheme();
   const router = useRouter();
   const { serviceId } = useLocalSearchParams<{ serviceId: string }>();
-  const { user, ready, membership, refresh } = useAuth();
+  const { user, ready, membership, isMember, refresh } = useAuth();
   const { pay, element } = usePayment();
   const [step, setStep] = useState(0);
   const [service, setService] = useState<any>(null);
@@ -128,7 +128,7 @@ export default function BookingWizard() {
     if (step === 2) {
       return (
         <View style={{ gap: space.md }}>
-          {quote && membership ? (
+          {quote && membership?.plan_snapshot?.included_service_ids?.length ? (
             <Card tone="sage" testID="booking-entitlement-card" style={{ gap: 4 }}>
               <T v="label" color={colors.brandPrimary}>MEMBERSHIP</T>
               <T v="h3">{covered ? `${service.name} is covered` : "Not covered for this visit"}</T>
@@ -138,7 +138,7 @@ export default function BookingWizard() {
           <Card testID="booking-units-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ flex: 1, gap: 2 }}>
               <T v="h3">How many {service.unit_label ? `${service.unit_label}(s)` : "units"}?</T>
-              <T v="small" color={colors.muted}>{money(service.price)} per {service.unit_label || "unit"} + {service.gst_rate}% GST</T>
+              <T v="small" color={colors.muted}>{money(isMember && service.member_price ? service.member_price : service.price)} per {(service.unit_label || "unit").replace(/^per /, "")} + {service.gst_rate}% GST{isMember && service.member_price ? " · member price" : ""}</T>
             </View>
             <Pressable testID="units-minus" disabled={units <= (service.min_units || 1)} onPress={() => setUnits(units - 1)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", opacity: units <= (service.min_units || 1) ? 0.4 : 1 }}>
               <Icon name="minus" size={16} color={colors.brandPrimary} />
@@ -197,6 +197,18 @@ export default function BookingWizard() {
           {covered ? <Row label="Membership" value="Covered visit" color={colors.success} /> : null}
         </Card>
         <Card><PriceBreakdown q={quote} /></Card>
+        {quote.is_member ? (
+          <View testID="booking-member-applied" style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+            <Icon name="badge-check" size={16} color={colors.success} />
+            <T v="small" color={colors.success}>Member price applied · no platform fee</T>
+          </View>
+        ) : quote.member_savings > 0 ? (
+          <Card tone="sage" testID="booking-member-nudge" style={{ gap: space.sm }}>
+            <T v="h3">Save with TezHelp Membership</T>
+            <T v="small" color={colors.muted}>Members would pay {money(quote.member_total)} for this booking — no platform fee and member prices. Membership is billed separately.</T>
+            <Button small variant="outline" title="Become a Member" onPress={() => router.push("/membership/join")} testID="booking-become-member-button" />
+          </Card>
+        ) : null}
         {service.instructions ? <T v="caption" color={colors.muted}>{service.instructions}</T> : null}
       </View>
     );

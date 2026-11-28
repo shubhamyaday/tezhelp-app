@@ -211,14 +211,15 @@ FIELDS = {
     "services": {"name": str, "description": str, "category": str, "price": float, "gst_rate": float, "duration_mins": int,
                  "image_url": str, "includes": list, "instructions": str, "active": bool, "one_time_enabled": bool,
                  "min_lead_hours": int, "slot_capacity": int, "available_weekdays": list, "blocked_dates": list,
-                 "unit_label": str, "sort": int, "min_units": int, "max_units": int},
+                 "unit_label": str, "sort": int, "min_units": int, "max_units": int, "member_price": float, "coming_soon": bool},
     "addons": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_mins": int, "max_qty": int,
                "service_ids": list, "plan_ids": list, "member_only": bool, "active": bool, "sort": int},
     "plans": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_days": int, "billing_label": str,
               "visits_per_cycle": int, "included_service_ids": list, "complimentary": list, "benefits": list, "terms": str,
               "renewal_rule": str, "renewal_window_days": int, "cancel_cutoff_hours": int, "reschedule_cutoff_hours": int,
               "household_bound": bool, "active": bool, "sort": int, "items": list, "commitment_months": int, "billing": str,
-              "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list},
+              "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list,
+              "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool},
 }
 REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans": ["name", "price", "duration_days", "visits_per_cycle"]}
 
@@ -284,6 +285,25 @@ async def create_entity(entity: str, body: dict, admin: dict = A):
     await db[entity].insert_one(doc)
     await audit(admin, f"{entity}_created", entity, doc["id"])
     return clean(doc)
+
+
+@admin_router.delete("/catalog/{entity}/{eid}")
+async def delete_entity(entity: str, eid: str, admin: dict = A):
+    """Removes the item from the catalogue for good. Past bookings/memberships keep their own snapshot."""
+    check_entity(entity)
+    doc = await db[entity].find_one({"id": eid}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if entity == "services":
+        if await db.bookings.find_one({"service_id": eid, "$and": [active_booking_filter(), {"status": {"$ne": "completed"}}]}):  # expired holds and past visits don't block
+            raise HTTPException(409, "This service has upcoming bookings. Complete or cancel them first.")
+        await db.addons.update_many({"service_ids": eid}, {"$pull": {"service_ids": eid}})
+    if entity == "plans" and await db.memberships.find_one({"plan_id": eid, "status": {"$in": ["active", "paused"]}}):
+        raise HTTPException(409, "Members are still on this plan. Unpublish it instead.")
+    await db[f"deleted_{entity}"].insert_one({**doc, "deleted_at": now_iso(), "deleted_by": admin["id"]})
+    await db[entity].delete_one({"id": eid})
+    await audit(admin, f"{entity}_deleted", entity, eid, {"name": doc.get("name")})
+    return {"ok": True}
 
 
 @admin_router.put("/catalog/{entity}/{eid}")
@@ -513,6 +533,13 @@ async def settings_put(body: dict, admin: dict = A):
                           ("products", ("id", "name")), ("complimentary", ("name",))):
             if key in cm and (not isinstance(cm[key], list) or any(not isinstance(x, dict) or any(n not in x for n in need) for x in cm[key])):
                 raise HTTPException(400, f"custom_membership.{key}: each entry needs {', '.join(need)}")
+    for k in ("platform_fee", "platform_fee_gst_rate"):
+        if k in data:
+            try:
+                data[k] = float(data[k])
+                assert 0 <= data[k] <= 5000
+            except (TypeError, ValueError, AssertionError):
+                raise HTTPException(400, f"Invalid value for {k}")
     if "slot_times" in data:
         import re as _re
         if not all(_re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in data["slot_times"]):

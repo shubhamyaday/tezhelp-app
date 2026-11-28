@@ -180,6 +180,8 @@ DEFAULT_SETTINGS = {
     "terms_text": "By using Tez you agree to TezHelp's terms of service. Memberships are billed in advance for the billing period shown. Unused visits do not roll over unless stated in your plan. Cancellations made before the cut-off time are refunded to the original payment method.",
     "privacy_text": "TezHelp stores your name, mobile number, email and household address only to deliver and coordinate your household care services. We never sell your data. You can request deletion of your account by contacting support.",
     "custom_membership": {},
+    "platform_fee": 49,
+    "platform_fee_gst_rate": 18,
     "reminder_rules": [
         {"type": "visit_due", "enabled": True, "days_after_start": 7, "max_per_period": 2,
          "title": "Your monthly visit is waiting", "body": "Hi {name}, you have {remaining} visit(s) left on {plan}. Pick a slot that suits you.", "channels": ["in_app", "push"]},

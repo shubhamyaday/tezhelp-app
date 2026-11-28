@@ -218,11 +218,11 @@ export function Header({ title, back = true, right, subtitle }: { title: string;
   );
 }
 
-export function Footer({ children }: { children: React.ReactNode }) {
+export function Footer({ children, bottom }: { children: React.ReactNode; bottom?: number }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: insets.bottom + space.md, backgroundColor: colors.surfaceSecondary, borderTopWidth: 1, borderTopColor: colors.border, gap: space.sm }}>
+    <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: bottom ?? insets.bottom + space.md, backgroundColor: colors.surfaceSecondary, borderTopWidth: 1, borderTopColor: colors.border, gap: space.sm }}>
       {children}
     </View>
   );

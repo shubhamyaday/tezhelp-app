@@ -10,14 +10,16 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.emergent.tezhelpcare.u1pups",
-      "infoPlist": {}
+      "infoPlist": {},
+      "icon": "./assets/images/icon.png"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#014B30"
       },
-      "package": "com.emergent.tezhelpcare.u1pups"
+      "package": "com.emergent.tezhelpcare.u1pups",
+      "icon": "./assets/images/icon.png"
     },
     "web": {
       "bundler": "metro",
@@ -29,10 +31,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-image.png",
-          "imageWidth": 220,
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#FDFCF8"
+          "backgroundColor": "#014B30"
         }
       ],
       "expo-font",

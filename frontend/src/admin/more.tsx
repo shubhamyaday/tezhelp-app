@@ -171,6 +171,7 @@ export function TezSection({ tick }: P) {
         knowledge: f.knowledge.split("\n").filter((l: string) => l.includes("|")).map((l: string) => ({ q: l.split("|")[0].trim(), a: l.split("|").slice(1).join("|").trim() })),
         slot_capacity: Number(f.slot_capacity) || 1, booking_days_ahead: Number(f.booking_days_ahead) || 7, min_lead_hours: Number(f.min_lead_hours) || 0,
         cancel_cutoff_hours: Number(f.cancel_cutoff_hours) || 0, reschedule_cutoff_hours: Number(f.reschedule_cutoff_hours) || 0,
+        platform_fee: Number(f.platform_fee) || 0, platform_fee_gst_rate: Number(f.platform_fee_gst_rate) || 0,
       };
       s.setData(await api("/admin/settings", { method: "PUT", body }));
       toast("Settings saved");
@@ -241,6 +242,10 @@ export function TezSection({ tick }: P) {
           <View style={{ flex: 1 }}><Input label="Min lead (hours)" value={String(f.min_lead_hours)} onChangeText={set("min_lead_hours")} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><Input label="Cancel cut-off (h)" value={String(f.cancel_cutoff_hours)} onChangeText={set("cancel_cutoff_hours")} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><Input label="Reschedule cut-off (h)" value={String(f.reschedule_cutoff_hours)} onChangeText={set("reschedule_cutoff_hours")} keyboardType="number-pad" /></View>
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Input testID="admin-settings-platform-fee" label="Platform fee for non-members (₹)" value={String(f.platform_fee ?? 0)} onChangeText={set("platform_fee")} keyboardType="decimal-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Platform fee GST %" value={String(f.platform_fee_gst_rate ?? 0)} onChangeText={set("platform_fee_gst_rate")} keyboardType="decimal-pad" /></View>
         </View>
         <Input label="Blocked dates (YYYY-MM-DD, comma separated)" value={f.blocked_dates} onChangeText={set("blocked_dates")} />
         <Input label="Terms of service" value={f.terms_text} onChangeText={set("terms_text")} multiline />

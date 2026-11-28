@@ -90,13 +90,14 @@ async def register_push(body: PushIn, user: dict = Depends(current_user)):
 # ================================================================== CATALOG (public)
 def public_service(s: dict) -> dict:
     return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
-                                  "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort")}
+                                  "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort", "member_price", "coming_soon")}
 
 
 @api.get("/catalog/services")
 async def catalog_services():
-    items = await db.services.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(100)
-    return [public_service(s) for s in items]
+    # Active services are bookable; coming-soon services are listed but cannot be booked.
+    items = await db.services.find({"$or": [{"active": True}, {"coming_soon": True}]}, {"_id": 0}).sort("sort", 1).to_list(100)
+    return [public_service({**s, "coming_soon": not s.get("active") and bool(s.get("coming_soon"))}) for s in items]
 
 
 @api.get("/catalog/services/{sid}")
@@ -157,7 +158,7 @@ async def app_config():
     s = await get_settings()
     kid, _ = razorpay_keys()
     return {k: s[k] for k in ("support_phone", "support_email", "whatsapp_number", "terms_text", "privacy_text",
-                              "concierge_name", "concierge_hours", "cancel_cutoff_hours")} | {"payments_enabled": bool(kid)}
+                              "concierge_name", "concierge_hours", "cancel_cutoff_hours", "platform_fee", "platform_fee_gst_rate")} | {"payments_enabled": bool(kid)}
 
 
 # ================================================================== HOUSEHOLDS
@@ -248,8 +249,9 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     if not household:
         raise HTTPException(404, "Household not found")
     m = await active_membership(user["id"])
+    is_member = bool(m and m["status"] == "active")
     covered, note, mv = False, "", None
-    if m and body.use_membership:
+    if m and body.use_membership and m.get("plan_snapshot", {}).get("included_service_ids"):  # legacy visit-based plans
         mv = await membership_view(m)
         plan = m.get("plan_snapshot", {})
         if service["id"] not in plan.get("included_service_ids", []):
@@ -275,10 +277,6 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     if covered:
         ent = next((e for e in mv["entitlements"] if e["service_id"] == service["id"]), None)
         covered_units = min(body.units, int((ent or {}).get("units_per_visit", 1)))
-    lines = [line(f"{service['name']} · {covered_units or body.units} {unit}(s)", service["price"], covered_units or body.units,
-                  service.get("gst_rate", 0), "service", covered, service["id"])]
-    if covered and body.units > covered_units:
-        lines.append(line(f"Extra {unit}(s) beyond membership", service["price"], body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"]))
     eligible = {a["id"]: a for a in await eligible_addons(service, m)}
     for sel in body.addons:
         a = eligible.get(sel.id)
@@ -286,11 +284,29 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             raise HTTPException(400, "One of the selected add-ons is not available")
         if sel.qty > int(a.get("max_qty") or 1):
             raise HTTPException(400, f"Maximum quantity for {a['name']} is {a.get('max_qty') or 1}")
-        lines.append(line(a["name"], a["price"], sel.qty, a.get("gst_rate", 0), "addon", False, a["id"]))
+    settings = await get_settings()
+    fee, fee_gst = float(settings.get("platform_fee") or 0), float(settings.get("platform_fee_gst_rate") or 0)
+
+    def price_lines(member: bool) -> list[dict]:
+        price = float(service["member_price"]) if member and service.get("member_price") else float(service["price"])
+        out = [line(f"{service['name']} · {covered_units or body.units} {unit}(s)", price, covered_units or body.units,
+                    service.get("gst_rate", 0), "service", covered, service["id"])]
+        if covered and body.units > covered_units:
+            out.append(line(f"Extra {unit}(s) beyond membership", price, body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"]))
+        for sel in body.addons:
+            a = eligible[sel.id]
+            out.append(line(a["name"], a["price"], sel.qty, a.get("gst_rate", 0), "addon", False, a["id"]))
+        if not member and fee > 0:
+            out.append(line("Platform fee", fee, 1, fee_gst, "platform_fee", False, "platform_fee"))
+        return out
+
+    lines = price_lines(is_member)
+    member_total = None if is_member else totals(price_lines(True))["total"]
     q = totals(lines)
     return {**q, "service": public_service(service), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
-            "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units,
+            "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units, "is_member": is_member,
+            "member_total": member_total, "member_savings": r2(q["total"] - member_total) if member_total is not None else 0,
             "duration_mins": int(service.get("duration_mins") or 0)}
 
 
@@ -627,6 +643,11 @@ app.include_router(csv_router)
 app.include_router(tez_router)
 app.include_router(membership_router)
 app.include_router(auth_router)
+try:
+    from backend.uploads import uploads_router, init_storage
+except ModuleNotFoundError:
+    from uploads import uploads_router, init_storage
+app.include_router(uploads_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 import logging as _logging  # noqa
@@ -637,6 +658,10 @@ _logging.basicConfig(level=_logging.INFO, format="%(asctime)s - %(name)s - %(lev
 async def startup():
     await ensure_indexes()
     await seed()
+    try:
+        await run_in_threadpool(init_storage)
+    except Exception as e:
+        logger.error(f"object storage init failed: {e}")
     app.state.reminder_task = asyncio.create_task(reminder_loop())
 
 

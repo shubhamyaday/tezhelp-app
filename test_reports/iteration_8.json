@@ -1,0 +1,40 @@
+{
+  "summary": "Tested poster uploads, permanent catalog delete, the floating customer tab bar and app icon/splash. Backend: 10/10 pass (tests/test_iter8_uploads_delete.py). Uploads: admin POST /api/admin/uploads returns {id,url:'/api/files/<id>'}; GET returns image/jpeg at 1600x900 (a portrait 800x1200 PNG was centre-cropped); no auth -> 401/403, customer -> 403, text file -> 400, unknown file -> 404. Delete: a TEST service disappears from the public and admin lists, and a second delete returns 404. Confirmed and pending_payment bookings return 409; once the booking is completed, delete works. A plan with active members returns 409. Unknown id and unknown entity return 404. A non-admin is forbidden. Frontend (375/390): the admin edit service screen shows 'Service poster (landscape 16:9)'. The preview is 16:9 (343x193); Replace image/Remove toggle correctly. Upload through the web file chooser works (POST 200, preview updates); Save persists the /api/files url. 'Delete permanently' asks for confirmation: Cancel keeps the item, OK sends DELETE 200, returns to the admin list and the card is gone. The customer Services and Home cards render the uploaded /api/files poster. The tab bar floats (16px side inset, ~20px from bottom, rounded) with labels Home/Services/Tez/My Bookings/Account. BUG: 'My Bookings' is truncated to 'My Bookin…' at both 375 and 390. Home, Services, Tez (including the sticky 'Become a Member' CTA), Bookings and Account all scroll clear of the bar. app.json uses icon.png, adaptive-icon.png and splash-icon.png on #014B30, all showing the TH monogram; the adaptive foreground is inside the safe zone. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/admin/catalog/services/{id} (admin.py:298)", "issue": "Any pending_payment booking blocks the delete, even an expired hold that core.active_booking_filter() already ignores (created_at older than PENDING_HOLD_MINUTES). Abandoned checkouts can block a delete forever. Apply the same cutoff here."},
+      {"endpoint": "POST /api/admin/uploads", "issue": "Uploads that are replaced, removed or never saved stay as orphan objects in storage and db.uploads. Low impact; consider a cleanup step or marking them deleted when image_url changes."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Customer tab bar label", "issue": "'My Bookings' is truncated to 'My Bookin…' at 375 (scrollWidth 62 > clientWidth 58) and at 390 (62 > 61). RCA: each tab button (<a>) has a default 5px left and right padding on web, so a 68px item leaves 58px for the label. tabBarItemStyle {paddingHorizontal:0} does not remove it. Fix options: use paddingLeft:0/paddingRight:0 explicitly in tabBarItemStyle, reduce marginHorizontal to space.md (12), use fontSize 9.5, or shorten the label to 'Bookings'.", "testID": "tab-bookings", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Services / Home ServiceCard (src/components/ServiceCard.tsx:50)", "issues": ["The poster is shown at a fixed height of 150 (341x150, about 2.27:1), so a 16:9 upload loses its top and bottom; the test poster's inner rectangle was visibly clipped. Use aspectRatio: 16/9 so posters display exactly as uploaded and previewed in admin."]},
+      {"screen": "Admin edit (ImageField)", "issues": ["Upload/Remove buttons are 40px tall (Button small), below the 44px touch target."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter8_uploads_delete.py", "/app/backend/tests/iter8_ui_seed.py", "/app/backend/tests/iter8_cleanup.py", "/app/test_reports/pytest/pytest_iter8.xml"],
+  "action_items": [
+    "Fix 'My Bookings' tab label truncation at 375 and 390 (see RCA: 5px padding on the web tab button).",
+    "ServiceCard poster: replace height:150 with aspectRatio 16/9 so admin-uploaded posters are not cropped.",
+    "Optional: apply the stale pending_payment cutoff to the delete-service 409 check (admin.py:298).",
+    "Optional: admin/edit.tsx router.back() after save/delete throws 'GO_BACK was not handled' when the page is opened directly (web deep link or refresh). Use a router.canGoBack() ? back() : replace('/admin') fallback."
+  ],
+  "critical_code_review_comments": [
+    "uploads.py uses sync requests inside run_in_threadpool, which is fine. GET /api/files is public, which is intended for catalogue images.",
+    "The edit screen's image field no longer accepts a pasted URL, but existing external image_url values (Bathroom Care's Unsplash link) still render and can be replaced or removed.",
+    "app.json bundleIdentifier/package still contain 'com.emergent…'. These are not user-visible but appear in store listings and URLs; consider renaming before publishing."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter8_uploads_delete.py", "/app/backend/tests/iter8_ui_seed.py", "/app/backend/tests/iter8_cleanup.py"],
+  "success_rate": {"backend": "100%", "frontend": "90%"},
+  "seed_data_creation": "Created TEST_PosterSvc services (two for UI, plus pytest TEST_Svc_*, TEST_SvcBooked, TEST_SvcPerm), all deleted through the API. Inserted one TEST_b_* booking directly into Mongo and removed it. Uploads were marked deleted:true by id. The deleted_services archive copies of the UI services were removed by id; copies of the pytest-created services remain in deleted_services. Bathroom Care image_url is unchanged and the membership plan was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "On Expo web, expo-image-picker can be driven by Playwright with page.expect_file_chooser() + set_files(). Delete confirm uses window.confirm on web, so handle page.on('dialog'). pytest.ini adds -n/--dist (xdist); run pytest normally from /app/backend. Admin catalog cards: testID admin-services-<id>; section chip admin-section-catalog.",
+  "rca_of_issue": "Tab label truncation: the react-navigation bottom tab button on web gets 5px horizontal padding. Width (375-32)/5 = 68.6px minus 10px leaves 58px, but 'My Bookings' at 10px PJS-SemiBold is 62px."
+}
