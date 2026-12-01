@@ -673,6 +673,7 @@ async def reminder_loop():
         await asyncio.sleep(1800)
 
 
+app.include_router(series_router)  # before `api`, so /bookings/series isn't read as /bookings/{bid}
 app.include_router(api)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 app.mount("/api/mascot", StaticFiles(directory=str(ROOT_DIR / "static" / "mascot")), name="mascot")
@@ -697,7 +698,6 @@ except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
 app.include_router(partners_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
-app.include_router(series_router)
 include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
