@@ -6,13 +6,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth";
 import { BookingsSection, CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { ImportSection, TezSection } from "@/src/admin/more";
+import { HomesSection } from "@/src/admin/homes";
+import { TeSection } from "@/src/admin/te";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { space, useTheme } from "@/src/theme";
 import { Button, Chip, T } from "@/src/ui";
 
 const SECTIONS = [
   ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & plans"], ["reviews", "Reviews"], ["import", "CSV import"], ["tez", "Tez & settings"],
+  ["catalog", "Services & plans"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["tez", "Tez settings (WhatsApp, hours)"],
 ] as const;
 
 export default function Admin() {
@@ -58,6 +60,8 @@ export default function Admin() {
         {section === "memberships" ? <MembershipsSection {...props} /> : null}
         {section === "catalog" ? <CatalogSection {...props} /> : null}
         {section === "import" ? <ImportSection {...props} /> : null}
+        {section === "homes" ? <HomesSection {...props} /> : null}
+        {section === "te" ? <TeSection {...props} /> : null}
         {section === "tez" ? <TezSection {...props} /> : null}
       </ScrollView>
     </View>

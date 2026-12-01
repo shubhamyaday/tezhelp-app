@@ -232,7 +232,7 @@ FIELDS = {
               "renewal_rule": str, "renewal_window_days": int, "cancel_cutoff_hours": int, "reschedule_cutoff_hours": int,
               "household_bound": bool, "active": bool, "sort": int, "items": list, "commitment_months": int, "billing": str,
               "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list,
-              "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool},
+              "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool, "home": dict, "addons_offered": list},
 }
 REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans": ["name", "price", "duration_days", "visits_per_cycle"]}
 
@@ -249,6 +249,10 @@ def coerce(entity: str, data: dict) -> dict:
         try:
             if t is bool:
                 out[k] = bool(v)
+            elif t is dict:
+                if not isinstance(v, dict):
+                    raise ValueError
+                out[k] = v
             elif t is list:
                 out[k] = v if isinstance(v, list) else [x.strip() for x in str(v).split("\n") if x.strip()]
             elif t in (int, float):

@@ -24,6 +24,9 @@ try:
     from backend.csv_import import csv_router
     from backend.tez import tez_router
     from backend.membership_engine import activate_membership, membership_router
+    from backend.te.routes import include_te, te_deliver_reminders, te_startup
+    from backend.home_engine import home_loop_pass, include_home
+    from backend.home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
 except ModuleNotFoundError:
     from core import *  # noqa
     from auth_routes import auth_router, normalize_email, public_user
@@ -33,6 +36,9 @@ except ModuleNotFoundError:
     from csv_import import csv_router
     from tez import tez_router
     from membership_engine import activate_membership, membership_router
+    from te.routes import include_te, te_deliver_reminders, te_startup
+    from home_engine import home_loop_pass, include_home
+    from home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
 
 app = FastAPI(title="Tez API")
 
@@ -640,6 +646,8 @@ async def reminder_loop():
         try:
             await expire_stale_pending()
             await run_reminders()
+            await te_deliver_reminders()
+            await home_loop_pass()
         except Exception as e:
             logger.error(f"reminders failed: {e}")
         await asyncio.sleep(1800)
@@ -668,6 +676,8 @@ try:
 except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
 app.include_router(partners_router)
+include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
+include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 import logging as _logging  # noqa
@@ -678,6 +688,15 @@ _logging.basicConfig(level=_logging.INFO, format="%(asctime)s - %(name)s - %(lev
 async def startup():
     await ensure_indexes()
     await seed()
+    try:
+        await te_startup(db)
+    except Exception as e:  # Te's indexes must never stop the rest of the app from starting
+        logger.error(f"Te index setup failed: {e}")
+    try:
+        await ensure_home_indexes()
+        await ensure_home_plan_drafts()
+    except Exception as e:
+        logger.error(f"home plan drafts failed: {e}")
     try:
         await run_in_threadpool(init_storage)
     except Exception as e:
