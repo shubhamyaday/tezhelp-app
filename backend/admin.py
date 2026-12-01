@@ -340,6 +340,10 @@ async def update_entity(entity: str, eid: str, body: dict, admin: dict = A):
     check_entity(entity)
     data = coerce(entity, body)
     await check_plan_services(entity, data)
+    if entity == "plans" and data.get("active"):
+        cur = await db.plans.find_one({"id": eid}, {"_id": 0, "price": 1}) or {}
+        if float(data.get("price", cur.get("price")) or 0) <= 0:
+            raise HTTPException(400, "Set a price before publishing this plan")
     res = await db[entity].update_one({"id": eid}, {"$set": {**data, "updated_at": now_iso()}})
     if not res.matched_count:
         raise HTTPException(404, "Not found")

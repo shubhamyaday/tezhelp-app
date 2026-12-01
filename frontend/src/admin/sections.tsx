@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
@@ -225,6 +225,8 @@ function PlansPanel({ tick }: P) {
   const { data, error, load } = useLoad<any[]>("/admin/catalog/plans", [tick]);
   const counts = useLoad<any[]>("/admin/memberships?status=active", [tick]).data;
   const toggle = async (x: any) => {
+    const msg = x.active ? `Unpublish ${x.name}? Customers won't be able to join it.` : `Publish ${x.name}? Customers will be able to join it right away.`;
+    if (Platform.OS === "web" ? !window.confirm(msg) : !(await new Promise((ok) => Alert.alert("Are you sure?", msg, [{ text: "Cancel", style: "cancel", onPress: () => ok(false) }, { text: "Yes", onPress: () => ok(true) }])))) return;
     try { await api(`/admin/catalog/plans/${x.id}`, { method: "PUT", body: { active: !x.active } }); load(); } catch (e: any) { toast(e.message, "error"); }
   };
   return (
@@ -238,7 +240,7 @@ function PlansPanel({ tick }: P) {
           <Card key={x.id} testID={`admin-plan-${x.id}`} onPress={() => router.push({ pathname: "/admin/plan", params: { id: x.id } })} style={{ gap: 6 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
               <T v="h3" style={{ flex: 1 }}>{x.name}</T>
-              <Pressable onPress={() => toggle(x)} testID={`admin-plan-toggle-${x.id}`}><Badge label={x.archived ? "Archived" : x.active ? "Published" : "Draft"} status={x.active && !x.archived ? "active" : "inactive"} /></Pressable>
+              <Pressable onPress={() => toggle(x)} hitSlop={12} testID={`admin-plan-toggle-${x.id}`}><Badge label={x.archived ? "Archived" : x.active ? "Published" : "Draft"} status={x.active && !x.archived ? "active" : "inactive"} /></Pressable>
             </View>
             <T v="small">{x.price ? `${money(x.price)} + ${x.gst_rate}% GST / ${x.billing_label || "month"}` : "Price not set"}</T>
             <T v="caption" color={colors.muted}>
