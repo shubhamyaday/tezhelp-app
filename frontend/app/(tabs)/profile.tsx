@@ -60,7 +60,7 @@ export default function Profile() {
           {user.role === "admin" ? <Item testID="profile-admin-link" icon="layout-dashboard" label="Admin dashboard" onPress={() => router.push("/admin")} /> : null}
           <Item testID="profile-households-link" icon="house" label="My households" sub="Addresses & access instructions" onPress={() => router.push("/households")} />
           <Item testID="profile-bookings-link" icon="calendar-check" label="My bookings" onPress={() => router.push("/(tabs)/bookings")} />
-          {membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your member concierge on WhatsApp" onPress={() => router.push("/tez")} /> : null}
+          {membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your AI home agent, with a person on WhatsApp" onPress={() => router.push("/tez")} /> : null}
           <Item testID="profile-membership-link" icon="badge-check" label="Membership" onPress={() => router.push("/(tabs)/membership")} />
           <Item testID="profile-payments-link" icon="receipt" label="Payment history" sub="Charges & GST invoices" onPress={() => router.push("/payments")} />
           <Item testID="profile-notifications-link" icon="bell" label="Notifications" onPress={() => router.push("/notifications")} />
