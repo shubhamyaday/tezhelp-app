@@ -23,10 +23,11 @@ export default function MyHome() {
   const [hl, setHl] = useState<"bathroom" | "kitchen" | "assets" | null>(null);
   const [w, setW] = useState(340);
   const [slots, setSlots] = useState<any[] | null>(null);
+  const [series, setSeries] = useState<any[]>([]);
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
-    try { setD(await api("/home/overview")); setError(""); } catch (e: any) { setError(e.message); }
+    try { setD(await api("/home/overview")); setSeries(await api("/bookings/series").catch(() => [])); setError(""); } catch (e: any) { setError(e.message); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -107,6 +108,18 @@ export default function MyHome() {
                 <T v="small" color={colors.muted}>{t.status === "proposed" ? `Proposed: ${fmtDate(t.date)} at ${fmtSlot(t.slot)}. Nothing is booked until you confirm.` : t.status === "needs_scheduling" ? "We're finding a time that works for you." : "You asked us to plan this. Nothing has been booked or charged."}</T>
                 {t.book_link && t.status !== "needs_scheduling" ? <Button small title={t.status === "proposed" ? "Review & book" : "Book now"} onPress={() => router.push(t.book_link)} /> : null}
                 <Button small variant="ghost" title="Not now" onPress={() => act(`x${t.id}`, `/home/${hid}/tasks/${t.id}/dismiss`)} />
+              </Card>
+            ))}
+          </Section>
+        ) : null}
+
+        {series.length ? (
+          <Section title="Repeating visits">
+            {series.map((r) => (
+              <Card key={r.id} style={{ gap: space.xs }} testID={`series-${r.id}`}>
+                <T v="h3">{r.service_name}</T>
+                <T v="small" color={colors.muted}>{r.frequency === "weekly" ? "Every week" : "Every 2 weeks"} · we suggest each next visit a few days ahead</T>
+                <Button small variant="ghost" title="Stop repeating" onPress={() => act(`s${r.id}`, `/bookings/series/${r.id}/stop`, undefined, "Repeat stopped")} testID={`series-stop-${r.id}`} />
               </Card>
             ))}
           </Section>

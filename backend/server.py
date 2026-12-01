@@ -6,7 +6,7 @@ import os
 import urllib.parse
 from contextlib import suppress
 from datetime import date, timedelta
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -26,6 +26,8 @@ try:
     from backend.membership_engine import activate_membership, membership_router
     from backend.te.routes import include_te, te_deliver_reminders, te_startup
     from backend.home_engine import home_loop_pass, include_home
+    from backend.booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
+                                        propose_series_visits, recurring_info, series_router)
     from backend.home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
 except ModuleNotFoundError:
     from core import *  # noqa
@@ -38,6 +40,8 @@ except ModuleNotFoundError:
     from membership_engine import activate_membership, membership_router
     from te.routes import include_te, te_deliver_reminders, te_startup
     from home_engine import home_loop_pass, include_home
+    from booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
+                                propose_series_visits, recurring_info, series_router)
     from home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
 
 app = FastAPI(title="Tez API")
@@ -96,7 +100,7 @@ async def register_push(body: PushIn, user: dict = Depends(current_user)):
 # ================================================================== CATALOG (public)
 def public_service(s: dict) -> dict:
     return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
-                                  "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort", "member_price", "coming_soon")}
+                                  "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort", "member_price", "coming_soon", "allow_repeat")}
 
 
 @api.get("/catalog/services")
@@ -233,6 +237,8 @@ class AddonSel(BaseModel):
 
 
 class QuoteIn(BaseModel):
+    frequency: Literal["once", "weekly", "biweekly"] = "once"
+    series_id: Optional[str] = Field(default=None, max_length=64)
     service_id: str
     household_id: str
     addons: List[AddonSel] = []
@@ -311,7 +317,9 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     lines = price_lines(is_member)
     member_total = None if is_member else totals(price_lines(True))["total"]
     q = totals(lines)
-    return {**q, "service": public_service(service), "household": household, "covered": covered,
+    if body.frequency != "once" and service.get("allow_repeat") is False:
+        raise HTTPException(400, "This service can only be booked once at a time.")
+    return {**q, "recurring": recurring_info(body.frequency), "service": public_service(service), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
             "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units, "is_member": is_member,
             "member_total": member_total, "member_savings": r2(q["total"] - member_total) if member_total is not None else 0,
@@ -383,13 +391,20 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
          "total": q["total"], "amount_paid": 0, "status": "pending_payment" if paid_needed else "confirmed",
          "payment_status": "pending" if paid_needed else "not_required", "notes": body.notes,
          "idempotency_key": body.idempotency_key, "assigned_to": "", "history": [{"at": now_iso(), "event": "created"}],
-         "created_at": now_iso()}
+         "frequency": body.frequency, "is_member": q["is_member"], "created_at": now_iso()}
+    if body.series_id:
+        await link_occurrence(user, body.series_id, body.date)
+        b["series_id"] = body.series_id
     try:
         await db.bookings.insert_one(b)
     except DuplicateKeyError:
         b = await db.bookings.find_one({"idempotency_key": body.idempotency_key}, {"_id": 0})
         return await booking_with_payment(b, user)
     b.pop("_id", None)
+    if body.frequency != "once":
+        sid = await create_pending_series(user, body, b, body.frequency)
+        await db.bookings.update_one({"id": b["id"]}, {"$set": {"series_id": sid}})
+        b["series_id"] = sid
     if not paid_needed:
         await on_booking_confirmed(b)
         b = await db.bookings.find_one({"id": b["id"]}, {"_id": 0})  # include the auto-assigned partner
@@ -418,6 +433,10 @@ async def retry_booking_payment(bid: str, user: dict = Depends(current_user)):
 
 
 async def on_booking_confirmed(b: dict):
+    try:
+        await activate_series_for(b)
+    except Exception as e:
+        logger.error(f"series activation failed for {b['id']}: {e}")
     try:
         await auto_assign(b)
     except Exception as e:  # assignment must never block a confirmed booking
@@ -648,6 +667,7 @@ async def reminder_loop():
             await run_reminders()
             await te_deliver_reminders()
             await home_loop_pass()
+            await propose_series_visits()
         except Exception as e:
             logger.error(f"reminders failed: {e}")
         await asyncio.sleep(1800)
@@ -677,6 +697,7 @@ except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
 app.include_router(partners_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
+app.include_router(series_router)
 include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
