@@ -242,10 +242,16 @@ async def put_schedule(hid: str, body: ScheduleIn, user: dict = Depends(current_
 @home_router.post("/{hid}/tasks/{tid}/dismiss")
 async def dismiss_task(hid: str, tid: str, user: dict = Depends(current_user)):
     await S.owner_only(user, hid)
-    r = await C.db.home_visit_tasks.update_one({"id": tid, "household_id": hid, "status": {"$in": ["proposed", "needs_scheduling", "customer_confirmed"]}},
-                                               {"$set": {"status": "dismissed"}})
-    if not r.modified_count:
+    t = await C.db.home_visit_tasks.find_one({"id": tid, "household_id": hid, "status": {"$in": ["proposed", "needs_scheduling", "customer_confirmed"]}})
+    if not t:
         raise HTTPException(404, "Task not found")
+    await C.db.home_visit_tasks.update_one({"id": tid}, {"$set": {"status": "dismissed"}})
+    if t.get("series_id"):      # "Not now" on a repeat visit skips that one visit; the series continues
+        try:
+            from backend.booking_series import skip_occurrence
+        except ModuleNotFoundError:
+            from booking_series import skip_occurrence
+        await skip_occurrence(t["series_id"])
     return {"ok": True}
 
 

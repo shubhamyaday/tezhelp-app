@@ -60,7 +60,7 @@ export default function Membership() {
   const join = async () => {
     // When the admin has published Premium/Gold, members choose between them; otherwise the single plan checkout is used.
     const plans = await api("/catalog/plans", { auth: false }).catch(() => []);
-    const target = plans.some((p: any) => p.home?.tier) ? "/membership/choose" : "/membership/join";
+    const target = plans.length ? "/membership/choose" : "/membership/join";
     return user ? router.push(target as any) : router.push({ pathname: "/auth/login", params: { next: target } });
   };
 

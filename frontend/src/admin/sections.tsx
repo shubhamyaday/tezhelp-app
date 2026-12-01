@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, PhoneInput, Row, Sheet, T, toast } from "@/src/ui";
+import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 type P = { tick: number; go: (s: string) => void };
 
@@ -77,29 +77,48 @@ export function Overview({ tick, go }: P) {
 
 const B_STATUS = ["", "confirmed", "pending_payment", "in_progress", "completed", "cancelled"];
 
+/** Marks a member so they stand out in lists: a crown pill, plus a coloured edge on the card (see memberEdge). */
+export function MemberTag({ plan }: { plan?: string | null }) {
+  const { colors } = useTheme();
+  return (
+    <View testID="member-tag" accessibilityLabel="Member" style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.brandPrimary }}>
+      <Icon name="crown" size={12} color={colors.onBrandPrimary} />
+      <T v="caption" color={colors.onBrandPrimary} weight="bold">{plan ? `Member · ${plan}` : "Member"}</T>
+    </View>
+  );
+}
+export const memberEdge = (on: boolean, color: string) => (on ? { borderLeftWidth: 5, borderLeftColor: color } : {});
+
 export function BookingsSection({ tick }: P) {
   const { colors } = useTheme();
   const router = useRouter();
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
+  const [who, setWho] = useState("");
   const [q, setQ] = useState("");
-  const { data, error, load } = useLoad<any[]>(`/admin/bookings?status=${status}&type=${type}&q=${encodeURIComponent(q)}`, [tick, status, type, q]);
+  const { data, error, load } = useLoad<any[]>(`/admin/bookings?status=${status}&type=${type}&who=${who}&q=${encodeURIComponent(q)}`, [tick, status, type, who, q]);
   return (
     <View style={{ gap: space.md }}>
       <Input testID="admin-bookings-search" placeholder="Search booking ID, name or mobile" value={q} onChangeText={setQ} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {B_STATUS.map((s) => <Chip key={s} label={s ? s.replace("_", " ") : "All"} selected={status === s} onPress={() => setStatus(s)} testID={`admin-bookings-filter-${s || "all"}`} />)}
         <Chip label="One-time" selected={type === "one_time"} onPress={() => setType(type === "one_time" ? "" : "one_time")} testID="admin-bookings-type-one-time" />
-        <Chip label="Membership" selected={type === "membership"} onPress={() => setType(type === "membership" ? "" : "membership")} testID="admin-bookings-type-membership" />
+        <Chip label="Membership visit" selected={type === "membership"} onPress={() => setType(type === "membership" ? "" : "membership")} testID="admin-bookings-type-membership" />
+        <Chip label="Members only" selected={who === "member"} onPress={() => setWho(who === "member" ? "" : "member")} testID="admin-bookings-who-member" />
+        <Chip label="Non-members" selected={who === "normal"} onPress={() => setWho(who === "normal" ? "" : "normal")} testID="admin-bookings-who-normal" />
       </ScrollView>
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty title="No bookings found" /> : data.map((b) => (
-        <Card key={b.id} testID={`admin-booking-${b.id}`} onPress={() => router.push(`/admin/booking/${b.id}`)} style={{ gap: 4 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <T v="h3">{b.code} · {b.service_name}</T>
+        <Card key={b.id} testID={`admin-booking-${b.id}`} onPress={() => router.push(`/admin/booking/${b.id}`)} style={{ gap: 4, ...memberEdge(b.member, colors.brandPrimary) }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}>
+            <T v="h3" style={{ flex: 1 }}>{b.code} · {b.service_name}</T>
             <Badge status={b.status} />
           </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+            {b.member ? <MemberTag /> : <T v="caption" color={colors.muted} testID="normal-tag">Regular customer</T>}
+            {b.frequency && b.frequency !== "once" ? <Badge label={b.frequency === "weekly" ? "Repeats weekly" : "Repeats every 2 wks"} /> : null}
+          </View>
           <T v="small" color={colors.muted}>{b.customer_name} · {b.customer_mobile}</T>
-          <T v="small">{fmtDate(b.date)} at {fmtSlot(b.slot)} · {b.type === "membership" ? "Membership" : "One-time"} · {money(b.total)}</T>
+          <T v="small">{fmtDate(b.date)} at {fmtSlot(b.slot)} · {b.type === "membership" ? "Covered by membership" : "Paid"} · {money(b.total)}</T>
           {b.assigned_to ? <T v="caption" color={colors.muted}>Assigned: {b.assigned_to}</T> : null}
           {b.refund_status === "requested" ? <Badge label="Refund requested" status="paused" /> : null}
         </Card>
@@ -113,49 +132,29 @@ export function CustomersSection({ tick }: P) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", mobile: "", email: "" });
-  const [saving, setSaving] = useState(false);
-  const { data, error, load } = useLoad<any[]>(`/admin/customers?q=${encodeURIComponent(q)}&status=${status}`, [tick, q, status]);
-  const create = async () => {
-    setSaving(true);
-    try {
-      const u = await api("/admin/customers", { body: { ...f, email: f.email || null } });
-      toast("Customer created");
-      setOpen(false);
-      setF({ name: "", mobile: "", email: "" });
-      router.push(`/admin/customer/${u.id}`);
-    } catch (e: any) { toast(e.message, "error"); } finally { setSaving(false); }
-  };
+  const [who, setWho] = useState("");
+  const { data, error, load } = useLoad<any[]>(`/admin/customers?q=${encodeURIComponent(q)}&status=${status}&who=${who}`, [tick, q, status, who]);
   return (
     <View style={{ gap: space.md }}>
-      <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
-        <View style={{ flex: 1 }}><Input testID="admin-customers-search" placeholder="Search name or mobile" value={q} onChangeText={setQ} /></View>
-        <Button small icon="plus" title="New" onPress={() => setOpen(true)} testID="admin-customer-create-button" />
-      </View>
+      <Input testID="admin-customers-search" placeholder="Search name or mobile" value={q} onChangeText={setQ} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {["", "active", "pending_activation", "inactive"].map((s) => <Chip key={s} label={s ? s.replace("_", " ") : "All"} selected={status === s} onPress={() => setStatus(s)} testID={`admin-customers-filter-${s || "all"}`} />)}
+        <Chip label="Members" selected={who === "member"} onPress={() => setWho(who === "member" ? "" : "member")} testID="admin-customers-who-member" />
+        <Chip label="Non-members" selected={who === "normal"} onPress={() => setWho(who === "normal" ? "" : "normal")} testID="admin-customers-who-normal" />
       </ScrollView>
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="users" title="No customers yet" /> : data.map((u) => (
-        <Card key={u.id} testID={`admin-customer-${u.id}`} onPress={() => router.push(`/admin/customer/${u.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <Card key={u.id} testID={`admin-customer-${u.id}`} onPress={() => router.push(`/admin/customer/${u.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md, ...memberEdge(!!u.membership, colors.brandPrimary) }}>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="h3">{u.name}</T>
             <T v="small" color={colors.muted}>{u.mobile} · via {u.source}</T>
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Badge status={u.status} />
-              {u.membership ? <Badge label={u.membership.plan} status="active" /> : null}
+              {u.membership ? <MemberTag plan={u.membership.plan} /> : null}
             </View>
           </View>
           <Icon name="chevron-right" size={18} color={colors.muted} />
         </Card>
       ))}
-      <Sheet visible={open} onClose={() => setOpen(false)} title="New customer" testID="admin-customer-sheet">
-        <Input testID="admin-customer-name-input" label="Full name" value={f.name} onChangeText={(v) => setF({ ...f, name: v })} />
-        <PhoneInput testID="admin-customer-mobile-input" value={f.mobile} onChangeText={(v) => setF({ ...f, mobile: v })} />
-        <Input testID="admin-customer-email-input" label="Email (optional)" value={f.email} onChangeText={(v) => setF({ ...f, email: v })} autoCapitalize="none" />
-        <T v="caption" color={colors.muted}>The customer activates the account with a 6-digit code you send them (or Google sign-in with the same email) and sets their own PIN.</T>
-        <Button testID="admin-customer-save-button" title="Create customer" loading={saving} onPress={create} />
-      </Sheet>
     </View>
   );
 }
@@ -183,13 +182,19 @@ export function MembershipActions({ m, onDone }: { m: any; onDone: () => void })
   );
 }
 
-export function MembershipsSection({ tick }: P) {
+export function MembershipsSection({ tick, go }: P) {
   const { colors } = useTheme();
   const router = useRouter();
   const [status, setStatus] = useState("");
+  const [tab, setTab] = useState<"members" | "plans">("members");
   const { data, error, load } = useLoad<any[]>(`/admin/memberships?status=${status}`, [tick, status]);
   return (
     <View style={{ gap: space.md }}>
+      <View style={{ flexDirection: "row", gap: space.sm }}>
+        <Chip label="Members" selected={tab === "members"} onPress={() => setTab("members")} testID="admin-memberships-tab-members" />
+        <Chip label="Plans" selected={tab === "plans"} onPress={() => setTab("plans")} testID="admin-memberships-tab-plans" />
+      </View>
+      {tab === "plans" ? <PlansPanel tick={tick} go={go} /> : (<>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {["", "active", "paused", "expired", "cancelled"].map((s) => <Chip key={s} label={s || "All"} selected={status === s} onPress={() => setStatus(s)} testID={`admin-memberships-filter-${s || "all"}`} />)}
       </ScrollView>
@@ -208,6 +213,40 @@ export function MembershipsSection({ tick }: P) {
           <MembershipActions m={m} onDone={load} />
         </Card>
       ))}
+      </>)}
+    </View>
+  );
+}
+
+/** Membership plans: create, edit, publish. Each plan opens the structured editor at /admin/plan. */
+function PlansPanel({ tick }: P) {
+  const { colors } = useTheme();
+  const router = useRouter();
+  const { data, error, load } = useLoad<any[]>("/admin/catalog/plans", [tick]);
+  const counts = useLoad<any[]>("/admin/memberships?status=active", [tick]).data;
+  const toggle = async (x: any) => {
+    try { await api(`/admin/catalog/plans/${x.id}`, { method: "PUT", body: { active: !x.active } }); load(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  return (
+    <View style={{ gap: space.md }}>
+      <Button icon="plus" title="Create membership plan" onPress={() => router.push("/admin/plan")} testID="admin-plan-create-button" />
+      <T v="caption" color={colors.muted}>Published plans appear to customers and are compared side by side. Drafts stay hidden.</T>
+      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="badge-check" title="No plans yet" /> : data.map((x) => {
+        const members = (counts || []).filter((m) => m.plan_id === x.id).length;
+        const tier = x.home?.tier;
+        return (
+          <Card key={x.id} testID={`admin-plan-${x.id}`} onPress={() => router.push({ pathname: "/admin/plan", params: { id: x.id } })} style={{ gap: 6 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+              <T v="h3" style={{ flex: 1 }}>{x.name}</T>
+              <Pressable onPress={() => toggle(x)} testID={`admin-plan-toggle-${x.id}`}><Badge label={x.archived ? "Archived" : x.active ? "Published" : "Draft"} status={x.active && !x.archived ? "active" : "inactive"} /></Pressable>
+            </View>
+            <T v="small">{x.price ? `${money(x.price)} + ${x.gst_rate}% GST / ${x.billing_label || "month"}` : "Price not set"}</T>
+            <T v="caption" color={colors.muted}>
+              {tier ? `${tier[0].toUpperCase()}${tier.slice(1)} · ` : ""}{(x.items || []).length} service(s) · {x.visits_per_cycle} visit(s)/cycle · {members} active member(s)
+            </T>
+          </Card>
+        );
+      })}
     </View>
   );
 }
@@ -215,7 +254,7 @@ export function MembershipsSection({ tick }: P) {
 export function CatalogSection({ tick }: P) {
   const { colors } = useTheme();
   const router = useRouter();
-  const [entity, setEntity] = useState<"services" | "addons" | "plans">("services");
+  const [entity, setEntity] = useState<"services" | "addons">("services");
   const { data, error, load } = useLoad<any[]>(`/admin/catalog/${entity}`, [tick, entity]);
   const toggle = async (x: any) => {
     try { await api(`/admin/catalog/${entity}/${x.id}`, { method: "PUT", body: { active: !x.active } }); load(); } catch (e: any) { toast(e.message, "error"); }
@@ -223,7 +262,7 @@ export function CatalogSection({ tick }: P) {
   return (
     <View style={{ gap: space.md }}>
       <View style={{ flexDirection: "row", gap: space.sm }}>
-        {(["services", "addons", "plans"] as const).map((e) => <Chip key={e} label={{ services: "Services", addons: "Add-ons", plans: "Membership plans" }[e]} selected={entity === e} onPress={() => setEntity(e)} testID={`admin-catalog-${e}`} />)}
+        {(["services", "addons"] as const).map((e) => <Chip key={e} label={{ services: "Services", addons: "Add-ons" }[e]} selected={entity === e} onPress={() => setEntity(e)} testID={`admin-catalog-${e}`} />)}
       </View>
       <Button small icon="plus" title={`New ${entity === "addons" ? "add-on" : entity.slice(0, -1)}`} onPress={() => router.push({ pathname: "/admin/edit", params: { entity } })} testID="admin-catalog-create-button" />
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty title="Nothing here yet" /> : data.map((x) => (
@@ -233,7 +272,7 @@ export function CatalogSection({ tick }: P) {
             <Pressable onPress={() => toggle(x)} testID={`admin-toggle-${x.id}`}><Badge label={x.active ? "Enabled" : "Disabled"} status={x.active ? "active" : "inactive"} /></Pressable>
           </View>
           <T v="small" color={colors.muted}>
-            {money(x.price)} + {x.gst_rate}% GST{entity === "plans" ? ` · ${x.visits_per_cycle} visit(s) / ${x.duration_days} days` : x.duration_mins ? ` · ${x.duration_mins} mins` : ""}{entity === "addons" ? ` · max ${x.max_qty}` : ""}
+            {money(x.price)} + {x.gst_rate}% GST{x.duration_mins ? ` · ${x.duration_mins} mins` : ""}{entity === "addons" ? ` · max ${x.max_qty}` : ""}
           </T>
         </Card>
       ))}

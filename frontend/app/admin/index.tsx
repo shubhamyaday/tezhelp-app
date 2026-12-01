@@ -14,7 +14,7 @@ import { Button, Chip, T } from "@/src/ui";
 
 const SECTIONS = [
   ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & plans"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["tez", "Tez settings (WhatsApp, hours)"],
+  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["tez", "Tez settings (WhatsApp, hours)"],
 ] as const;
 
 export default function Admin() {
