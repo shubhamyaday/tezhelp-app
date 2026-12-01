@@ -57,7 +57,12 @@ export default function Membership() {
 
   const m = data?.membership;
   const price = plan ? money(planPrice(plan)) : "";
-  const join = () => (user ? router.push("/membership/join") : router.push({ pathname: "/auth/login", params: { next: "/membership/join" } }));
+  const join = async () => {
+    // When the admin has published Premium/Gold, members choose between them; otherwise the single plan checkout is used.
+    const plans = await api("/catalog/plans", { auth: false }).catch(() => []);
+    const target = plans.some((p: any) => p.home?.tier) ? "/membership/choose" : "/membership/join";
+    return user ? router.push(target as any) : router.push({ pathname: "/auth/login", params: { next: target } });
+  };
 
   const doCancel = async () => {
     setCancelling(true);
@@ -111,7 +116,7 @@ export default function Membership() {
               <Icon name="message-circle" size={22} color={colors.onBrand} />
               <View style={{ flex: 1 }}>
                 <T v="h3" color={colors.onBrand}>Chat with Tez</T>
-                <T v="small" color={colors.onBrand} style={{ opacity: 0.85 }}>Your member concierge on WhatsApp.</T>
+                <T v="small" color={colors.onBrand} style={{ opacity: 0.85 }}>Your AI home agent, with a person on WhatsApp when you need one.</T>
               </View>
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
             </Card>

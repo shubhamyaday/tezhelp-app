@@ -173,8 +173,20 @@ async def membership_quote(body: MQuoteIn):
     return await quote_membership(body.plan_id, body.config)
 
 
+class CheckoutAddress(BaseModel):
+    name: str = Field(default="", max_length=60)
+    flat: str = Field(default="", max_length=60)
+    society: str = Field(default="", max_length=120)
+    address: str = Field(default="", max_length=240)
+    locality: str = Field(default="", max_length=120)
+    city: str = Field(default="Gurugram", max_length=60)
+    pincode: str = Field(default="", max_length=10)
+    bathrooms: int = Field(default=1, ge=1, le=10)
+
+
 class PurchaseIn(MQuoteIn):
     household_id: Optional[str] = None
+    address: Optional[CheckoutAddress] = None
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
@@ -203,7 +215,8 @@ async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_use
         if current.get("config") and not body.config:
             body.config = ConfigIn(**current["config"])
     q = await quote_membership(body.plan_id, body.config)
-    intent = {"plan_id": q["plan_id"], "household_id": hh["id"], "renewal": renewal, "membership_id": current["id"] if current else None, "quote": q}
+    intent = {"plan_id": q["plan_id"], "household_id": hh["id"], "renewal": renewal, "membership_id": current["id"] if current else None, "quote": q,
+              "address": body.address.model_dump() if body.address else None}
     if q["due_today"] <= 0:
         return {"membership": await activate_membership(user["id"], intent, None, "app"), "payment": None}
     if autopay_wanted(q) and not renewal:
@@ -243,7 +256,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
                            "renewal_rule": (plan or {}).get("renewal_rule", "Renew from the Membership tab up to 7 days before it ends."),
                            "commitment_months": q["commitment_months"], "billing": q["billing"],
                            "cancel_cutoff_hours": (plan or {}).get("cancel_cutoff_hours", 4), "reschedule_cutoff_hours": (plan or {}).get("reschedule_cutoff_hours", 4),
-                           "household_bound": (plan or {}).get("household_bound", True)},
+                           "household_bound": (plan or {}).get("household_bound", True), "home": (plan or {}).get("home")},
          "entitlements": q["entitlements"], "config": q.get("config"), "commitment_end": (start + timedelta(days=30 * q["commitment_months"] - 1)).isoformat(),
          "status": "active", "start_date": start.isoformat(), "end_date": (start + timedelta(days=q["period_days"] - 1)).isoformat(),
          "visits_total": visits, "visits_used_offset": 0, "renewals": 0, "renewal_order_ids": [], "source": source,
@@ -255,6 +268,14 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
     except Exception:
         return clean(await db.memberships.find_one({"activation_order_id": order_id}))
     m.pop("_id", None)
+    try:    # household mapping + home profile; must never undo a verified payment
+        try:
+            from backend.home_engine import on_membership_activated
+        except ModuleNotFoundError:
+            from home_engine import on_membership_activated
+        m = await on_membership_activated(m, intent.get("address"))
+    except Exception as e:
+        logger.error(f"home engine link failed for membership {m['id']}: {e}")
     await notify(user_id, "membership", "Welcome to your membership",
                  f"{q['name']} is active until {m['end_date']}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
     await audit({"id": user_id}, "membership_activated", "membership", m["id"], {"source": source, "custom": q["custom"]})

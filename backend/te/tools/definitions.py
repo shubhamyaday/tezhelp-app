@@ -1,0 +1,243 @@
+"""The nine agent tools: schemas, descriptions and thin handlers over the domain services."""
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..common import DomainError
+from ..homes import TOPICS
+from ..requests import ESCALATION_REASONS, URGENCY
+from .registry import Tool, ToolContext, ToolRegistry, Services
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+Urgency = Literal[tuple(URGENCY)]  # type: ignore[valid-type]
+Topic = Literal[tuple(TOPICS)]  # type: ignore[valid-type]
+Escalation = Literal[tuple(ESCALATION_REASONS)]  # type: ignore[valid-type]
+RequestId = Field(pattern=r"^REQ-[A-Z0-9]{8}$", description="Request ID such as REQ-7K3M9QX2, exactly as returned by a tool")
+
+
+def _key(ctx: ToolContext, *parts: str) -> str:
+    raw = "|".join([ctx.principal.customer_id, ctx.conversation_id or "-", *[re.sub(r"\s+", " ", p.lower()).strip() for p in parts]])
+    return hashlib.sha256(raw.encode()).hexdigest()[:40]
+
+
+# ------------------------------------------------------------------ get_home_context
+class GetHomeContextIn(_In):
+    home_id: str | None = Field(None, description="Home ID. Omit if the customer has only one home.")
+    topics: list[Topic] = Field(default_factory=lambda: ["profile", "address", "rooms", "appliances"],
+                                description="Only the topics relevant to the conversation. bookings = upcoming bookings; service_history = completed visits; membership = plan and visits left.", max_length=11)
+    focus: str | None = Field(None, max_length=80, description="Optional keyword to filter appliances/history/instructions, e.g. 'bathroom' or 'washing machine'.")
+
+
+async def get_home_context(ctx: ToolContext, a: GetHomeContextIn) -> dict:
+    return await ctx.services.homes.get_context(ctx.principal, home_id=a.home_id, topics=list(a.topics), focus=a.focus)
+
+
+# ------------------------------------------------------------------ create_request
+class CreateRequestIn(_In):
+    home_id: str | None = Field(None, description="Omit if the customer has only one home.")
+    category: str = Field(description="Lowercase slug: use the catalogue entry's category when one matches (e.g. 'bathroom'). If nothing is listed, use a short descriptive slug such as 'geyser_repair' or 'curtain_care'.")
+    subcategory: str | None = Field(None, max_length=60, description="e.g. 'washing_machine', 'bathroom_deep_clean'")
+    description: str = Field(min_length=5, max_length=1000, description="What the customer needs, using only facts they gave you or that tools returned. Convert relative dates ('this Saturday') into the actual date.")
+    urgency: Urgency = Field("normal", description="'urgent' only for safety or active damage (flooding, gas smell, electrical sparks).")
+    preferred_time: str | None = Field(None, max_length=120, description="The customer's stated preferred time, e.g. 'Saturday 5 Dec 2026, morning'. It is a preference, not a booking.")
+
+
+async def create_request(ctx: ToolContext, a: CreateRequestIn) -> dict:
+    return await ctx.services.requests.create(
+        ctx.principal, home_id=a.home_id, original_message=ctx.last_user_message, category=a.category,
+        subcategory=a.subcategory, description=a.description, urgency=a.urgency, preferred_time=a.preferred_time,
+        conversation_id=ctx.conversation_id,
+        idempotency_key=_key(ctx, a.category, a.subcategory or "", a.description, a.home_id or ""))
+
+
+# ------------------------------------------------------------------ update_request_details
+class UpdateRequestDetailsIn(_In):
+    request_id: str = RequestId
+    description: str | None = Field(None, min_length=5, max_length=1000)
+    urgency: Urgency | None = None
+    preferred_time: str | None = Field(None, max_length=120)
+    subcategory: str | None = Field(None, max_length=60)
+
+
+async def update_request_details(ctx: ToolContext, a: UpdateRequestDetailsIn) -> dict:
+    return await ctx.services.requests.update_details(
+        ctx.principal, a.request_id, description=a.description, urgency=a.urgency,
+        preferred_time=a.preferred_time, subcategory=a.subcategory)
+
+
+# ------------------------------------------------------------------ get_request_status
+class GetRequestStatusIn(_In):
+    request_id: str | None = Field(None, pattern=r"^REQ-[A-Z0-9]{8}$")
+    query: str | None = Field(None, max_length=80, description="Keywords describing the request when the ID is unknown, e.g. 'repair' or 'geyser'.")
+
+
+async def get_request_status(ctx: ToolContext, a: GetRequestStatusIn) -> dict:
+    return await ctx.services.requests.get_status(ctx.principal, request_id=a.request_id, query=a.query)
+
+
+# ------------------------------------------------------------------ get_request_history
+class GetRequestHistoryIn(_In):
+    home_id: str | None = None
+    category: str | None = Field(None, max_length=40)
+    query: str | None = Field(None, max_length=80, description="Keywords, e.g. 'bathroom deep clean'.")
+    limit: int = Field(10, ge=1, le=25)
+
+
+async def get_request_history(ctx: ToolContext, a: GetRequestHistoryIn) -> dict:
+    s = ctx.services
+    out: dict = {"requests": await s.requests.history(ctx.principal, home_id=a.home_id, category=a.category,
+                                                      query=a.query, limit=a.limit)}
+    try:
+        h = await s.homes.get_context(ctx.principal, home_id=a.home_id, topics=["service_history", "bookings"], focus=a.query or a.category)
+        out["home_id"] = h["home_id"]
+        out["past_services_on_file"] = h.get("service_history", [])
+        out["upcoming_bookings"] = h.get("bookings", [])
+    except DomainError as e:
+        out["past_services_on_file"] = []
+        out["home_note"] = e.message
+    if not out["requests"] and not out["past_services_on_file"] and not out.get("upcoming_bookings"):
+        out["note"] = "Nothing on record matches. Do not guess; tell the customer there is no record."
+    return out
+
+
+# ------------------------------------------------------------------ get_service_catalogue
+class GetServiceCatalogueIn(_In):
+    query: str | None = Field(None, max_length=80, description="Keywords for the service the customer wants. Omit to list everything.")
+    on_date: date | None = Field(None, description="ISO date (YYYY-MM-DD). When set, bookable matches include the open slots that day. Convert 'this Saturday' using today's date.")
+
+
+async def get_service_catalogue(ctx: ToolContext, a: GetServiceCatalogueIn) -> dict:
+    cat = ctx.services.catalogue
+    services = await cat.list(a.query)
+    for s in services:
+        if s["status"] == "bookable_in_app":
+            s["availability"] = await cat.open_slots(s["key"], a.on_date.isoformat() if a.on_date else None)
+    note = ("Only what is listed here is a known TezHelp service. 'bookable_in_app': the customer books and pays in the app "
+            "(book_link); Tez cannot book it, but may create a request if they want the team to arrange it. 'coming_soon': not "
+            "bookable yet. 'ops_fulfilled': the team arranges it by hand. Quote prices exactly as price_note says; a missing "
+            "price means unknown. Availability is live from the booking engine, but a slot is only held when the customer books it.")
+    if not services:
+        note = ("No listed service matches. Treat it as not currently offered: say so honestly and offer to send an "
+                "exploratory request to the TezHelp team.")
+    return {"services": services, "note": note}
+
+
+# ------------------------------------------------------------------ add_request_note
+class AddRequestNoteIn(_In):
+    request_id: str = RequestId
+    note: str = Field(min_length=1, max_length=1000, description="A fact from the customer worth passing to the team (access instructions, extra detail).")
+
+
+async def add_request_note(ctx: ToolContext, a: AddRequestNoteIn) -> dict:
+    return await ctx.services.requests.add_note(ctx.principal, a.request_id, a.note, author="te", visibility="shared")
+
+
+# ------------------------------------------------------------------ escalate_to_operations
+class EscalateIn(_In):
+    request_id: str = RequestId
+    requires: Escalation = Field(description="Why a human is needed.")
+    summary: str = Field(min_length=5, max_length=800, description="One short paragraph for the operations team: what the customer wants and what is needed.")
+
+
+async def escalate_to_operations(ctx: ToolContext, a: EscalateIn) -> dict:
+    return await ctx.services.requests.escalate(ctx.principal, a.request_id, requires=a.requires, summary=a.summary)
+
+
+# ------------------------------------------------------------------ market options (web discovery)
+class FindMarketOptionsIn(_In):
+    service: str = Field(min_length=3, max_length=80, description="The service needed, e.g. 'deep cleaning' or 'AC repair'.")
+    request_id: str | None = Field(None, pattern=r"^REQ-[A-Z0-9]{8}$", description="Attach the options to this request if one exists.")
+    home_id: str | None = None
+
+
+async def find_market_options(ctx: ToolContext, a: FindMarketOptionsIn) -> dict:
+    if ctx.services.market is None:
+        raise DomainError("market_unavailable", "Web search for options is not available.")
+    return await ctx.services.market.find(ctx.principal, home_id=a.home_id, service=a.service, request_id=a.request_id)
+
+
+class ShortlistIn(_In):
+    request_id: str = RequestId
+    option_id: str = Field(pattern=r"^OPT-[A-Z0-9]{8}$", description="option_id exactly as returned by find_market_options")
+    customer_note: str | None = Field(None, max_length=300)
+
+
+async def shortlist_market_option(ctx: ToolContext, a: ShortlistIn) -> dict:
+    if ctx.services.market is None:
+        raise DomainError("market_unavailable", "Not available.")
+    return await ctx.services.market.shortlist(ctx.principal, a.request_id, a.option_id, a.customer_note)
+
+
+# ------------------------------------------------------------------ create_care_reminder
+class CreateCareReminderIn(_In):
+    home_id: str | None = None
+    title: str = Field(min_length=3, max_length=120, description="e.g. 'Get the AC serviced'")
+    due_date: date = Field(description="ISO date (YYYY-MM-DD), today or later. Ask the customer if they gave no date.")
+    recurrence: Literal["none", "monthly", "quarterly", "half_yearly", "yearly"] = "none"
+    notes: str | None = Field(None, max_length=500)
+
+
+async def create_care_reminder(ctx: ToolContext, a: CreateCareReminderIn) -> dict:
+    return await ctx.services.reminders.create(
+        ctx.principal, home_id=a.home_id, title=a.title, due_date=a.due_date, recurrence=a.recurrence,
+        notes=a.notes, appliance_id=None,
+        idempotency_key=_key(ctx, a.title, a.due_date.isoformat(), a.home_id or ""))
+
+
+def build_registry(services: Services) -> ToolRegistry:
+    reg = ToolRegistry(services)
+    for name, desc, model, fn, writes in [
+        ("get_home_context",
+         "Read what TezHelp has on file about the customer's home. Request only the topics you need. "
+         "The result lists `not_on_file` items: never fill those gaps from imagination.",
+         GetHomeContextIn, get_home_context, False),
+        ("create_request",
+         "Create a real, persisted household request and hand it to the TezHelp operations team (real people, working manually). "
+         "Call it only when you know what the customer needs. It does NOT book anything, find a provider or set a price. "
+         "Tell the customer a request exists only if this returns ok with created=true (or duplicate=true).",
+         CreateRequestIn, create_request, True),
+        ("update_request_details",
+         "Change description, urgency, preferred time or subcategory of an existing request that has not reached the proposal stage.",
+         UpdateRequestDetailsIn, update_request_details, True),
+        ("get_request_status",
+         "Get the real current status, timeline, notes and (once presented) proposal of a request. "
+         "Use request_id if known, otherwise query keywords. Never state a status from memory.",
+         GetRequestStatusIn, get_request_status, False),
+        ("get_request_history",
+         "Look up the customer's past requests and services on file for a home, optionally filtered by keywords or category.",
+         GetRequestHistoryIn, get_request_history, False),
+        ("get_service_catalogue",
+         "List the services TezHelp currently offers, their real prices and (with on_date) live open slots. Use before saying anything about a service, its price or availability.",
+         GetServiceCatalogueIn, get_service_catalogue, False),
+        ("add_request_note",
+         "Attach a customer-provided detail to an existing request so the TezHelp team sees it.",
+         AddRequestNoteIn, add_request_note, True),
+        ("escalate_to_operations",
+         "Pass a request to the TezHelp team for human work: sourcing, provider verification, negotiation, scheduling, a human decision, "
+         "an unsupported service, a complaint, a safety issue, or help cancelling. Returns whether the team actually received it.",
+         EscalateIn, escalate_to_operations, True),
+        ("create_care_reminder",
+         "Save a household care reminder (e.g. AC service). On the due date the customer gets an in-app notification (and a push if push_configured). "
+         "TezHelp does not store appliances, so mention the appliance in the title.",
+         CreateCareReminderIn, create_care_reminder, True),
+        ("find_market_options",
+         "Search the open web for providers and listed prices near the customer's home (only the area is used). Results are NOT verified by TezHelp, "
+         "NOT quotes and NOT bookings; each has a source link. Use when the service is not bookable_in_app, or the customer asks for options or "
+         "to compare. Present them as 'found online'. Never add providers, prices or details that the result does not contain.",
+         FindMarketOptionsIn, find_market_options, False),
+        ("shortlist_market_option",
+         "When the customer picks an option, hand it to the TezHelp team to verify and quote. Needs an existing request_id (create_request first). "
+         "This books nothing and spends nothing.",
+         ShortlistIn, shortlist_market_option, True),
+    ]:
+        reg.register(Tool(name, desc, model, fn, writes))
+    return reg

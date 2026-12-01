@@ -115,6 +115,32 @@ export default function Home() {
           )}
         </Card>
 
+        {user && isMember ? (
+          <Card testID="home-my-home-card" onPress={() => router.push("/my-home")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
+              <Icon name="house" size={20} color={colors.brandPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T v="h3">My Home</T>
+              <T v="small" color={colors.muted}>Your home profile, care calendar and floor plan.</T>
+            </View>
+            <Icon name="chevron-right" size={20} color={colors.muted} />
+          </Card>
+        ) : null}
+
+        {user ? (
+          <Card testID="home-ask-te-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
+              <Icon name="sparkles" size={20} color={colors.brandPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T v="h3">Ask Tez</T>
+              <T v="small" color={colors.muted}>Tell Tez what your home needs. It keeps track for you.</T>
+            </View>
+            <Icon name="chevron-right" size={20} color={colors.muted} />
+          </Card>
+        ) : null}
+
         {next ? (
           <Section title="Your next visit" action={<Pressable onPress={() => router.push("/(tabs)/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
             <BookingCard b={next} />
