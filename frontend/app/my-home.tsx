@@ -33,7 +33,7 @@ export default function MyHome() {
   if (error) return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="My Home" />
-      {error === "No household yet" ? <Empty icon="house" title="Your home isn't set up yet" text="Join a membership and we'll build your home profile together." action={<Button title="See memberships" onPress={() => router.push("/membership/choose")} testID="myhome-join" />} /> : <ErrorView message={error} onRetry={load} />}
+      {error === "No household yet" ? <Empty icon="house" title="Your home isn't set up yet" text="Join a membership and we'll build your home profile together." action={<Button title="See memberships" onPress={() => router.push("/(tabs)/membership")} testID="myhome-join" />} /> : <ErrorView message={error} onRetry={load} />}
     </View>
   );
   if (!d) return <Loading />;
