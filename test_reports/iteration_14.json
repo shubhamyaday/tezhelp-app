@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 14 tested the feature/te-agent merge (the Tez AI agent and the Home Engine). Backend: 12/12 new pytest tests pass, and so do the 89 branch tests (test_te.py, test_te_market.py, test_home_engine.py). Tez chat calls Claude and replies with real answers: 3 calls in total (1 API, 1 UI, plus the 'what do you know about my home' tool call, which returned the member's real address). The Premium and Gold drafts (active false, price 0) appear exactly once each, including after a backend restart. They are NOT in /api/catalog/plans and do show in Admin > Services & plans > Membership plans as 'Disabled'. The backend restarts cleanly with no Te index or home-draft errors. Frontend (390x844) renders all screens with no page errors: /tez (WhatsApp hand-off and requests buttons present), /te-requests (empty state), /my-home, /home-setup, /membership/choose ('coming soon' because no home-tier plan is published), admin Homes and Tez requests. Regression checks pass: the ₹99 membership tab join goes to /membership/join for both logged-out and logged-in users, services list, booking quote, partner login (lands on /partner), and admin revenue, partners and stats.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/home/households", "issue": "Only lists memberships with home_linked=True, so the existing ₹99 member (+12015550142), who has a home profile at 11% on /my-home, does not appear. Admin Homes shows 'No homes match'. This may be by design, but admin and customer views don't match."},
+      {"endpoint": "home_engine/routes.py admin_households", "issue": "Code smell: `days_left = ... if hasattr(C, 'date') else 99` silently disables renewal_due if C.date is missing. It also runs N+1 queries (household_state per membership)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "My Home empty state", "issue": "'See memberships' (myhome-join) goes to /membership/choose. While Premium/Gold are unpublished, that screen only says 'Memberships are coming soon', even though the ₹99 plan can be bought at /membership/join. It should use the same published-tier check as the membership tab.", "affected_testIDs": ["myhome-join"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter14_te_merge.py", "/app/test_reports/pytest/iter14.xml"],
+  "action_items": [
+    "LOW: Point my-home 'See memberships' at /membership/join when no home-tier plan is published (same logic as the (tabs)/membership join()).",
+    "LOW: Decide whether Admin > Homes should include non-home-linked (₹99) memberships that have a home profile. Replace the hasattr(C,'date') fallback with a real date import.",
+    "INFO: te_members_only is off by default, so any signed-in non-member (e.g. tester@example.com) can use Tez and run up Claude cost. This is a business decision: confirm the default with the user."
+  ],
+  "critical_code_review_comments": [
+    "te/runtime.py: the TE_MODEL fallback (non-'claude-' or contains a space -> claude-sonnet-5-5) works, and real replies were confirmed. market_model falls back to settings.model, so it is also safe.",
+    "ensure_home_plan_drafts is idempotent (find by home.tier); still 1 Premium and 1 Gold after restart.",
+    "No deprecated Expo packages found (expo-av, expo-barcode-scanner, expo-background-fetch). KeyboardProvider wraps the root, so KeyboardStickyView on /te is fine.",
+    "Admin Services & plans lists many leftover archived TEST_ plans and TEST_Kitchen services from earlier iterations (pre-existing test data, not from this run)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter14_te_merge.py (new)"],
+  "success_rate": {"backend": "100% (12/12 new + 89/89 branch)", "frontend": "100% of requested screens and flows render and work; 1 minor routing inconsistency"},
+  "seed_data_creation": "None. Only 2 TEST_-prefixed Tez chat turns were added to the member's (+12015550142) latest Tez conversation. No Tez requests, homes or plans were created or changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter14_te_merge.py -n0 -p no:randomly (test_te_chat_real_reply calls real Claude; use -k 'not chat' to skip it). Branch unit tests: tests/test_te.py tests/test_te_market.py tests/test_home_engine.py (89). Admin sections use testID admin-section-{homes|te|catalog|revenue|partners}; plans sub-tab admin-catalog-plans. Tez chat testIDs: te-message-input, te-send-button, te-typing, te-chat-list, tez-whatsapp-handoff, te-requests-button."
+}
