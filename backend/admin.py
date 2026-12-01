@@ -78,7 +78,7 @@ class CustomerIn(BaseModel):
 
 
 @admin_router.get("/customers")
-async def customers(q: str = "", status: str = "", admin: dict = A):
+async def customers(q: str = "", status: str = "", who: str = "", admin: dict = A):
     f: dict = {"role": "customer"}
     if status:
         f["status"] = status
@@ -88,6 +88,8 @@ async def customers(q: str = "", status: str = "", admin: dict = A):
     for u in items:
         m = await db.memberships.find_one({"user_id": u["id"], "status": {"$in": ["active", "paused"]}}, {"plan_snapshot.name": 1, "status": 1})
         u["membership"] = {"plan": m["plan_snapshot"]["name"], "status": m["status"]} if m else None
+    if who in ("member", "normal"):
+        items = [u for u in items if bool(u["membership"]) == (who == "member")]
     return items
 
 
@@ -224,7 +226,7 @@ FIELDS = {
     "services": {"name": str, "description": str, "category": str, "price": float, "gst_rate": float, "duration_mins": int,
                  "image_url": str, "includes": list, "instructions": str, "active": bool, "one_time_enabled": bool,
                  "min_lead_hours": int, "slot_capacity": int, "available_weekdays": list, "blocked_dates": list,
-                 "unit_label": str, "sort": int, "min_units": int, "max_units": int, "member_price": float, "coming_soon": bool},
+                 "unit_label": str, "sort": int, "min_units": int, "max_units": int, "member_price": float, "coming_soon": bool, "allow_repeat": bool},
     "addons": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_mins": int, "max_qty": int,
                "service_ids": list, "plan_ids": list, "member_only": bool, "active": bool, "sort": int},
     "plans": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_days": int, "billing_label": str,
@@ -450,8 +452,26 @@ async def membership_action(mid: str, body: MembershipAction, admin: dict = A):
 
 
 # ------------------------------------------------------------------ bookings
+async def mark_members(bookings: list[dict]) -> list[dict]:
+    """Flag each booking as made by a member or a normal customer. New bookings carry `is_member`; older ones are derived
+    from whether the customer's membership covered the day the booking was made."""
+    need = {b["user_id"] for b in bookings if "is_member" not in b}
+    spans: dict[str, list[dict]] = {}
+    if need:
+        async for m in db.memberships.find({"user_id": {"$in": list(need)}}, {"_id": 0, "user_id": 1, "start_date": 1, "end_date": 1, "plan_snapshot.name": 1}):
+            spans.setdefault(m["user_id"], []).append(m)
+    for b in bookings:
+        if "is_member" in b:
+            b["member"] = bool(b["is_member"])
+            continue
+        made = str(b.get("created_at", ""))[:10]
+        hit = next((m for m in spans.get(b["user_id"], []) if m.get("start_date", "") <= made <= m.get("end_date", "9999")), None)
+        b["member"] = bool(hit)
+    return bookings
+
+
 @admin_router.get("/bookings")
-async def admin_bookings(status: str = "", type: str = "", date_from: str = "", date_to: str = "", q: str = "", admin: dict = A):
+async def admin_bookings(status: str = "", type: str = "", date_from: str = "", date_to: str = "", q: str = "", who: str = "", admin: dict = A):
     await expire_stale_pending()
     f: dict = {"status": {"$ne": "expired"}}
     if status:
@@ -463,7 +483,10 @@ async def admin_bookings(status: str = "", type: str = "", date_from: str = "", 
     if q:
         f["$or"] = [{"code": {"$regex": q, "$options": "i"}}, {"customer_name": {"$regex": q, "$options": "i"}},
                     {"customer_mobile": {"$regex": q.replace("+", r"\+")}}]
-    return await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(300)
+    items = await mark_members(await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(300))
+    if who in ("member", "normal"):
+        items = [b for b in items if b["member"] == (who == "member")]
+    return items
 
 
 @admin_router.get("/bookings/{bid}")
@@ -472,6 +495,7 @@ async def admin_booking(bid: str, admin: dict = A):
     if not b:
         raise HTTPException(404, "Booking not found")
     order = await db.orders.find_one({"id": b.get("order_id")}, {"_id": 0, "idempotency_key": 0}) if b.get("order_id") else None
+    (b,) = await mark_members([b])
     return {**b, "payment": order}
 
 
