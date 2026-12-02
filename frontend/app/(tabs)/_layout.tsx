@@ -10,7 +10,7 @@ import { Icon } from "@/src/ui";
 const TABS = [
   { name: "home", label: "Home", icon: "house", sf: "house.fill" },
   { name: "book", label: "Services", icon: "sparkles", sf: "sparkles" },
-  { name: "membership", label: "Tez", icon: "badge-check", sf: "checkmark.seal.fill" },
+  { name: "membership", label: "Membership", icon: "badge-check", sf: "checkmark.seal.fill" },
   { name: "bookings", label: "Bookings", icon: "calendar-check", sf: "calendar" },
   { name: "profile", label: "Account", icon: "user-round", sf: "person.crop.circle.fill" },
 ] as const;

@@ -38,6 +38,7 @@ class Services:
     reminders: Any
     audit: AuditLog
     market: Any = None
+    actions: Any = None
 
 
 @dataclass

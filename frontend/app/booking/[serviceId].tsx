@@ -44,7 +44,6 @@ export default function BookingWizard() {
   const [slot, setSlot] = useState<string>();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [units, setUnits] = useState(1);
-  const [freq, setFreq] = useState<"once" | "weekly" | "biweekly">("once");
   const [quote, setQuote] = useState<any>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [error, setError] = useState("");
@@ -77,9 +76,9 @@ export default function BookingWizard() {
   useEffect(() => {
     if (step < 2 || !hid) return;
     setQuote(null);
-    api("/bookings/quote", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, frequency: series ? "once" : freq } })
+    api("/bookings/quote", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, frequency: "once" } })
       .then(setQuote).catch((e) => setError(e.message));
-  }, [step, hid, addons, units, date, slot, freq]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, hid, addons, units, date, slot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready) return <Loading />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: `/booking/${serviceId}` } }} />;
@@ -90,7 +89,7 @@ export default function BookingWizard() {
     setBusy(true);
     setError("");
     try {
-      const r = await api("/bookings", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, frequency: series ? "once" : freq, series_id: series || undefined, idempotency_key: idem.current } });
+      const r = await api("/bookings", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, frequency: "once", series_id: series || undefined, idempotency_key: idem.current } });
       let payment = r.payment;
       while (payment) {
         const out = await pay(payment);
@@ -170,21 +169,6 @@ export default function BookingWizard() {
               <Icon name="plus" size={16} color={colors.onBrandPrimary} />
             </Pressable>
           </Card>
-          {!series && service.allow_repeat !== false ? (
-            <Card style={{ gap: space.sm }} testID="booking-frequency-card">
-              <T v="h3">How often?</T>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-                {([["once", "Just once", ""], ["biweekly", "Every 2 weeks", "2 visits a month"], ["weekly", "Every week", "4 visits a month"]] as const).map(([k, l, sub]) => (
-                  <Pressable key={k} testID={`freq-${k}`} onPress={() => setFreq(k)} accessibilityRole="radio" accessibilityState={{ selected: freq === k }}
-                    style={{ flexGrow: 1, minWidth: 100, padding: space.md, borderRadius: radius.md, borderWidth: freq === k ? 2 : 1, borderColor: freq === k ? colors.brandPrimary : colors.border, backgroundColor: freq === k ? colors.brandTertiary : colors.surface }}>
-                    <T v="h3" color={freq === k ? colors.brandPrimary : colors.onSurface}>{l}</T>
-                    {sub ? <T v="caption" color={colors.muted}>{sub}</T> : null}
-                  </Pressable>
-                ))}
-              </View>
-              {freq !== "once" ? <T v="small" color={colors.muted} testID="freq-note">{quote?.recurring?.note || "We'll suggest each next visit a few days ahead for you to confirm. You pay per visit and can stop anytime."}</T> : null}
-            </Card>
-          ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ flex: 1, gap: 2 }}>
               <T v="h2">Add-ons</T>
@@ -231,7 +215,6 @@ export default function BookingWizard() {
           <T v="caption" color={colors.muted}>{householdLine(h)}</T>
           <Row label="Date" value={fmtDate(date)} testID="summary-date" />
           <Row label="Time" value={fmtSlot(slot)} testID="summary-slot" />
-          {freq !== "once" && !series ? <Row label="Repeats" value={freq === "weekly" ? "Every week" : "Every 2 weeks"} testID="summary-repeat" /> : null}
           {covered ? <Row label="Membership" value="Covered visit" color={colors.success} /> : null}
         </Card>
         <Card><PriceBreakdown q={quote} /></Card>

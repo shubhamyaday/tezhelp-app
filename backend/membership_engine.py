@@ -155,6 +155,14 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
             "config": config.model_dump() if config else None}
 
 
+def pretty_date(iso: str) -> str:
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+        return f"{d.day} {d.strftime('%b %Y')}"
+    except ValueError:
+        return str(iso)
+
+
 def money_str(x: float) -> str:
     return f"₹{x:,.0f}" if float(x).is_integer() else f"₹{x:,.2f}"
 
@@ -246,6 +254,14 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
              "$push": {"renewal_order_ids": order_id, "history": {"at": now_iso(), "event": f"renewed until {new_end}"}}})
         if res.modified_count:
             await notify(user_id, "membership", "Membership renewed", f"{q['name']} is renewed until {new_end}.", "/(tabs)/membership")
+            try:
+                try:
+                    from backend.home_plan import on_membership_renewed
+                except ModuleNotFoundError:
+                    from home_plan import on_membership_renewed
+                await on_membership_renewed(await db.memberships.find_one({"id": m["id"]}, {"_id": 0}))
+            except Exception as e:  # never undo a verified renewal
+                logger.error(f"customisation billing failed for {m['id']}: {e}")
         return clean(await db.memberships.find_one({"id": m["id"]}))
     start = today_ist()
     plan = await db.plans.find_one({"id": q["plan_id"]}, {"_id": 0}) if q["plan_id"] else {}
@@ -277,7 +293,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
     except Exception as e:
         logger.error(f"home engine link failed for membership {m['id']}: {e}")
     await notify(user_id, "membership", "Welcome to your membership",
-                 f"{q['name']} is active until {m['end_date']}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
+                 f"{q['name']} is active until {pretty_date(m['end_date'])}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
     await audit({"id": user_id}, "membership_activated", "membership", m["id"], {"source": source, "custom": q["custom"]})
     return m
 
@@ -393,7 +409,7 @@ async def cancel_autopay(user: dict = Depends(current_user)):
     await db.subscriptions.update_one({"razorpay_subscription_id": sid}, {"$set": {"status": "cancelled"}})
     await db.memberships.update_one({"id": m["id"]}, {"$set": {"autopay.status": "cancelled"},
                                                       "$push": {"history": {"at": now_iso(), "event": "autopay cancelled by customer"}}})
-    await notify(user["id"], "membership", "Autopay cancelled", f"Your membership stays active until {m['end_date']}. Renew anytime from the Membership tab.", "/(tabs)/membership")
+    await notify(user["id"], "membership", "Autopay cancelled", f"Your membership stays active until {pretty_date(m['end_date'])}. Renew anytime from the Membership tab.", "/(tabs)/membership")
     return {"ok": True}
 
 

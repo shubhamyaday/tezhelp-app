@@ -14,6 +14,7 @@ from .agent.conversations import ConversationStore
 from .agent.llm import AnthropicLLM
 from .agent.orchestrator import Orchestrator
 from .audit import AuditLog
+from .booking import BookingBridge, ChatActions
 from .catalogue import ServiceCatalogue
 from .homes import HomeContextService
 from .market import AnthropicMarketSearcher, MarketService
@@ -71,10 +72,11 @@ class Runtime:
     voice: VoiceSessionManager
     notifier: AppNotifier
     market: object = None
+    actions: object = None
 
 
 def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, membership_fn=None, today_fn=None,
-                  llm=None, gateway=None, convo=None, rtc=None, searcher=None) -> Runtime:
+                  llm=None, gateway=None, convo=None, rtc=None, searcher=None, bridge: BookingBridge | None = None) -> Runtime:
     if searcher is None and settings.anthropic_api_key and settings.market_enabled:
         searcher = AnthropicMarketSearcher(settings.anthropic_api_key, settings.market_model or settings.model,
                                            max_searches=settings.market_max_searches)
@@ -90,7 +92,8 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
     reminders = ReminderService(db, homes, notifier)
     market = MarketService(db, homes, requests, searcher, enabled_fn=lambda: _market_enabled(db, settings),
                            daily_limit=settings.market_daily_limit)
-    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market))
+    actions = ChatActions(db, bridge, audit, notifier) if bridge is not None else None
+    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market, actions=actions))
     store = ConversationStore(db)
     if llm is None and settings.anthropic_api_key:
         llm = AnthropicLLM(settings.anthropic_api_key, settings.model, settings.max_tokens)
@@ -103,7 +106,7 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
         except VoiceError:
             convo = None            # voice stays unavailable; text is unaffected
     voice = VoiceSessionManager(db=db, settings=settings, convo=convo, tokens=rtc, audit=audit)
-    return Runtime(settings, db, audit, homes, catalogue, requests, reminders, store, registry, orchestrator, voice, notifier, market)
+    return Runtime(settings, db, audit, homes, catalogue, requests, reminders, store, registry, orchestrator, voice, notifier, market, actions)
 
 
 async def _market_enabled(db, settings) -> bool:
@@ -121,6 +124,8 @@ async def ensure_indexes(db) -> None:
     await db.te_reminders.create_index([("customer_id", ASCENDING), ("due_date", ASCENDING)])
     await db.te_reminders.create_index([("customer_id", ASCENDING), ("idempotency_key", ASCENDING)], unique=True,
                                        partialFilterExpression={"idempotency_key": {"$type": "string"}})
+    await db.te_proposals.create_index([("customer_id", ASCENDING), ("created_at", DESCENDING)])
+    await db.te_proposals.create_index([("customer_id", ASCENDING), ("status", ASCENDING)])
     await db.te_conversations.create_index([("customer_id", ASCENDING), ("updated_at", DESCENDING)])
     await db.te_ops_queue.create_index([("status", ASCENDING), ("created_at", ASCENDING)])
     await db.te_voice_sessions.create_index([("customer_id", ASCENDING), ("started_at", DESCENDING)])
@@ -147,8 +152,59 @@ def get_runtime() -> Runtime:
             return {k: v.get(k) for k in ("plan_name", "status", "visits_remaining", "visits_total", "end_date", "days_left")}
 
         _runtime = build_runtime(core.db, TeSettings(), notify_fn=core.notify, availability_fn=core.availability,
-                                 membership_fn=membership, today_fn=lambda: core.today_ist().isoformat())
+                                 membership_fn=membership, today_fn=lambda: core.today_ist().isoformat(), bridge=_real_bridge(core))
     return _runtime
+
+
+def _real_bridge(core) -> BookingBridge:
+    """Connects chat actions to TezHelp's own booking and plan code, so there is one set of rules."""
+    def srv():
+        try:
+            from backend import server
+        except ModuleNotFoundError:
+            import server
+        return server
+
+    def hp():
+        try:
+            from backend import home_plan
+        except ModuleNotFoundError:
+            import home_plan
+        return home_plan
+
+    async def user(uid):
+        u = await core.db.users.find_one({"id": uid}, {"_id": 0})
+        if not u:
+            raise LookupError("user")
+        return u
+
+    async def quote(uid, body):
+        s = srv()
+        return await s.build_quote(await user(uid), s.QuoteIn(**body))
+
+    async def create(uid, body):
+        s = srv()
+        return await s.create_booking(s.BookingIn(**body), await user(uid))
+
+    async def slot_free(service_id, d, slot):
+        svc = await core.db.services.find_one({"id": service_id, "active": True}, {"_id": 0})
+        return bool(svc) and await srv().slot_is_free(svc, d, slot)
+
+    async def overview(uid):
+        return await hp().overview(uid)
+
+    async def plan_quote(uid, items, when):
+        h = hp()
+        m = await core.active_membership(uid)
+        if not m or m["status"] != "active":
+            raise h.HTTPException(409, "The customer has no active membership")
+        return await h.quote_adjustment(m, [h.AdjItem(**i) for i in items], when)
+
+    async def plan_apply(uid, items, when, idem):
+        h = hp()
+        return await h.save_adjustment(await user(uid), h.AdjustIn(items=[h.AdjItem(**i) for i in items], when=when, idempotency_key=idem))
+
+    return BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply)
 
 
 def set_runtime(rt: Runtime | None) -> None:

@@ -6,13 +6,14 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { api } from "@/src/api";
 import { TeOptionCard } from "@/src/components/TeOptionCard";
+import { TeProposalCard } from "@/src/components/TeProposalCard";
 import { TeRequestCard } from "@/src/components/TeRequestCard";
 import { usesNativeTabs } from "@/src/navigation";
-import { TeChatResponse, TeLink, TeOption, TeRequest, TeTranscriptEntry, newMessageId } from "@/src/te/types";
+import { TeBookingProposal, TeChatResponse, TeLink, TeOption, TeRequest, TeTranscriptEntry, newMessageId } from "@/src/te/types";
 import { font, radius, space, useTheme } from "@/src/theme";
 import { Button, ErrorView, Icon, Loading, Mascot, T, toast } from "@/src/ui";
 
-type Msg = { id: string; role: "user" | "te"; text: string; requests?: TeRequest[]; links?: TeLink[]; options?: TeOption[]; failed?: boolean };
+type Msg = { id: string; role: "user" | "te"; text: string; requests?: TeRequest[]; links?: TeLink[]; options?: TeOption[]; proposals?: TeBookingProposal[]; failed?: boolean };
 
 const EXAMPLES = ["My washing machine isn't working", "Get my bathroom cleaned this weekend", "What do you know about my home?", "Remind me to get the AC serviced"];
 
@@ -35,7 +36,10 @@ export default function Tez() {
       if (!cfg.ready) return setPhase("unavailable");
       const latest = await api("/te/chat/latest");
       conv.current = latest.conversation_id;
-      setMsgs((latest.transcript as TeTranscriptEntry[]).map((t, i) => ({ id: `h${i}`, role: t.role === "user" ? "user" : "te", text: t.text })));
+      const history: Msg[] = (latest.transcript as TeTranscriptEntry[]).map((t, i) => ({ id: `h${i}`, role: t.role === "user" ? "user" : "te", text: t.text }));
+      const open = await api("/te/proposals").catch(() => ({ proposals: [] }));   // anything Tez prepared that still needs the customer's decision
+      if (open.proposals?.length) history.push({ id: "open-proposals", role: "te", text: "These are waiting for your approval:", proposals: open.proposals });
+      setMsgs(history);
       setPhase("ready");
     } catch (e: any) {
       if (e.message === "MEMBER_ONLY") setPhase("locked");
@@ -56,7 +60,7 @@ export default function Tez() {
     try {
       const r: TeChatResponse = await api("/te/chat", { body: { text: t, conversation_id: conv.current, message_id: id } });
       conv.current = r.conversation_id;
-      setMsgs((m) => [...m, { id: `${id}-r`, role: "te", text: r.reply, requests: r.requests, links: r.links, options: r.options }]);
+      setMsgs((m) => [...m, { id: `${id}-r`, role: "te", text: r.reply, requests: r.requests, links: r.links, options: r.options, proposals: r.proposals }]);
     } catch (e: any) {
       if (e.message === "MEMBER_ONLY") return setPhase("locked");
       setMsgs((m) => m.map((x) => (x.id === id ? { ...x, failed: true } : x)));
@@ -152,6 +156,7 @@ export default function Tez() {
               ) : null}
               {(item.requests || []).map((r) => <TeRequestCard key={r.request_id} request={r} />)}
               {(item.options || []).map((o) => <TeOptionCard key={o.option_id} option={o} onPick={(x) => send(`I'd like to go with ${x.provider_name}. Please ask TezHelp to check it and quote.`)} />)}
+              {(item.proposals || []).map((p) => <TeProposalCard key={p.proposal_id} proposal={p} />)}
               {(item.links || []).map((l) => (
                 <Pressable key={l.href} testID={`te-link-${l.href.replace(/[^a-z0-9]/gi, "")}`} onPress={() => router.push(l.href as any)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, minHeight: 44, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
                   <T v="small" weight="bold" color={colors.brandPrimary}>{l.label}</T>

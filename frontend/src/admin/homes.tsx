@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { api, fmtDate } from "@/src/api";
 import { FloorPlan } from "@/src/components/FloorPlan";
@@ -98,9 +98,9 @@ export function HomesSection({ tick }: P) {
   return (
     <View style={{ gap: space.md }}>
       <Input label="Search" value={q} onChangeText={setQ} placeholder="Name, mobile, society, PIN" testID="admin-homes-search" />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {FILTERS.map(([k, l]) => <Chip key={k || "all"} label={l} selected={flt === k} onPress={() => setFlt(k)} testID={`admin-homes-filter-${k || "all"}`} />)}
-      </View>
+      </ScrollView>
       <Button small variant="secondary" title="Run reminders & visit proposals now" loading={busy} testID="admin-homes-run"
         onPress={async () => { setBusy(true); try { const r = await api("/admin/home/reminders/run", { method: "POST", body: {} }); toast(`${r.sent} reminder(s), ${r.visits_proposed} visit proposal(s)`); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } }} />
       {list.error ? <ErrorView message={list.error} onRetry={list.load} /> : !list.data ? <Loading /> : list.data.length === 0 ? (

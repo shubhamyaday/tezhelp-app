@@ -100,8 +100,8 @@ export default function Home() {
 
         {/* Hero */}
         <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
-          <T v="display" color={colors.onBrand}>We take care of your home.</T>
-          <T color={colors.onBrand} style={{ opacity: 0.88 }}>Book trusted home care services or become a TezHelp member for better prices and easier home maintenance.</T>
+          <T v="display" color={colors.onBrand}>{isMember ? "Your home, taken care of." : "We take care of your home."}</T>
+          <T color={colors.onBrand} style={{ opacity: 0.88 }}>{isMember ? "Book a visit, ask Tez, or keep your home profile up to date. Member prices apply automatically." : "Book trusted home care services or become a TezHelp member for better prices and easier home maintenance."}</T>
           <Button variant="light" title="Explore Services" icon="arrow-right" onPress={goServices} testID="home-explore-services-button" />
           {isMember ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center" }}>
@@ -148,9 +148,10 @@ export default function Home() {
         ) : null}
 
         {/* Services */}
-        <Section title="Explore Services">
+        <Section title="Popular services">
           {!services && !error ? <Loading /> : null}
-          {active.map((s) => <ServiceCard key={s.id} s={s} isMember={isMember} />)}
+          {active.slice(0, 4).map((s) => <ServiceCard key={s.id} s={s} isMember={isMember} />)}
+          {active.length > 4 ? <Button variant="secondary" title={`See all ${active.length} services`} onPress={goServices} testID="home-see-all-services" /> : null}
           {soon.length ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="home-coming-soon">
               <T v="small" color={colors.muted} style={{ width: "100%" }}>Coming soon</T>

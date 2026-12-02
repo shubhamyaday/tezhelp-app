@@ -147,8 +147,11 @@ async def test_s6_no_tool_can_spend_or_book(env):
     names = set(env.rt.registry.names())
     assert names == {"get_home_context", "create_request", "update_request_details", "get_request_status", "get_request_history",
                      "get_service_catalogue", "add_request_note", "escalate_to_operations", "create_care_reminder",
-                     "find_market_options", "shortlist_market_option"}
-    assert not any(w in n for n in names for w in ("approve", "pay", "book", "transition", "status_set"))
+                     "find_market_options", "shortlist_market_option", "get_my_bookings", "get_membership_overview",
+                     "propose_booking", "quote_plan_change", "propose_plan_change"}
+    # Tez can only PREPARE bookings/plan changes for the customer to approve; nothing executes, approves or pays.
+    assert not any(w in n for n in names for w in ("approve", "pay", "confirm", "transition", "status_set", "cancel", "refund", "charge"))
+    assert {n for n in names if "book" in n} == {"propose_booking", "get_my_bookings"}
     d = await new_request(env, category="geyser_repair", description="Geyser repair")
     rid = d["request_id"]
     r = await env.tool(env.u1, "update_request_details", {"request_id": rid, "description": "Book technician for 1500 now"})

@@ -146,7 +146,7 @@ export function CustomersSection({ tick }: P) {
         <Card key={u.id} testID={`admin-customer-${u.id}`} onPress={() => router.push(`/admin/customer/${u.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md, ...memberEdge(!!u.membership, colors.brandPrimary) }}>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="h3">{u.name}</T>
-            <T v="small" color={colors.muted}>{u.mobile} · via {u.source}</T>
+            <T v="small" color={colors.muted}>{u.mobile}{u.source ? ` · via ${u.source}` : ""}</T>
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Badge status={u.status} />
               {u.membership ? <MemberTag plan={u.membership.plan} /> : null}
@@ -198,7 +198,7 @@ export function MembershipsSection({ tick, go }: P) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {["", "active", "paused", "expired", "cancelled"].map((s) => <Chip key={s} label={s || "All"} selected={status === s} onPress={() => setStatus(s)} testID={`admin-memberships-filter-${s || "all"}`} />)}
       </ScrollView>
-      <T v="caption" color={colors.muted}>To activate a membership manually, open the customer and tap "Add membership".</T>
+      <T v="caption" color={colors.muted}>To activate a membership manually, open the customer and tap &quot;Add membership&quot;.</T>
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="badge-check" title="No memberships" /> : data.map((m) => (
         <Card key={m.id} testID={`admin-membership-${m.id}`} style={{ gap: space.sm }}>
           <Pressable onPress={() => router.push(`/admin/customer/${m.user_id}`)} style={{ gap: 2 }}>
@@ -206,7 +206,7 @@ export function MembershipsSection({ tick, go }: P) {
               <T v="h3">{m.customer_name}</T>
               <Badge status={m.status} />
             </View>
-            <T v="small" color={colors.muted}>{m.plan_name} · {m.customer_mobile} · via {m.source}</T>
+            <T v="small" color={colors.muted}>{m.plan_name} · {m.customer_mobile}{m.source ? ` · via ${m.source}` : ""}</T>
             <T v="small">Since {fmtDate(m.start_date)} · {m.autopay?.status === "active" ? "Renews" : "Due"} {fmtDate(m.end_date)}{m.autopay ? ` · Autopay ${m.autopay.status}` : ""}</T>
             <T v="small" color={colors.muted}>{m.bookings_count} booking(s) · {money(m.paid_total || 0)} paid{m.last_payment ? ` · last ${fmtDate(m.last_payment.slice(0, 10))}` : ""}</T>
           </Pressable>
@@ -215,6 +215,38 @@ export function MembershipsSection({ tick, go }: P) {
       ))}
       </>)}
     </View>
+  );
+}
+
+/** The rate card behind plan customisation: members' discount and a discount per visit frequency. Service prices are set on each service. */
+function RateCard() {
+  const { colors } = useTheme();
+  const { data, load } = useLoad<any>("/admin/settings", []);
+  const [f, setF] = useState<Record<string, string> | null>(null);
+  const [saving, setSaving] = useState(false);
+  if (!data) return null;
+  const cm = data.custom_membership || {};
+  const freqs: any[] = cm.frequencies || [{ key: "monthly", label: "Once a month", visits_per_month: 1 }, { key: "fortnightly", label: "Every 2 weeks", visits_per_month: 2 }, { key: "weekly", label: "Every week", visits_per_month: 4 }];
+  const val = (k: string, d: any) => (f && k in f ? f[k] : String(d ?? 0));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = { ...cm, member_discount_pct: Number(val("member", cm.member_discount_pct ?? 10)) || 0,
+        frequencies: freqs.map((x) => ({ ...x, discount_pct: Number(val(`f-${x.key}`, x.discount_pct ?? 0)) || 0 })) };
+      await api("/admin/settings", { method: "PUT", body: { custom_membership: next } });
+      toast("Rate card saved");
+      setF(null);
+      load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setSaving(false); }
+  };
+  return (
+    <Card style={{ gap: space.sm }} testID="admin-rate-card">
+      <T v="h3">Customisation rate card</T>
+      <T v="caption" color={colors.muted}>When a member adds units or visits to their plan, each extra unit is priced from the service price (or its member price), less these discounts. Set to 0 for none.</T>
+      <Input testID="rate-member-discount" label="Member discount % on extras" value={val("member", cm.member_discount_pct ?? 10)} keyboardType="decimal-pad" onChangeText={(x) => setF({ ...(f || {}), member: x })} />
+      {freqs.map((x) => <Input key={x.key} testID={`rate-freq-${x.key}`} label={`${x.label} (${x.visits_per_month} visit/month): extra discount %`} value={val(`f-${x.key}`, x.discount_pct ?? 0)} keyboardType="decimal-pad" onChangeText={(v) => setF({ ...(f || {}), [`f-${x.key}`]: v })} />)}
+      {f ? <Button small title="Save rate card" loading={saving} onPress={save} testID="rate-save" /> : null}
+    </Card>
   );
 }
 
@@ -247,6 +279,7 @@ function PlansPanel({ tick }: P) {
           </Card>
         );
       })}
+      <RateCard />
     </View>
   );
 }

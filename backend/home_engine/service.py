@@ -367,7 +367,7 @@ async def _validate_slot(d: str, t: str, skip: str | None = None) -> None:
 async def schedule_inspection(hh: dict, user: dict, d: str, t: str, *, by_admin: bool = False) -> dict:
     ent = await entitlement(hh["id"])
     if ent["available"] < 1:
-        raise HTTPException(409, "No home inspection is included for this household. Contact Home Care Desk for an additional one.")
+        raise HTTPException(409, "No home inspection is included for this household. Ask Tez or contact support for an additional one.")
     if await db().home_inspections.find_one({"household_id": hh["id"], "status": {"$in": list(OPEN_INSPECTION)}}):
         raise HTTPException(409, "An inspection is already scheduled. You can reschedule it instead.")
     if not address_complete(hh):
@@ -394,7 +394,7 @@ async def reschedule_inspection(insp_id: str, user: dict, d: str, t: str, *, for
     conf = (await cfg())["inspection"]
     if not force:
         if insp["reschedules"] >= int(conf["max_reschedules"]):
-            raise HTTPException(409, f"This inspection has already been rescheduled {conf['max_reschedules']} times. Contact Home Care Desk.")
+            raise HTTPException(409, f"This inspection has already been rescheduled {conf['max_reschedules']} times. Ask Tez or contact support.")
         hours = (C.slot_datetime(insp["date"], insp["slot"]) - C.now()).total_seconds() / 3600
         if hours < float(conf["reschedule_cutoff_hours"]):
             raise HTTPException(409, f"Inspections can be rescheduled up to {conf['reschedule_cutoff_hours']} hours before the visit.")
@@ -738,7 +738,7 @@ async def ensure_home_plan_drafts() -> None:
         home = {"tier": tier, "setup_method": setup, "bathroom_scope": "per_bathroom",
                 "inspection": {"included": tier == "gold", "duration_mins": 90, "reschedule_cutoff_hours": 24, "max_reschedules": 2}}
         await db().plans.insert_one({
-            "id": C.uid(), "name": name, "description": "Draft: set the price, benefits and visits in Admin > Plans, then publish.",
+            "id": C.uid(), "name": name, "description": "",
             "price": 0, "gst_rate": 18, "duration_days": 30, "billing_label": "month", "billing": "monthly", "commitment_months": 1,
             "visits_per_cycle": 0, "included_service_ids": [], "items": [], "complimentary": [], "benefits": [], "household_bound": True,
             "terms": "", "renewal_rule": "", "renewal_window_days": 7, "cancel_cutoff_hours": 4, "reschedule_cutoff_hours": 4,
