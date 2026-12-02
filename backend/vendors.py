@@ -373,7 +373,7 @@ async def decline(lid: str, body: DeclineIn, user: dict = Depends(vendor_only)):
     lead = await _my_lead(lid, user)
     if lead["status"] not in ("open", "quoted"):
         raise HTTPException(400, "This lead is closed")
-    await db.vendor_leads.update_one({"id": lid}, {"$set": {"status": "declined", "decline_reason": body.reason.strip()}})
+    await db.vendor_leads.update_one({"id": lid}, {"$set": {"status": "declined", "decline_reason": body.reason.strip(), "declined_at": now_iso()}})
     await log_event(lead["request_id"], "vendor", "declined", "Vendor declined" + (f": {body.reason.strip()}" if body.reason.strip() else ""), lid)
     return await lead_view(await db.vendor_leads.find_one({"id": lid}))
 

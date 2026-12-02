@@ -3,7 +3,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, fmtDate } from "@/src/api";
+import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { Avatar } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
@@ -33,7 +33,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"new" | "quoted" | "jobs">("new");
+  const [tab, setTab] = useState<"new" | "quoted" | "jobs" | "earn">("new");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => { setError(""); try { setData(await api("/vendor/leads")); } catch (e: any) { setError(e.message); } }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -44,7 +44,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
     quoted: leads.filter((l) => ["quoted", "declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status)),
     jobs: leads.filter((l) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status)),
   };
-  const list = groups[tab];
+  const list = tab === "earn" ? [] : groups[tab];
   const v = me?.vendor || {};
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -68,16 +68,53 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
             </View>
           </Card>
         ) : null}
-        <View style={{ flexDirection: "row", gap: space.sm }}>
+        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
           <Chip label={`New (${groups.new.length})`} selected={tab === "new"} onPress={() => setTab("new")} testID="vendor-tab-new" />
           <Chip label={`Quoted (${groups.quoted.length})`} selected={tab === "quoted"} onPress={() => setTab("quoted")} testID="vendor-tab-quoted" />
           <Chip label={`My jobs (${groups.jobs.length})`} selected={tab === "jobs"} onPress={() => setTab("jobs")} testID="vendor-tab-jobs" />
+          <Chip label="Earnings" selected={tab === "earn"} onPress={() => setTab("earn")} testID="vendor-tab-earn" />
         </View>
-        {!data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
+        {tab === "earn" ? <Earnings /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
           <Empty icon={tab === "jobs" ? "briefcase" : "inbox"} title={tab === "new" ? "No new requests" : tab === "quoted" ? "No quotes yet" : "No jobs yet"}
             text={tab === "new" ? "When TezHelp has a customer request that fits your services, it shows up here." : tab === "quoted" ? "Quotes you've sent show here until TezHelp picks a provider." : "Jobs you win show here with the customer's details."} />
         )}
       </ScrollView>
+    </View>
+  );
+}
+
+const STATE_LABEL: Record<string, string> = { upcoming: "Booked", in_progress: "In progress", awaiting_customer: "Waiting for customer to confirm", hold_refund: "On hold: refund being reviewed", hold_redo: "Payable after the re-do window", due: "Ready to be paid", paid: "Paid" };
+const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN")}`;
+
+/** What TezHelp owes this vendor and has paid them. Their own price only. */
+function Earnings() {
+  const { colors } = useTheme();
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => { setErr(""); try { setD(await api("/vendor/earnings")); } catch (e: any) { setErr(e.message); } }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+  if (err) return <ErrorView message={err} onRetry={load} />;
+  if (!d) return <Loading />;
+  return (
+    <View style={{ gap: space.md }} testID="vendor-earnings">
+      <View style={{ flexDirection: "row", gap: space.sm }}>
+        {[["Ready to be paid", d.due_inr], ["Coming", d.coming_inr], ["Paid so far", d.paid_inr]].map(([l, v]: any) => (
+          <Card key={l} tone={l === "Ready to be paid" ? "sage" : undefined} style={{ flex: 1, gap: 2 }}><T v="caption" color={colors.muted}>{l}</T><T v="h3">{rs(v)}</T></Card>
+        ))}
+      </View>
+      <T v="caption" color={colors.muted}>Jobs become payable 24 hours after the work is done, once the customer's re-do window has passed. TezHelp pays you by bank or UPI and records the reference here.</T>
+      {d.adjustments?.length ? <Card style={{ gap: 4 }}><T v="h3">Adjustments</T>{d.adjustments.map((a: any, i: number) => <T key={i} v="small">{rs(a.amount_inr)} · {a.reason}</T>)}</Card> : null}
+      <T v="h3">Jobs</T>
+      {d.jobs.length ? d.jobs.map((j: any) => (
+        <Card key={j.lead_id} style={{ gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}><T weight="semibold" style={{ flex: 1 }} numberOfLines={1}>{j.title}</T><T weight="semibold">{rs(j.amount_inr)}</T></View>
+          <T v="caption" color={colors.muted}>{STATE_LABEL[j.state] || j.state}{j.ready_at ? ` · ${fmtDateTime(j.ready_at)}` : ""}{j.paid_on ? ` · ${fmtDate(j.paid_on.slice(0, 10))}` : ""}</T>
+        </Card>
+      )) : <Empty icon="wallet" title="No earnings yet" text="Jobs you win and finish appear here." />}
+      {d.payouts.length ? <><T v="h3">Payments received</T>{d.payouts.map((p: any) => (
+        <Card key={p.id} style={{ gap: 2 }}><View style={{ flexDirection: "row" }}><T weight="semibold" style={{ flex: 1 }}>{rs(p.amount_inr)}</T><T v="caption" color={colors.muted}>{fmtDate(p.paid_at.slice(0, 10))}</T></View>
+          <T v="caption" color={colors.muted}>{p.method.toUpperCase()} · ref {p.reference} · {p.jobs.length} job(s)</T></Card>
+      ))}</> : null}
     </View>
   );
 }

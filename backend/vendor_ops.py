@@ -284,6 +284,15 @@ async def approve_refund(lid: str, body: RefundIn, admin: dict = Depends(admin_o
         raise HTTPException(502, f"Refund failed: {e}")
     await db.vendor_leads.update_one({"id": lid}, {"$set": {"refund.status": "refunded", "refund.amount_inr": amount, "refund.id": r.get("id"), "refund.at": now_iso(), "needs_admin": False}})
     await db.orders.update_one({"id": order["id"]}, {"$set": {"refund_id": r.get("id"), "refunded_at": now_iso()}})
+    try:
+        try:
+            from backend.vendor_money import clawback
+        except ModuleNotFoundError:
+            from vendor_money import clawback
+        await clawback(lead, amount)                              # if the vendor was already paid for this job, recover their share next time
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger("vendor_ops").error(f"clawback failed for {lid}: {e}")
     rid = lead["request_id"]
     await V.log_event(rid, "admin", "refund", f"Refund of ₹{amount:,.0f} approved by {admin.get('name') or 'admin'}", lid, {"refund_id": r.get("id")}, True)
     await _notify_customer(rid, "Refund processed", f"₹{amount:,.0f} is being refunded to your original payment method.")
