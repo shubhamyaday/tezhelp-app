@@ -28,7 +28,8 @@ from .principal import Principal
 from .runtime import Runtime, ensure_indexes, get_runtime
 from .voice.session import last_user_text, sse_stream, utterance_key
 
-STATUS_FOR_CODE = {"not_found": 404, "forbidden": 403, "validation": 400, "member_only": 403, "no_home": 409,
+STATUS_FOR_CODE = {"not_pending": 409, "price_changed": 409, "slot_unavailable": 409, "over_limit": 400, "daily_limit": 429,
+                   "actions_disabled": 503, "not_found": 404, "forbidden": 403, "validation": 400, "member_only": 403, "no_home": 409,
                    "home_selection_required": 409, "conflict": 409, "invalid_state": 409, "approval_required": 409,
                    "proposal_required": 409, "busy": 409, "llm_unavailable": 503, "voice_disabled": 503,
                    "voice_unavailable": 503}
@@ -95,6 +96,7 @@ class TeSettingsIn(_Body):
     te_members_only: bool | None = None
     te_ops_sourced: list[dict] | None = Field(None, max_length=50)
     te_market_enabled: bool | None = None
+    te_actions: dict | None = None
 
 
 te_router = APIRouter(prefix="/api/te")
@@ -178,6 +180,36 @@ async def approve(rid: str, body: ApproveIn, user: dict = Depends(current_user))
     """The only way a proposal is approved: an explicit, authenticated customer action. No agent tool can reach this."""
     return await rt().requests.customer_approve(customer(user), rid, proposal_id=body.proposal_id,
                                                 confirmed_amount_inr=body.confirmed_amount_inr)
+
+
+# ---- chat concierge: the customer's own decision on what Tez proposed
+@te_router.get("/proposals")
+async def open_proposals(user: dict = Depends(current_user)):
+    return {"proposals": await _actions().open_for(customer(user))}
+
+
+@te_router.get("/proposals/{pid}")
+async def get_proposal(pid: str, user: dict = Depends(current_user)):
+    return await _actions().get(customer(user), pid)
+
+
+@te_router.post("/proposals/{pid}/approve")
+async def approve_proposal(pid: str, request: Request, user: dict = Depends(current_user)):
+    """Only an authenticated customer action reaches this. No agent tool can."""
+    rate_limit(request, f"te-approve:{user['id']}", 20, 600, per_ip=False)
+    return await _actions().approve(customer(user), pid)
+
+
+@te_router.post("/proposals/{pid}/decline")
+async def decline_proposal(pid: str, user: dict = Depends(current_user)):
+    return await _actions().decline(customer(user), pid)
+
+
+def _actions():
+    a = rt().actions
+    if a is None:
+        raise DomainError("actions_disabled", "Booking from chat is not available.")
+    return a
 
 
 @te_router.post("/requests/{rid}/cancel")
@@ -302,7 +334,8 @@ async def ops_audit(customer_id: str, admin: dict = Depends(admin_user)):
 async def ops_settings(admin: dict = Depends(admin_user)):
     s = await te_settings_doc(rt())
     return {"te_members_only": bool(s.get("te_members_only")), "te_ops_sourced": s.get("te_ops_sourced") or [],
-            "te_market_enabled": bool(s.get("te_market_enabled", True))}
+            "te_market_enabled": bool(s.get("te_market_enabled", True)),
+            "te_actions": await _actions().limits() if rt().actions else None}
 
 
 @te_admin_router.put("/settings")
@@ -312,6 +345,19 @@ async def ops_settings_put(body: TeSettingsIn, admin: dict = Depends(admin_user)
     for o in data.get("te_ops_sourced", []):
         if not isinstance(o.get("name"), str) or not o["name"].strip() or len(o["name"]) > 80:
             raise DomainError("validation", "Each sourced category needs a name (max 80 characters).")
+    if "te_actions" in data:
+        from .booking import DEFAULT_LIMITS
+        raw = data["te_actions"]
+        clean = {}
+        for k, dflt in DEFAULT_LIMITS.items():
+            if k in raw:
+                try:
+                    clean[k] = bool(raw[k]) if isinstance(dflt, bool) else float(raw[k])
+                except (TypeError, ValueError):
+                    raise DomainError("validation", f"Invalid value for {k}.")
+                if not isinstance(dflt, bool) and clean[k] < 0:
+                    raise DomainError("validation", f"{k} cannot be negative.")
+        data["te_actions"] = clean
     if data:
         await r.db.settings.update_one({"id": "global"}, {"$set": data}, upsert=True)
         await r.audit.record(customer_id=admin["id"], actor="operations", action="settings", outcome="ok",

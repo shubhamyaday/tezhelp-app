@@ -1,4 +1,4 @@
-"""The nine agent tools: schemas, descriptions and thin handlers over the domain services."""
+"""The agent tools: schemas, descriptions and thin handlers over the domain services."""
 from __future__ import annotations
 
 import hashlib
@@ -193,6 +193,62 @@ async def create_care_reminder(ctx: ToolContext, a: CreateCareReminderIn) -> dic
         idempotency_key=_key(ctx, a.title, a.due_date.isoformat(), a.home_id or ""))
 
 
+# ------------------------------------------------------------------ concierge: propose, never execute
+class GetMyBookingsIn(_In):
+    pass
+
+
+async def get_my_bookings(ctx: ToolContext, a: GetMyBookingsIn) -> dict:
+    return await _actions(ctx).my_bookings(ctx.principal)
+
+
+class GetMembershipOverviewIn(_In):
+    pass
+
+
+async def get_membership_overview(ctx: ToolContext, a: GetMembershipOverviewIn) -> dict:
+    return await _actions(ctx).overview(ctx.principal)
+
+
+class ProposeBookingIn(_In):
+    home_id: str | None = Field(None, description="Omit if the customer has only one home.")
+    service_id: str = Field(min_length=3, max_length=80, description="The `key` of a bookable_in_app service from get_service_catalogue, exactly as returned.")
+    units: int = Field(1, ge=1, le=50, description="Number of units (e.g. bathrooms). Take it from what the customer said or the home profile; ask if unknown.")
+    booking_date: date = Field(description="ISO date (YYYY-MM-DD) of an open slot returned by get_service_catalogue with on_date.")
+    slot: str = Field(min_length=3, max_length=20, description="A slot time exactly as returned by get_service_catalogue for that date.")
+    notes: str | None = Field(None, max_length=300, description="Access instructions or details the customer gave.")
+
+
+async def propose_booking(ctx: ToolContext, a: ProposeBookingIn) -> dict:
+    return await _actions(ctx).propose_booking(ctx.principal, home_id=a.home_id, homes=ctx.services.homes, service_id=a.service_id, units=a.units,
+                                               date=a.booking_date.isoformat(), slot=a.slot, notes=a.notes or "")
+
+
+class PlanItemIn(_In):
+    service_id: str = Field(min_length=3, max_length=80, description="Service id from get_membership_overview.services")
+    units: int = Field(ge=1, le=20, description="Target units per visit, e.g. 3 bathrooms")
+    frequency: str = Field(min_length=3, max_length=20, description="A frequency key from get_membership_overview.frequencies, e.g. 'weekly'")
+
+
+class QuotePlanChangeIn(_In):
+    items: list[PlanItemIn] = Field(min_length=1, max_length=6)
+    when: Literal["renewal", "now"] = "renewal"
+
+
+async def quote_plan_change(ctx: ToolContext, a: QuotePlanChangeIn) -> dict:
+    return {"quote": await ctx.services.actions._b.plan_quote(ctx.principal.customer_id, [i.model_dump() for i in a.items], a.when)}
+
+
+async def propose_plan_change(ctx: ToolContext, a: QuotePlanChangeIn) -> dict:
+    return await _actions(ctx).propose_plan_change(ctx.principal, items=[i.model_dump() for i in a.items], when=a.when)
+
+
+def _actions(ctx: ToolContext):
+    if ctx.services.actions is None:
+        raise DomainError("actions_unavailable", "Booking and plan changes from chat are not available.")
+    return ctx.services.actions
+
+
 def build_registry(services: Services) -> ToolRegistry:
     reg = ToolRegistry(services)
     for name, desc, model, fn, writes in [
@@ -234,6 +290,26 @@ def build_registry(services: Services) -> ToolRegistry:
          "NOT quotes and NOT bookings; each has a source link. Use when the service is not bookable_in_app, or the customer asks for options or "
          "to compare. Present them as 'found online'. Never add providers, prices or details that the result does not contain.",
          FindMarketOptionsIn, find_market_options, False),
+        ("get_my_bookings",
+         "The customer's real upcoming and recent bookings (code, service, date, slot, status, whether covered by the membership). Use for 'when is my next visit'.",
+         GetMyBookingsIn, get_my_bookings, False),
+        ("get_membership_overview",
+         "The customer's membership vs their home: for each covered service the units per visit, visits per month and visits remaining; the home's bathrooms/kitchens "
+         "on file; gaps (home has more units than the plan covers); saved customisation; and the services and frequencies available for a plan change. "
+         "Use before proposing a booking for a member, and when they ask what their plan covers.",
+         GetMembershipOverviewIn, get_membership_overview, False),
+        ("propose_booking",
+         "Prepare a booking for the customer to APPROVE with a tap. This books nothing, holds nothing and charges nothing. It checks coverage, the real price and the slot, "
+         "then shows an approval card. Covered by the membership: approving books it. Not covered: approving creates the booking and the customer pays in the app; it confirms only after payment. "
+         "Fill service, units, date and slot from the customer's words, their home profile and get_service_catalogue (with on_date); ask only for what is missing. "
+         "Never say 'booked' or 'confirmed' after this: say it is ready for their approval.",
+         ProposeBookingIn, propose_booking, True),
+        ("quote_plan_change",
+         "Price a change to the customer's membership (e.g. 3 bathrooms weekly) from the admin rate card. Read only. 'renewal' = from next renewal (nothing charged now); 'now' = prorated top-up.",
+         QuotePlanChangeIn, quote_plan_change, False),
+        ("propose_plan_change",
+         "Prepare a membership change for the customer to APPROVE with a tap. Changes nothing until they approve. 'renewal' saves it for next renewal (editable any time); 'now' needs payment.",
+         QuotePlanChangeIn, propose_plan_change, True),
         ("shortlist_market_option",
          "When the customer picks an option, hand it to the TezHelp team to verify and quote. Needs an existing request_id (create_request first). "
          "This books nothing and spends nothing.",

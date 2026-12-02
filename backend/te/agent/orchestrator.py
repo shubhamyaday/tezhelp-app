@@ -42,12 +42,13 @@ class TurnResult:
     actions: list[dict] = field(default_factory=list)
     links: list[dict] = field(default_factory=list)
     options: list[dict] = field(default_factory=list)
+    proposals: list[dict] = field(default_factory=list)
     message_id: str | None = None
     degraded: bool = False
 
     def as_dict(self) -> dict:
         return {"conversation_id": self.conversation_id, "reply": self.reply, "requests": self.requests,
-                "actions": self.actions, "links": self.links, "options": self.options, "message_id": self.message_id, "degraded": self.degraded}
+                "actions": self.actions, "links": self.links, "options": self.options, "proposals": self.proposals, "message_id": self.message_id, "degraded": self.degraded}
 
 
 def _norm_number(s: str) -> str:
@@ -139,6 +140,7 @@ class Orchestrator:
         cards: dict[str, dict] = {}
         links: dict[str, dict] = {}
         options: dict[str, dict] = {}
+        proposals: dict[str, dict] = {}
         reply, degraded = "", False
 
         try:
@@ -157,6 +159,7 @@ class Orchestrator:
                     self._collect_cards(out, cards)
                     self._collect_links(out, links)
                     self._collect_options(out, options)
+                    self._collect_proposals(out, proposals)
                     results.append({"type": "tool_result", "tool_use_id": u["id"],
                                     "content": json.dumps(out, default=str, ensure_ascii=False),
                                     "is_error": not out["ok"]})
@@ -181,13 +184,13 @@ class Orchestrator:
 
         conv["transcript"].append({"role": "assistant", "text": reply, "at": now(), "channel": channel})
         payload = {"reply": reply, "requests": list(cards.values()), "actions": actions, "links": list(links.values()),
-                   "options": list(options.values())}
+                   "options": list(options.values()), "proposals": list(proposals.values())}
         if message_id:
             conv["processed"][message_id] = payload
             while len(conv["processed"]) > 20:
                 conv["processed"].pop(next(iter(conv["processed"])))
         await self._store.save(conv)
-        return TurnResult(cid, reply, payload["requests"], actions, payload["links"], payload["options"], message_id, degraded)
+        return TurnResult(cid, reply, payload["requests"], actions, payload["links"], payload["options"], payload["proposals"], message_id, degraded)
 
     @staticmethod
     def _append_user_text(messages: list[dict], text: str) -> None:
@@ -249,6 +252,13 @@ class Orchestrator:
             for o in out["data"]["options"]:
                 if isinstance(o, dict) and o.get("option_id"):
                     options[o["option_id"]] = o
+
+    @staticmethod
+    def _collect_proposals(out: dict, proposals: dict) -> None:
+        """Approval cards come only from stored proposals returned by propose_booking / propose_plan_change."""
+        if out["ok"] and isinstance(out["data"].get("proposal"), dict) and out["data"]["proposal"].get("proposal_id"):
+            p = out["data"]["proposal"]
+            proposals[p["proposal_id"]] = p
 
     @staticmethod
     def _collect_links(out: dict, links: dict) -> None:

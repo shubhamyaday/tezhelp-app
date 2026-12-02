@@ -100,6 +100,12 @@ export default function MyHome() {
           </Card>
         ) : null}
 
+        <Card tone="sage" style={{ gap: space.xs }} testID="home-customise-card">
+          <T v="h3">Match your plan to your home</T>
+          <T v="small" color={colors.muted}>See what your membership covers against your bathrooms and kitchens, add units or change how often. Changes apply from your next renewal, or add them now.</T>
+          <Button small title="Customise my plan" onPress={() => router.push("/customize-plan" as any)} testID="home-customise-button" />
+        </Card>
+
         {d.visit_tasks.length ? (
           <Section title="Next steps">
             {d.visit_tasks.map((t: any) => (

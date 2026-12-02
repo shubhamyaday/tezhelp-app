@@ -26,6 +26,7 @@ try:
     from backend.membership_engine import activate_membership, membership_router
     from backend.te.routes import include_te, te_deliver_reminders, te_startup
     from backend.home_engine import home_loop_pass, include_home
+    from backend.home_plan import apply_addon_order, home_plan_router
     from backend.booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
                                         propose_series_visits, recurring_info, series_router)
     from backend.home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
@@ -40,6 +41,7 @@ except ModuleNotFoundError:
     from membership_engine import activate_membership, membership_router
     from te.routes import include_te, te_deliver_reminders, te_startup
     from home_engine import home_loop_pass, include_home
+    from home_plan import apply_addon_order, home_plan_router
     from booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
                                 propose_series_visits, recurring_info, series_router)
     from home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
@@ -567,6 +569,9 @@ async def fulfil_order(order: dict) -> dict:
         if res.modified_count:
             await on_booking_confirmed(b)
         return {"kind": "booking", "booking": b}
+    if order["kind"] == "membership_addon":
+        m = await apply_addon_order(order)
+        return {"kind": "membership_addon", "membership": m}
     m = await activate_membership(order["user_id"], order["intent"], order["id"], "app")
     return {"kind": "membership", "membership": m}
 
@@ -698,6 +703,7 @@ except ModuleNotFoundError:
 app.include_router(partners_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
 app.include_router(series_router)
+app.include_router(home_plan_router)
 include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 

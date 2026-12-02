@@ -218,6 +218,38 @@ export function MembershipsSection({ tick, go }: P) {
   );
 }
 
+/** The rate card behind plan customisation: members' discount and a discount per visit frequency. Service prices are set on each service. */
+function RateCard() {
+  const { colors } = useTheme();
+  const { data, load } = useLoad<any>("/admin/settings", []);
+  const [f, setF] = useState<Record<string, string> | null>(null);
+  const [saving, setSaving] = useState(false);
+  if (!data) return null;
+  const cm = data.custom_membership || {};
+  const freqs: any[] = cm.frequencies || [{ key: "monthly", label: "Once a month", visits_per_month: 1 }, { key: "fortnightly", label: "Every 2 weeks", visits_per_month: 2 }, { key: "weekly", label: "Every week", visits_per_month: 4 }];
+  const val = (k: string, d: any) => (f && k in f ? f[k] : String(d ?? 0));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = { ...cm, member_discount_pct: Number(val("member", cm.member_discount_pct ?? 10)) || 0,
+        frequencies: freqs.map((x) => ({ ...x, discount_pct: Number(val(`f-${x.key}`, x.discount_pct ?? 0)) || 0 })) };
+      await api("/admin/settings", { method: "PUT", body: { custom_membership: next } });
+      toast("Rate card saved");
+      setF(null);
+      load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setSaving(false); }
+  };
+  return (
+    <Card style={{ gap: space.sm }} testID="admin-rate-card">
+      <T v="h3">Customisation rate card</T>
+      <T v="caption" color={colors.muted}>When a member adds units or visits to their plan, each extra unit is priced from the service price (or its member price), less these discounts. Set to 0 for none.</T>
+      <Input testID="rate-member-discount" label="Member discount % on extras" value={val("member", cm.member_discount_pct ?? 10)} keyboardType="decimal-pad" onChangeText={(x) => setF({ ...(f || {}), member: x })} />
+      {freqs.map((x) => <Input key={x.key} testID={`rate-freq-${x.key}`} label={`${x.label} (${x.visits_per_month} visit/month): extra discount %`} value={val(`f-${x.key}`, x.discount_pct ?? 0)} keyboardType="decimal-pad" onChangeText={(v) => setF({ ...(f || {}), [`f-${x.key}`]: v })} />)}
+      {f ? <Button small title="Save rate card" loading={saving} onPress={save} testID="rate-save" /> : null}
+    </Card>
+  );
+}
+
 /** Membership plans: create, edit, publish. Each plan opens the structured editor at /admin/plan. */
 function PlansPanel({ tick }: P) {
   const { colors } = useTheme();
@@ -231,6 +263,7 @@ function PlansPanel({ tick }: P) {
     <View style={{ gap: space.md }}>
       <Button icon="plus" title="Create membership plan" onPress={() => router.push("/admin/plan")} testID="admin-plan-create-button" />
       <T v="caption" color={colors.muted}>Published plans appear to customers and are compared side by side. Drafts stay hidden.</T>
+      <RateCard />
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="badge-check" title="No plans yet" /> : data.map((x) => {
         const members = (counts || []).filter((m) => m.plan_id === x.id).length;
         const tier = x.home?.tier;

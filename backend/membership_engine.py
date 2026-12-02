@@ -246,6 +246,14 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
              "$push": {"renewal_order_ids": order_id, "history": {"at": now_iso(), "event": f"renewed until {new_end}"}}})
         if res.modified_count:
             await notify(user_id, "membership", "Membership renewed", f"{q['name']} is renewed until {new_end}.", "/(tabs)/membership")
+            try:
+                try:
+                    from backend.home_plan import on_membership_renewed
+                except ModuleNotFoundError:
+                    from home_plan import on_membership_renewed
+                await on_membership_renewed(await db.memberships.find_one({"id": m["id"]}, {"_id": 0}))
+            except Exception as e:  # never undo a verified renewal
+                logger.error(f"customisation billing failed for {m['id']}: {e}")
         return clean(await db.memberships.find_one({"id": m["id"]}))
     start = today_ist()
     plan = await db.plans.find_one({"id": q["plan_id"]}, {"_id": 0}) if q["plan_id"] else {}
