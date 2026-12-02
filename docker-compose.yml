@@ -1,0 +1,16 @@
+# Run the whole backend on any machine:  cp backend/.env.example backend/.env  (fill it in)  &&  docker compose up -d
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: ["mongo_data:/data/db"]
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+    depends_on: [mongo]
+    ports: ["8001:8001"]
+volumes:
+  mongo_data:

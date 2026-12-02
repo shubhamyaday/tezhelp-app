@@ -751,19 +751,26 @@ async def startup():
         await ensure_home_plan_drafts()
     except Exception as e:
         logger.error(f"home plan drafts failed: {e}")
-    try:
-        await run_in_threadpool(init_storage)
-    except Exception as e:
-        logger.error(f"object storage init failed: {e}")
-    app.state.reminder_task = asyncio.create_task(reminder_loop())
-    app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
-    app.state.vendor_agent_task = asyncio.create_task(agent_loop())
-    app.state.partner_job_task = asyncio.create_task(partner_job_loop())
+    if os.environ.get("STORAGE_BACKEND", "emergent").strip().lower() == "emergent":
+        try:
+            await run_in_threadpool(init_storage)
+        except Exception as e:
+            logger.error(f"object storage init failed: {e}")
+    # The reminder, vendor-job, partner-job and Tez-agent loops run inside this process. Run them on exactly one instance:
+    # set BACKGROUND_JOBS=false on any extra copies of the backend.
+    if os.environ.get("BACKGROUND_JOBS", "true").strip().lower() not in ("0", "false", "no", "off"):
+        app.state.reminder_task = asyncio.create_task(reminder_loop())
+        app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
+        app.state.vendor_agent_task = asyncio.create_task(agent_loop())
+        app.state.partner_job_task = asyncio.create_task(partner_job_loop())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    app.state.reminder_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await app.state.reminder_task
+    for name in ("reminder_task", "vendor_job_task", "vendor_agent_task", "partner_job_task"):
+        task = getattr(app.state, name, None)
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
     client.close()

@@ -5,11 +5,14 @@ import * as ExpoLinking from "expo-linking";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/auth";
+import { BACKEND_URL } from "@/src/api";
 import { Button, toast } from "@/src/ui";
 
 WebBrowser.maybeCompleteAuthSession();
 
-const AUTH_URL = "https://auth.emergentagent.com/?redirect=";
+// Set EXPO_PUBLIC_GOOGLE_AUTH=own when the backend has GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REDIRECT_URI, to sign in through your own
+// Google project instead of Emergent's. Left unset, nothing changes.
+const AUTH_URL = process.env.EXPO_PUBLIC_GOOGLE_AUTH === "own" ? `${BACKEND_URL}/api/auth/google/start?redirect=` : "https://auth.emergentagent.com/?redirect=";
 const extract = (url?: string | null) => url?.match(/[?#&]session_id=([^&#]+)/)?.[1] ?? null;
 
 // Google sign-in for both "Log in" and "Create account": a known email signs in, a new one continues to the profile step.

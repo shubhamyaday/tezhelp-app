@@ -1,4 +1,12 @@
-"""Admin image uploads (service posters etc.) stored in Emergent Object Storage, cropped to 16:9 and served publicly."""
+"""Image uploads (service posters, profile and job photos), cropped and served publicly.
+
+Where the bytes live is chosen by STORAGE_BACKEND:
+  emergent (default)  Emergent Object Storage, as before
+  s3                  any S3-compatible store: AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO
+                      (S3_BUCKET, S3_REGION, S3_ENDPOINT_URL for non-AWS, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY)
+Every upload records which store holds it (`storage` on its db.uploads row; no field means emergent), so files in both
+stores keep working while you move. scripts/migration/copy_uploads.py copies the old ones across.
+"""
 import io
 import os
 
@@ -43,6 +51,58 @@ def _request(method: str, path: str, **kw) -> requests.Response:
     return r
 
 
+# ------------------------------------------------------------------ storage backends
+def storage_backend() -> str:
+    return (os.environ.get("STORAGE_BACKEND") or "emergent").strip().lower()
+
+
+_s3 = None
+
+
+def _s3_client():
+    global _s3
+    if _s3 is None:
+        import boto3
+        _s3 = boto3.client("s3", region_name=os.environ.get("S3_REGION") or None, endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None,
+                           aws_access_key_id=os.environ.get("S3_ACCESS_KEY_ID") or None, aws_secret_access_key=os.environ.get("S3_SECRET_ACCESS_KEY") or None)
+    return _s3
+
+
+class StorageError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def put_object(store: str, path: str, data: bytes, content_type: str) -> str:
+    """Save bytes; returns the path the store used. Blocking: call from a thread."""
+    if store == "s3":
+        try:
+            _s3_client().put_object(Bucket=os.environ["S3_BUCKET"], Key=path, Body=data, ContentType=content_type, CacheControl="public, max-age=31536000, immutable")
+        except Exception as e:  # noqa: BLE001
+            raise StorageError(502, f"s3 put failed: {e}")
+        return path
+    r = _request("PUT", path, headers={"Content-Type": content_type}, data=data)
+    if r.status_code == 402:
+        raise StorageError(402, "Storage credits are exhausted. Please top up and try again.")
+    if not r.ok:
+        raise StorageError(502, f"emergent put failed {r.status_code}: {r.text[:200]}")
+    return r.json().get("path", path)
+
+
+def get_object(store: str, path: str) -> bytes:
+    """Fetch bytes. Blocking: call from a thread."""
+    if store == "s3":
+        try:
+            return _s3_client().get_object(Bucket=os.environ["S3_BUCKET"], Key=path)["Body"].read()
+        except Exception as e:  # noqa: BLE001
+            raise StorageError(502, f"s3 get failed: {e}")
+    r = _request("GET", path)
+    if not r.ok:
+        raise StorageError(502, f"emergent get failed {r.status_code}")
+    return r.content
+
+
 def to_poster(raw: bytes, shape: str = "poster") -> bytes:
     """poster: centre-crop 16:9 (1600x900); square: profile photo 600x600; photo: keep ratio, max 1600px."""
     try:
@@ -68,13 +128,15 @@ async def store_image(file: UploadFile, owner: dict, shape: str) -> dict:
     admin = owner
     fid = uid()
     path = f"{APP_NAME}/uploads/{admin['id']}/{fid}.jpg"
-    r = await run_in_threadpool(_request, "PUT", path, headers={"Content-Type": "image/jpeg"}, data=data)
-    if r.status_code == 402:
-        raise HTTPException(402, "Storage credits are exhausted. Please top up and try again.")
-    if not r.ok:
-        logger.error(f"upload failed {r.status_code}: {r.text[:200]}")
+    store = storage_backend()
+    try:
+        saved = await run_in_threadpool(put_object, store, path, data, "image/jpeg")
+    except StorageError as e:
+        if e.status == 402:
+            raise HTTPException(402, str(e))
+        logger.error(f"upload failed: {e}")
         raise HTTPException(502, "Upload failed. Please try again.")
-    await db.uploads.insert_one({"id": fid, "path": r.json().get("path", path), "owner_id": admin["id"], "content_type": "image/jpeg",
+    await db.uploads.insert_one({"id": fid, "path": saved, "storage": store, "owner_id": admin["id"], "content_type": "image/jpeg",
                                  "original_name": file.filename, "size": len(data), "created_at": now_iso()})
     return {"id": fid, "url": f"/api/files/{fid}"}
 
@@ -92,7 +154,8 @@ async def get_file(fid: str):
     doc = await db.uploads.find_one({"id": fid, "deleted": {"$ne": True}})
     if not doc:
         raise HTTPException(404, "Not found")
-    r = await run_in_threadpool(_request, "GET", doc["path"])
-    if not r.ok:
+    try:
+        body = await run_in_threadpool(get_object, doc.get("storage") or "emergent", doc["path"])
+    except StorageError:
         raise HTTPException(502, "Could not load image")
-    return Response(r.content, media_type=doc["content_type"], headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return Response(body, media_type=doc["content_type"], headers={"Cache-Control": "public, max-age=31536000, immutable"})

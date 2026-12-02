@@ -1,9 +1,9 @@
-"""Authentication: mobile/email + 4-digit PIN, Google sign-in (Emergent-managed), activation & reset codes.
+"""Authentication: mobile/email + 4-digit PIN, Google sign-in (our own, or Emergent-managed until you switch), activation & reset codes.
 Sessions stay valid until the user signs out (logout bumps session_version, which revokes every token)."""
 import os
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
@@ -122,15 +122,107 @@ class GoogleIn(BaseModel):
     session_id: str = Field(min_length=6, max_length=512)
 
 
+# ------------------------------------------------------------------ Google sign-in without Emergent
+# The app sends the person to /auth/google/start, Google sends them back to /auth/google/callback, and the callback hands the app
+# a one-time `session_id` on its own redirect address. The app then posts that to /auth/google exactly as it does today.
+# Turned on by GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REDIRECT_URI (https://<your api>/api/auth/google/callback).
+# GOOGLE_ALLOWED_REDIRECTS is a comma list of prefixes the app may be sent back to, e.g. "https://app.tezhelp.com/,tez://".
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_SESSION_MINUTES = 5
+
+
+def google_configured() -> bool:
+    return all(os.environ.get(k) for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"))
+
+
+def _allowed_redirect(url: str) -> bool:
+    prefixes = [p.strip() for p in (os.environ.get("GOOGLE_ALLOWED_REDIRECTS") or "tez://").split(",") if p.strip()]
+    return any(url.startswith(p) for p in prefixes) and "\n" not in url and "\r" not in url
+
+
+def _with_param(url: str, key: str, value: str) -> str:
+    frag = ""
+    if "#" in url:
+        url, frag = url.split("#", 1)
+        frag = "#" + frag
+    return f"{url}{'&' if '?' in url else '?'}{key}={value}{frag}"
+
+
+async def _google_verify_id_token(id_token: str) -> dict:
+    """Checks Google's signature, audience and expiry. Blocking network fetch of Google's keys, so run in a thread."""
+    def check():
+        from google.auth.transport import requests as g_requests
+        from google.oauth2 import id_token as g_id
+        return g_id.verify_oauth2_token(id_token, g_requests.Request(), os.environ["GOOGLE_CLIENT_ID"])
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(check)
+
+
+@auth_router.get("/auth/google/start")
+async def google_start(redirect: str, request: Request):
+    from fastapi.responses import RedirectResponse
+    rate_limit(request, "google_start", 60)
+    if not google_configured():
+        raise HTTPException(404, "Google sign-in is not set up on this server")
+    if not _allowed_redirect(redirect):
+        raise HTTPException(400, "That return address is not allowed")
+    state = make_token({"purpose": "google_state", "redirect": redirect, "n": secrets.token_urlsafe(8)}, 10)
+    q = httpx.QueryParams({"client_id": os.environ["GOOGLE_CLIENT_ID"], "redirect_uri": os.environ["GOOGLE_REDIRECT_URI"], "response_type": "code",
+                           "scope": "openid email profile", "state": state, "prompt": "select_account"})
+    return RedirectResponse(f"{GOOGLE_AUTH_URL}?{q}", status_code=302)
+
+
+@auth_router.get("/auth/google/callback")
+async def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    from fastapi.responses import RedirectResponse
+    rate_limit(request, "google_cb", 60)
+    try:
+        st = read_token(state, "google_state")
+    except HTTPException:
+        raise HTTPException(400, "This sign-in link expired. Please try again.")
+    back = st["redirect"]
+    if not _allowed_redirect(back):
+        raise HTTPException(400, "That return address is not allowed")
+    if error or not code:
+        return RedirectResponse(_with_param(back, "google_error", "cancelled"), status_code=302)
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.post(GOOGLE_TOKEN_URL, data={"code": code, "client_id": os.environ["GOOGLE_CLIENT_ID"], "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+                                                 "redirect_uri": os.environ["GOOGLE_REDIRECT_URI"], "grant_type": "authorization_code"})
+    if r.status_code != 200 or not r.json().get("id_token"):
+        return RedirectResponse(_with_param(back, "google_error", "failed"), status_code=302)
+    try:
+        claims = await _google_verify_id_token(r.json()["id_token"])
+    except Exception:  # noqa: BLE001
+        return RedirectResponse(_with_param(back, "google_error", "failed"), status_code=302)
+    if not claims.get("email") or not claims.get("email_verified"):
+        return RedirectResponse(_with_param(back, "google_error", "unverified"), status_code=302)
+    sid = secrets.token_urlsafe(32)
+    await db.google_sessions.insert_one({"id": sid, "email": claims["email"], "name": claims.get("name", ""), "used": False,
+                                         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=GOOGLE_SESSION_MINUTES)).isoformat()})
+    return RedirectResponse(_with_param(back, "session_id", sid), status_code=302)
+
+
+async def _claim_google_session(sid: str) -> Optional[dict]:
+    """One use only. Returns None if it isn't one of ours, or was already used, or expired."""
+    now = datetime.now(timezone.utc).isoformat()
+    row = await db.google_sessions.find_one_and_update({"id": sid, "used": False, "expires_at": {"$gt": now}}, {"$set": {"used": True, "used_at": now}})
+    return {"email": row["email"], "name": row.get("name", "")} if row else None
+
+
 @auth_router.post("/auth/google")
 async def google_auth(body: GoogleIn, request: Request):
-    """Exchanges the one-time Emergent session_id. Known email -> signed in; new email -> profile step."""
+    """Exchanges the one-time session_id from our own Google flow (or, until you switch, Emergent's). Known email -> signed in; new email -> profile step."""
     rate_limit(request, "google", 30)
-    async with httpx.AsyncClient(timeout=15) as client:
-        r = await client.get("https://api.emergent.sh/auth/v1/env/oauth/session-data", headers={"X-Session-ID": body.session_id})
-    if r.status_code != 200:
-        raise HTTPException(401, "Google sign-in expired. Please try again.")
-    data = r.json()
+    data = await _claim_google_session(body.session_id)
+    if data is None and await db.google_sessions.find_one({"id": body.session_id}):
+        raise HTTPException(401, "Google sign-in expired. Please try again.")      # ours, but already used or out of time
+    if data is None:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.get("https://api.emergent.sh/auth/v1/env/oauth/session-data", headers={"X-Session-ID": body.session_id})
+        if r.status_code != 200:
+            raise HTTPException(401, "Google sign-in expired. Please try again.")
+        data = r.json()
     email = normalize_email(data.get("email"))
     if not email:
         raise HTTPException(401, "Google did not share an email address")
