@@ -5,6 +5,9 @@ import { useRouter } from "expo-router";
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
+import { Split, Table } from "@/src/admin/split";
+import { BookingDetail } from "@/app/admin/booking/[id]";
+import { CustomerDetail } from "@/app/admin/customer/[id]";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 type P = { tick: number; go: (s: string) => void };
@@ -99,6 +102,23 @@ export function BookingsSection({ tick }: P) {
   const [who, setWho] = useState("");
   const [q, setQ] = useState("");
   const { data, error, load } = useLoad<any[]>(`/admin/bookings?status=${status}&type=${type}&who=${who}&q=${encodeURIComponent(q)}`, [tick, status, type, who, q]);
+  const wide = useWide();
+  const [sel, setSel] = useState<any>(null);
+  const bookingTable = data && data.length ? (
+    <Table
+      rows={data}
+      selectedId={sel?.id}
+      onSelect={setSel}
+      edge={(b) => b.member}
+      cols={[
+        { key: "svc", label: "Booking", flex: 1.6, render: (b) => <View style={{ gap: 2 }}><T v="body" weight="semibold">{b.service_name}</T><T v="caption" color={colors.muted}>{b.code}</T></View> },
+        { key: "cust", label: "Customer", flex: 1.6, render: (b) => <View style={{ gap: 4, alignItems: "flex-start" }}><T v="body">{b.customer_name}</T>{b.member ? <MemberTag /> : <T v="caption" color={colors.muted}>Regular customer</T>}</View> },
+        { key: "when", label: "When", flex: 1.3, render: (b) => <View style={{ gap: 2 }}><T v="small">{fmtDate(b.date)}</T><T v="caption" color={colors.muted}>{fmtSlot(b.slot)}</T></View> },
+        { key: "amt", label: "Amount", flex: 0.9, render: (b) => <View style={{ gap: 2 }}><T v="small" weight="semibold">{money(b.total)}</T><T v="caption" color={colors.muted}>{b.type === "membership" ? "Membership" : "Paid"}</T></View> },
+        { key: "st", label: "Status", flex: 1, render: (b) => <Badge status={b.status} /> },
+      ]}
+    />
+  ) : null;
   return (
     <View style={{ gap: space.md }}>
       <Input testID="admin-bookings-search" placeholder="Search booking ID, name or mobile" value={q} onChangeText={setQ} />
@@ -109,7 +129,9 @@ export function BookingsSection({ tick }: P) {
         <Chip label="Members only" selected={who === "member"} onPress={() => setWho(who === "member" ? "" : "member")} testID="admin-bookings-who-member" />
         <Chip label="Non-members" selected={who === "normal"} onPress={() => setWho(who === "normal" ? "" : "normal")} testID="admin-bookings-who-normal" />
       </ScrollView>
-      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty title="No bookings found" /> : data.map((b) => (
+      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty title="No bookings found" /> : wide ? (
+        <Split list={bookingTable} detail={sel ? <BookingDetail key={sel.id} id={sel.id} embedded /> : null} onClose={() => setSel(null)} title={sel ? `${sel.code} · ${sel.service_name}` : ""} />
+      ) : data.map((b) => (
         <Card key={b.id} testID={`admin-booking-${b.id}`} onPress={() => router.push(`/admin/booking/${b.id}`)} style={{ gap: 4, ...memberEdge(b.member, colors.brandPrimary) }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}>
             <T v="h3" style={{ flex: 1 }}>{b.code} · {b.service_name}</T>
@@ -136,6 +158,22 @@ export function CustomersSection({ tick }: P) {
   const [status, setStatus] = useState("");
   const [who, setWho] = useState("");
   const { data, error, load } = useLoad<any[]>(`/admin/customers?q=${encodeURIComponent(q)}&status=${status}&who=${who}`, [tick, q, status, who]);
+  const wide = useWide();
+  const [sel, setSel] = useState<any>(null);
+  const customerTable = data && data.length ? (
+    <Table
+      rows={data}
+      selectedId={sel?.id}
+      onSelect={setSel}
+      edge={(u) => !!u.membership}
+      cols={[
+        { key: "name", label: "Customer", flex: 1.6, render: (u) => <View style={{ gap: 2 }}><T v="body" weight="semibold">{u.name}</T><T v="caption" color={colors.muted}>{u.mobile}</T></View> },
+        { key: "plan", label: "Plan", flex: 2.2, render: (u) => (u.membership ? <MemberTag plan={u.membership.plan} /> : <T v="caption" color={colors.muted}>Regular customer</T>) },
+        { key: "src", label: "Source", flex: 1, render: (u) => <T v="small" color={colors.muted}>{u.source || "—"}</T> },
+        { key: "st", label: "Status", flex: 1, render: (u) => <Badge status={u.status} /> },
+      ]}
+    />
+  ) : null;
   return (
     <View style={{ gap: space.md }}>
       <Input testID="admin-customers-search" placeholder="Search name or mobile" value={q} onChangeText={setQ} />
@@ -144,7 +182,9 @@ export function CustomersSection({ tick }: P) {
         <Chip label="Members" selected={who === "member"} onPress={() => setWho(who === "member" ? "" : "member")} testID="admin-customers-who-member" />
         <Chip label="Non-members" selected={who === "normal"} onPress={() => setWho(who === "normal" ? "" : "normal")} testID="admin-customers-who-normal" />
       </ScrollView>
-      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="users" title="No customers yet" /> : data.map((u) => (
+      {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="users" title="No customers yet" /> : wide ? (
+        <Split list={customerTable} detail={sel ? <CustomerDetail key={sel.id} id={sel.id} embedded /> : null} onClose={() => setSel(null)} title={sel?.name || ""} />
+      ) : data.map((u) => (
         <Card key={u.id} testID={`admin-customer-${u.id}`} onPress={() => router.push(`/admin/customer/${u.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md, ...memberEdge(!!u.membership, colors.brandPrimary) }}>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="h3">{u.name}</T>

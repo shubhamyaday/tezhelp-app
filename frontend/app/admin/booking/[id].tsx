@@ -12,10 +12,15 @@ import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, Sheet, T, 
 import { PriceBreakdown } from "../../booking/[serviceId]";
 
 export default function AdminBooking() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <BookingDetail id={id} />;
+}
+
+/** The booking page body. `embedded` drops the screen header so it can sit in the desktop side panel. */
+export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
   const [b, setB] = useState<any>(null);
   const [error, setError] = useState("");
   const [assign, setAssign] = useState("");
@@ -45,13 +50,13 @@ export default function AdminBooking() {
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
-  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Booking" /><ErrorView message={error} onRetry={load} /></View>;
-  if (!b) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Booking" /><Loading /></View>;
+  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}>{embedded ? null : <Header title="Booking" />}<ErrorView message={error} onRetry={load} /></View>;
+  if (!b) return <View style={{ flex: 1, backgroundColor: colors.surface }}>{embedded ? null : <Header title="Booking" />}<Loading /></View>;
   const active = ["confirmed", "in_progress"].includes(b.status);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title={b.code} subtitle={b.service_name} />
+      {embedded ? null : <Header title={b.code} subtitle={b.service_name} />}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
         <Card style={{ gap: space.sm }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T v="h3">{fmtDate(b.date)} · {fmtSlot(b.slot)}</T><Badge status={b.status} testID="admin-booking-status" /></View>

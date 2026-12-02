@@ -11,10 +11,15 @@ import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, PhoneInput, Row, Sheet, T, toast } from "@/src/ui";
 
 export default function AdminCustomer() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <CustomerDetail id={id} />;
+}
+
+/** The customer page body. `embedded` drops the screen header so it can sit in the desktop side panel. */
+export function CustomerDetail({ id, embedded }: { id: string; embedded?: boolean }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState("");
   const [edit, setEdit] = useState<any>(null);
@@ -63,13 +68,13 @@ export default function AdminCustomer() {
     try { await api(`/admin/households/${hid}/change/${decision}`, { method: "POST" }); toast(`Change ${decision}d`); load(); } catch (e: any) { toast(e.message, "error"); }
   };
 
-  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Customer" /><ErrorView message={error} onRetry={load} /></View>;
-  if (!d) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Customer" /><Loading /></View>;
+  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}>{embedded ? null : <Header title="Customer" />}<ErrorView message={error} onRetry={load} /></View>;
+  if (!d) return <View style={{ flex: 1, backgroundColor: colors.surface }}>{embedded ? null : <Header title="Customer" />}<Loading /></View>;
   const c = d.customer;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title={c.name} subtitle={c.mobile} />
+      {embedded ? null : <Header title={c.name} subtitle={c.mobile} />}
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
         <Card style={{ gap: space.sm }} testID="admin-customer-profile">
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T v="h3">Profile</T><Badge status={c.status} testID="admin-customer-status" /></View>
