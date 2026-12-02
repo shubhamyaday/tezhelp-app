@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Tez",
-    "slug": "frontend",
+    "slug": "tezhelp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -55,6 +55,11 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e40a3bc5-5eca-45f2-b9ee-f5a155e74c50"
+      }
     }
   }
 }
