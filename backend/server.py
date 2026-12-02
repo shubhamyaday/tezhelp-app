@@ -761,7 +761,11 @@ async def startup():
             logger.error(f"object storage init failed: {e}")
     # The reminder, vendor-job, partner-job and Tez-agent loops run inside this process. Run them on exactly one instance:
     # set BACKGROUND_JOBS=false on any extra copies of the backend.
-    if os.environ.get("BACKGROUND_JOBS", "true").strip().lower() not in ("0", "false", "no", "off"):
+    # Unset means on. A value that is not clearly "true" (a typo like "fasle") turns them OFF: failing quiet is safer than acting on live data twice.
+    _bj = os.environ.get("BACKGROUND_JOBS")
+    if _bj is not None and _bj.strip().lower() not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
+        logger.error(f"BACKGROUND_JOBS={_bj!r} is not recognised; background jobs are OFF. Use true or false.")
+    if _bj is None or _bj.strip().lower() in ("1", "true", "yes", "on"):
         app.state.reminder_task = asyncio.create_task(reminder_loop())
         app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
         app.state.vendor_agent_task = asyncio.create_task(agent_loop())
