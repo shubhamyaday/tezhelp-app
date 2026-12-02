@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
+import { useWide } from "@/src/useWide";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 type P = { tick: number; go: (s: string) => void };
@@ -22,8 +23,9 @@ export function useLoad<T>(path: string, deps: any[]) {
 function Stat({ label, value, tone, testID }: { label: string; value: string | number; tone?: "brand" | "sage"; testID?: string }) {
   const { colors } = useTheme();
   const brand = tone === "brand";
+  const wide = useWide();
   return (
-    <View testID={testID} style={{ width: "48%", padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: brand ? colors.brandPrimary : colors.border, backgroundColor: brand ? colors.brandPrimary : tone === "sage" ? colors.surfaceTertiary : colors.surfaceSecondary, gap: 2 }}>
+    <View testID={testID} style={{ width: wide ? "23.5%" : "48%", padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: brand ? colors.brandPrimary : colors.border, backgroundColor: brand ? colors.brandPrimary : tone === "sage" ? colors.surfaceTertiary : colors.surfaceSecondary, gap: 2 }}>
       <T v="caption" color={brand ? colors.onBrand : colors.muted}>{label}</T>
       <T v="h1" color={brand ? colors.onBrand : colors.onSurface}>{value}</T>
     </View>

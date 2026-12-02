@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -15,6 +15,7 @@ import { queryClient } from "@/src/query-client";
 import { colors } from "@/src/theme";
 import { Button, Sheet, T, ToastHost } from "@/src/ui";
 import { storage } from "@/src/utils/storage";
+import { useWide } from "@/src/useWide";
 
 LogBox.ignoreAllLogs(true);
 
@@ -62,6 +63,20 @@ function PushHandlers() {
   );
 }
 
+/** On a desktop browser the customer app is held at phone width in the middle of the page; the admin dashboard uses the full window. */
+function WebFrame({ children }: { children: React.ReactNode }) {
+  const wide = useWide(700);
+  const path = usePathname();
+  if (!wide) return <>{children}</>;
+  if (path === "/admin" || path === "/admin/") return <>{children}</>;
+  const admin = path.startsWith("/admin");
+  return (
+    <View style={{ flex: 1, backgroundColor: "#E9EEEA", alignItems: "center" }}>
+      <View style={{ flex: 1, width: "100%", maxWidth: admin ? 900 : 480, backgroundColor: colors.surface, ...(admin ? {} : { borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border }) }}>{children}</View>
+    </View>
+  );
+}
+
 export default function RootLayout() {
   const [loaded] = useFonts({
     "PJS-Regular": require("../assets/fonts/PlusJakartaSans-Regular.ttf"),
@@ -77,7 +92,9 @@ export default function RootLayout() {
           <QueryClientProvider client={queryClient}>
             <KeyboardProvider>
               <AuthProvider>
-                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }} />
+                <WebFrame>
+                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }} />
+                </WebFrame>
                 <PushHandlers />
                 <ToastHost />
               </AuthProvider>

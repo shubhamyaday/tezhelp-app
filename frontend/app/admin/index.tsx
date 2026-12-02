@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,8 +9,15 @@ import { ImportSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
 import { TeSection } from "@/src/admin/te";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
-import { space, useTheme } from "@/src/theme";
+import { radius, space, useTheme } from "@/src/theme";
+import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
+
+const DESK_GROUPS: [string, string[]][] = [
+  ["Operate", ["overview", "bookings", "customers", "partners", "homes", "te"]],
+  ["Money", ["revenue", "memberships", "reviews"]],
+  ["Setup", ["catalog", "import", "tez"]],
+];
 
 const SECTIONS = [
   ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
@@ -22,14 +29,73 @@ export default function Admin() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, ready, signOut } = useAuth();
+  const wide = useWide();
   const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("overview");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => setTick((t) => t + 1), []));
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
-  if (user?.role !== "admin") return <Redirect href="/(tabs)/home" />;
+  if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/admin" } }} />;
+  if (user.role !== "admin") return <Redirect href="/(tabs)/home" />;
   const props = { tick, go: setSection as any };
+
+  const label = (k: string) => SECTIONS.find(([x]) => x === k)?.[1] ?? k;
+  const content = (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.lg, paddingBottom: insets.bottom + space.xxl, ...(wide ? { padding: space.xl, paddingTop: space.xl, maxWidth: 1180, width: "100%", alignSelf: "center" } : {}) }}
+      refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}
+    >
+      {wide ? <T v="h1">{label(section)}</T> : null}
+      {section === "overview" ? <Overview {...props} /> : null}
+      {section === "revenue" ? <RevenueSection {...props} /> : null}
+      {section === "partners" ? <PartnersSection {...props} /> : null}
+      {section === "reviews" ? <ReviewsSection {...props} /> : null}
+      {section === "bookings" ? <BookingsSection {...props} /> : null}
+      {section === "customers" ? <CustomersSection {...props} /> : null}
+      {section === "memberships" ? <MembershipsSection {...props} /> : null}
+      {section === "catalog" ? <CatalogSection {...props} /> : null}
+      {section === "import" ? <ImportSection {...props} /> : null}
+      {section === "homes" ? <HomesSection {...props} /> : null}
+      {section === "te" ? <TeSection {...props} /> : null}
+      {section === "tez" ? <TezSection {...props} /> : null}
+    </ScrollView>
+  );
+
+  if (wide) {
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surface }}>
+        <View style={{ width: 248, backgroundColor: colors.surfaceInverse, paddingVertical: space.xl, paddingHorizontal: space.md, gap: space.xl }}>
+          <View style={{ paddingHorizontal: space.sm, gap: 2 }}>
+            <T v="h2" color={colors.onSurfaceInverse}>TezHelp</T>
+            <T v="caption" color="#9FB5A9">ADMIN DASHBOARD</T>
+          </View>
+          <ScrollView contentContainerStyle={{ gap: space.lg }}>
+            {DESK_GROUPS.map(([group, keys]) => (
+              <View key={group} style={{ gap: 2 }}>
+                <T v="caption" color="#7E968A" style={{ paddingHorizontal: space.sm, paddingBottom: 4 }}>{group.toUpperCase()}</T>
+                {keys.map((k) => {
+                  const on = section === k;
+                  return (
+                    <Pressable key={k} testID={`admin-section-${k}`} onPress={() => setSection(k as any)} style={({ hovered }: any) => ({ paddingVertical: 10, paddingHorizontal: space.sm, borderRadius: radius.md, backgroundColor: on ? colors.brandPrimary : hovered ? "rgba(255,255,255,0.07)" : "transparent" })}>
+                      <T v="body" color={on ? colors.onBrand : "#DCE7E0"} weight={on ? "bold" : "medium"}>{label(k)}</T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </ScrollView>
+          <View style={{ gap: space.sm }}>
+            <T v="small" color="#9FB5A9" numberOfLines={1} style={{ paddingHorizontal: space.sm }}>{user.name || user.mobile || "Admin"}</T>
+            <Button small variant="secondary" title="Open customer app" onPress={() => router.push("/(tabs)/home")} testID="admin-open-app-button" />
+            <Button small variant="danger" title="Log out" onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="admin-logout-button" />
+          </View>
+        </View>
+        <View style={{ flex: 1 }}>{content}</View>
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -46,24 +112,7 @@ export default function Admin() {
           {SECTIONS.map(([k, l]) => <Chip key={k} label={l} selected={section === k} onPress={() => setSection(k)} testID={`admin-section-${k}`} />)}
         </ScrollView>
       </View>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.lg, paddingBottom: insets.bottom + space.xxl }}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}
-      >
-        {section === "overview" ? <Overview {...props} /> : null}
-        {section === "revenue" ? <RevenueSection {...props} /> : null}
-        {section === "partners" ? <PartnersSection {...props} /> : null}
-        {section === "reviews" ? <ReviewsSection {...props} /> : null}
-        {section === "bookings" ? <BookingsSection {...props} /> : null}
-        {section === "customers" ? <CustomersSection {...props} /> : null}
-        {section === "memberships" ? <MembershipsSection {...props} /> : null}
-        {section === "catalog" ? <CatalogSection {...props} /> : null}
-        {section === "import" ? <ImportSection {...props} /> : null}
-        {section === "homes" ? <HomesSection {...props} /> : null}
-        {section === "te" ? <TeSection {...props} /> : null}
-        {section === "tez" ? <TezSection {...props} /> : null}
-      </ScrollView>
+      {content}
     </View>
   );
 }
