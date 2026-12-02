@@ -143,6 +143,34 @@ const RULE_LABEL: Record<string, [string, string]> = {
   complimentary: ["Complimentary service available", "days_after_start"],
 };
 
+function PushCard() {
+  const { colors } = useTheme();
+  const st = useLoad<any>("/admin/push/status", []);
+  const [busy, setBusy] = useState(false);
+  const test = async () => {
+    setBusy(true);
+    try { const r = await api("/admin/push/test", { method: "POST" }); toast(r.message); st.load(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  if (!st.data) return null;
+  const on = st.data.firebase_ready;
+  return (
+    <Card style={{ gap: space.sm }} testID="admin-push-card">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <T v="h3" style={{ flex: 1 }}>Push notifications</T>
+        <Badge label={on ? "Firebase connected" : "Firebase not set up"} status={on ? "active" : "paused"} />
+      </View>
+      {on ? (
+        <>
+          <Row label="Project" value={st.data.project_id} />
+          <Row label="Registered phones" value={String(st.data.devices)} />
+          <Row label="Your phones" value={String(st.data.my_devices)} />
+          <Button small variant="secondary" title="Send a test to my phone" loading={busy} onPress={test} style={{ alignSelf: "flex-start" }} testID="admin-push-test" />
+        </>
+      ) : <T v="small" color={colors.muted}>Add the Firebase service account to the server (FIREBASE_SERVICE_ACCOUNT_JSON) and push notifications start going through Firebase. Until then the old push relay is used. In-app notifications always work.</T>}
+    </Card>
+  );
+}
+
 export function TezSection({ tick }: P) {
   const { colors } = useTheme();
   const s = useLoad<any>("/admin/settings", [tick]);
@@ -183,6 +211,7 @@ export function TezSection({ tick }: P) {
 
   return (
     <View style={{ gap: space.md }}>
+      <PushCard />
       {t.data ? (
         <Card tone="sage" style={{ gap: 2 }} testID="admin-tez-stats">
           <T v="h3">Tez performance</T>

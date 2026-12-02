@@ -28,6 +28,7 @@ INDEXES: dict[str, list[IndexModel]] = {
                IndexModel([("razorpay_order_id", ASCENDING)], unique=True, sparse=True, name="rzp_order")],
     "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time"),
                       IndexModel([("dedupe", ASCENDING)], sparse=True, name="dedupe")],
+    "push_tokens": [IndexModel([("token", ASCENDING)], unique=True, name="token"), IndexModel([("user_id", ASCENDING)], name="user")],
     "tez_messages": [IndexModel([("user_id", ASCENDING), ("created_at", ASCENDING)], name="user_time")],
     "webhook_events": [IndexModel([("event_id", ASCENDING)], unique=True, name="event")],
     "reviews": [IndexModel([("booking_id", ASCENDING)], unique=True, name="booking"), IndexModel([("service_id", ASCENDING), ("status", ASCENDING)], name="svc_status")],

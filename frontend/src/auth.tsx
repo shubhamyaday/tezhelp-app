@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Platform } from "react-native";
 
 import { api, loadToken, saveToken, setUnauthorizedHandler } from "@/src/api";
-import { registerForPush } from "@/src/push";
+import { registerForPush, unregisterPush, watchPushToken } from "@/src/push";
 import { toast } from "@/src/ui";
 
 export type Membership = {
@@ -114,6 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (user && Platform.OS !== "web") registerForPush().catch(() => {});
+    if (user && Platform.OS !== "web") return watchPushToken();
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signIn = useCallback(async (token: string) => {
@@ -122,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    await unregisterPush();
     try {
       await api("/auth/logout", { method: "POST" });
     } catch {}
