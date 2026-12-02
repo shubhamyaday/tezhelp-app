@@ -1,0 +1,8 @@
+# Backend only, using an external database (MongoDB Atlas). MONGO_URL comes from backend/.env.
+#   docker compose -f docker-compose.atlas.yml up -d --build
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    ports: ["127.0.0.1:8001:8001"]
