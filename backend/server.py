@@ -705,11 +705,14 @@ app.include_router(extras_router)
 try:
     from backend.partners import partners_router, auto_assign, recheck_assignment
     from backend.vendors import vendors_router
+    from backend.vendor_ops import ops_router, vendor_job_loop
 except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
     from vendors import vendors_router
+    from vendor_ops import ops_router, vendor_job_loop
 app.include_router(partners_router)
 app.include_router(vendors_router)
+app.include_router(ops_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
 app.include_router(series_router)
 app.include_router(home_plan_router)
@@ -738,6 +741,7 @@ async def startup():
     except Exception as e:
         logger.error(f"object storage init failed: {e}")
     app.state.reminder_task = asyncio.create_task(reminder_loop())
+    app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
 
 
 @app.on_event("shutdown")

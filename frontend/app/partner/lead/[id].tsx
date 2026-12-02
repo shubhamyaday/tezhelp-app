@@ -5,10 +5,15 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
+import SchedulePicker from "@/src/components/SchedulePicker";
 import { LEAD_LABEL } from "@/src/components/VendorHome";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
 
+const fmtWindow = (s: any) => {
+  const f = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+  return `${new Date(s.start_at).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}, ${f(s.start_at)} to ${f(s.end_at)}`;
+};
 const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
 
 export default function VendorLead() {
@@ -23,6 +28,9 @@ export default function VendorLead() {
   const [excl, setExcl] = useState("");
   const [valid, setValid] = useState(48);
   const [otp, setOtp] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [cx, setCx] = useState(false);
+  const [why, setWhy] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
 
@@ -38,7 +46,7 @@ export default function VendorLead() {
 
   const post = async (key: string, path: string, body: any, ok: string) => {
     setBusy(key);
-    try { setL(await api(`/vendor/leads/${id}/${path}`, { method: "POST", body })); toast(ok); setMsg(""); }
+    try { setL(await api(`/vendor/leads/${id}/${path}`, { method: "POST", body })); toast(ok); setMsg(""); setPicking(false); setCx(false); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
@@ -93,6 +101,24 @@ export default function VendorLead() {
           </Card>
         ) : null}
 
+        {l.status === "won" ? (
+          <Card style={{ gap: space.sm }} testID="vendor-schedule">
+            <T v="h3">Visit time</T>
+            {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Propose one.</T>}
+            {l.job?.proposal ? (
+              l.job.proposal.by === "customer" ? (
+                <View style={{ gap: space.sm }} testID="vendor-proposal">
+                  <T>The customer proposed {fmtWindow(l.job.proposal)}.</T>
+                  <View style={{ flexDirection: "row", gap: space.sm }}>
+                    <Button small title="Accept" loading={busy === "ok"} onPress={() => post("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="vendor-proposal-accept" />
+                    <Button small variant="outline" title="Can't do it" loading={busy === "no"} onPress={() => post("no", "schedule/respond", { accept: false }, "Declined. Propose another time.")} />
+                  </View>
+                </View>
+              ) : <T color={colors.muted}>You proposed {fmtWindow(l.job.proposal)}. Waiting for the customer.</T>
+            ) : null}
+            {picking ? <SchedulePicker busy={busy === "sch"} onPick={(date, time) => post("sch", "schedule", { date, time }, "Sent to the customer")} /> : <Button small variant="secondary" title={l.job?.schedule ? "Ask to reschedule" : "Propose a time"} onPress={() => setPicking(true)} testID="vendor-schedule-open" style={{ alignSelf: "flex-start" }} />}
+          </Card>
+        ) : null}
         {won && l.job?.needs_otp ? (
           <Card style={{ gap: space.md }} testID="vendor-otp-card">
             <T v="h3">Start the job</T>
@@ -102,6 +128,20 @@ export default function VendorLead() {
             <Button title="Start work" disabled={otp.length !== 6} loading={busy === "st"} onPress={() => post("st", "start", { otp }, "Job started")} testID="vendor-otp-start" />
           </Card>
         ) : null}
+        {l.status === "won" ? (
+          cx ? (
+            <Card style={{ gap: space.sm }} testID="vendor-cancel-card">
+              <T v="h3">Cancel this job?</T>
+              <T v="small" color={colors.muted}>The customer is refunded in full and gets other providers' quotes. A cancellation counts against your completion rate.</T>
+              <Input label="Reason" value={why} onChangeText={setWhy} multiline testID="vendor-cancel-reason" />
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button small variant="danger" title="Cancel job" disabled={why.trim().length < 5} loading={busy === "cx"} onPress={() => post("cx", "cancel", { reason: why.trim() }, "Job cancelled")} testID="vendor-cancel-confirm" />
+                <Button small variant="ghost" title="Keep it" onPress={() => setCx(false)} />
+              </View>
+            </Card>
+          ) : <Button small variant="ghost" title="Cancel this job" onPress={() => setCx(true)} testID="vendor-cancel" style={{ alignSelf: "flex-start" }} />
+        ) : null}
+        {["cancelled", "vendor_cancelled", "no_show"].includes(l.status) ? <Card><T color={colors.muted}>{l.status === "cancelled" ? "The customer cancelled this booking." : l.status === "no_show" ? "This job was marked a no-show by TezHelp." : "You cancelled this job."}{l.cancel?.reason ? ` Reason: ${l.cancel.reason}` : ""}</T></Card> : null}
         {l.status === "redo_requested" ? <Card tone="sage"><T v="h3">Re-do requested</T><T v="small">{l.job?.redo_reason}</T><T v="caption" color={colors.muted}>Fix the issue, then post an update and tap "Work is done" again.</T></Card> : null}
 
         {["started", "redo_requested", "work_done", "confirmed"].includes(l.status) ? (

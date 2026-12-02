@@ -132,7 +132,10 @@ async def lead_view(lead: dict) -> dict:
                       "access_instructions": home.get("access_instructions", ""), "scheduled_for": r.get("scheduled_for"),
                       "price_inr": (lead.get("payment") or {}).get("quote_inr"), "paid": bool(lead.get("payment")),
                       "needs_otp": lead["status"] == "won" and not otp.get("used"), "otp_locked": otp.get("attempts", 0) >= OTP_MAX_TRIES and not otp.get("used"),
-                      "started_at": lead.get("started_at"), "done_at": lead.get("done_at"), "redo_reason": lead.get("redo_reason") if lead["status"] == "redo_requested" else None}
+                      "started_at": lead.get("started_at"), "done_at": lead.get("done_at"), "redo_reason": lead.get("redo_reason") if lead["status"] == "redo_requested" else None,
+                      "schedule": lead.get("schedule"), "proposal": lead.get("schedule_proposal"), "can_cancel": lead["status"] == "won"}
+    if lead["status"] in ("cancelled", "vendor_cancelled", "no_show"):
+        out["cancel"] = lead.get("cancel")
     return out
 
 
@@ -280,13 +283,16 @@ async def cases(admin: dict = Depends(admin_only)):
         leads = await db.vendor_leads.find({"request_id": rid}, {"_id": 0}).to_list(50)
         job = next((l for l in leads if l["status"] in WON_FAMILY), None)
         quoted = [l for l in leads if l["status"] == "quoted"]
-        stage = (job["status"] if job else "quotes_in" if quoted else "awaiting_quotes" if leads else "no_vendors")
+        reopened = any(l.get("reopened") and l["status"] == "quoted" for l in leads)
+        dead = [l for l in leads if l["status"] in ("cancelled", "vendor_cancelled", "no_show")]
+        stage = (job["status"] if job else "reopened" if reopened else "quotes_in" if quoted else "awaiting_quotes" if any(l["status"] == "open" for l in leads)
+                 else dead[0]["status"] if dead else "awaiting_quotes" if leads else "no_vendors")
         cust = await db.users.find_one({"id": r.get("customer_id")}, {"name": 1, "mobile": 1}) or {}
         last = await db.case_events.find({"request_id": rid}).sort("at", -1).to_list(1)
         out.append({"request_id": rid, "category": r.get("category"), "description": (r.get("description") or "")[:120], "customer": cust.get("name"),
                     "stage": stage, "vendors": len(leads), "quotes": len(quoted), "price_inr": ((job or {}).get("payment") or {}).get("amount"),
                     "vendor": (r.get("provider") or {}).get("name") if job else None, "last_event": last[0]["summary"] if last else "", "last_at": last[0]["at"] if last else "",
-                    "needs_attention": bool(job and job.get("redo_reason") and job["status"] == "redo_requested") or any(l.get("needs_admin") for l in leads)})
+                    "needs_attention": any(l.get("needs_admin") for l in leads) or any((l.get("refund") or {}).get("status") == "pending" for l in leads)})
     out.sort(key=lambda x: x["last_at"], reverse=True)
     return out
 
@@ -491,6 +497,7 @@ async def job_view_for_customer(l: dict, with_otp: bool) -> dict:
            "redo_until": _iso(redo_until) if redo_until else None, "can_redo": bool(redo_until and redo_until > _now() and l["status"] in ("work_done", "confirmed")),
            "redo_count": l.get("redo_count", 0), "feedback": l.get("feedback"), "can_feedback": l["status"] in ("work_done", "confirmed") and not l.get("feedback"),
            "can_confirm": l["status"] == "work_done", "otp": None, "otp_locked": False,
+           "schedule": l.get("schedule"), "proposal": l.get("schedule_proposal"), "can_cancel": l["status"] == "won", "can_schedule": l["status"] == "won",
            "events": [e async for e in db.case_events.find({"lead_id": l["id"], "customer_visible": True}, {"_id": 0, "at": 1, "summary": 1}).sort("at", 1)]}
     if with_otp and l["status"] == "won":
         exp = _parse(otp.get("expires_at"))
@@ -506,7 +513,9 @@ async def my_quotes(rid: str, user: dict = Depends(current_user)):
     leads = await db.vendor_leads.find({"request_id": rid}, {"_id": 0}).to_list(50)
     job = next((l for l in leads if l["status"] in WON_FAMILY), None)
     if job:
-        return {"quotes": [], "job": await job_view_for_customer(job, True), "recommended": None, "reasons": [], "waiting": 0}
+        return {"quotes": [], "job": await job_view_for_customer(job, True), "recommended": None, "reasons": [], "waiting": 0, "closed": [], "reopened": False}
+    closed = [{"vendor_name": (await _card(l))["vendor_name"] if l.get("quote") else "", "status": l["status"], "reason": (l.get("cancel") or {}).get("reason"), "refund": l.get("refund"), "by": (l.get("cancel") or {}).get("by")}
+              for l in leads if l["status"] in ("cancelled", "vendor_cancelled", "no_show")]
     cards = [await _card(l) for l in leads if l["status"] == "quoted" and l.get("quote")]
     live = [c for c in cards if not c["expired"]]
     rec, reasons = _recommend(live)
@@ -514,7 +523,8 @@ async def my_quotes(rid: str, user: dict = Depends(current_user)):
     for c in cards:
         c["tags"] = [t for t, ok in (("Lowest price", c["price_inr"] == lowest and len(live) > 1), ("Recommended", c["lead_id"] == rec)) if ok]
     cards.sort(key=lambda c: (c["expired"], c["price_inr"]))
-    return {"quotes": cards, "job": None, "recommended": rec, "reasons": reasons, "waiting": sum(1 for l in leads if l["status"] == "open")}
+    return {"quotes": cards, "job": None, "recommended": rec, "reasons": reasons, "waiting": sum(1 for l in leads if l["status"] == "open"), "closed": closed,
+            "reopened": any(l.get("reopened") and l["status"] == "quoted" for l in leads)}
 
 
 @vendors_router.post("/te/quotes/{lid}/pay")

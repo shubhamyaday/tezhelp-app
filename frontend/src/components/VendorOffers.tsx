@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
+import SchedulePicker from "@/src/components/SchedulePicker";
 import { Stars } from "@/src/components/ReviewCard";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
@@ -9,6 +10,10 @@ import { Badge, Button, Card, Chip, Icon, Input, T, toast } from "@/src/ui";
 
 const inr = (n: number) => `₹${Number(n).toLocaleString("en-IN")}`;
 const TAGS: [string, string][] = [["punctual", "Punctual"], ["clean_work", "Clean work"], ["fair_price", "Fair price"], ["polite", "Polite"], ["explained_well", "Explained well"], ["needed_follow_up", "Needed follow-up"], ["late", "Late"]];
+const fmtWindow = (s: any) => {
+  const f = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+  return `${new Date(s.start_at).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}, ${f(s.start_at)} to ${f(s.end_at)}`;
+};
 const STEPS = [["won", "Booked"], ["started", "Started"], ["work_done", "Done"], ["confirmed", "Confirmed"]] as const;
 
 function Trust({ s }: { s: any }) {
@@ -61,9 +66,13 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
   const [comment, setComment] = useState("");
   const [redo, setRedo] = useState(false);
   const [reason, setReason] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [cancel, setCancel] = useState<any>(null);
+  const [why, setWhy] = useState("");
+  const openCancel = async () => { try { setCancel(await api(`/te/jobs/${job.lead_id}/cancel-terms`)); } catch (e: any) { toast(e.message, "error"); } };
   const call = async (key: string, path: string, body: any, ok: string) => {
     setBusy(key);
-    try { await api(`/te/jobs/${job.lead_id}/${path}`, { method: "POST", body }); toast(ok); reload(); }
+    try { await api(`/te/jobs/${job.lead_id}/${path}`, { method: "POST", body }); toast(ok); setPicking(false); setCancel(null); reload(); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
   const idx = job.status === "redo_requested" ? 1 : STEPS.findIndex(([k]) => k === job.status);
@@ -86,6 +95,25 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
         {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Re-do requested. {job.vendor_name} has been asked to come back.</T> : null}
         <T v="small">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"} · {job.scope_included}</T>
       </Card>
+
+      {job.status === "won" ? (
+        <Card style={{ gap: space.sm }} testID="job-schedule">
+          <T v="h3">Visit time</T>
+          {job.schedule ? <T testID="job-schedule-time" weight="bold">{fmtWindow(job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Pick one below.</T>}
+          {job.proposal ? (
+            job.proposal.by === "vendor" ? (
+              <View style={{ gap: space.sm }} testID="job-proposal">
+                <T>{job.vendor_name} proposed {fmtWindow(job.proposal)}.</T>
+                <View style={{ flexDirection: "row", gap: space.sm }}>
+                  <Button small title="Accept" loading={busy === "ok"} onPress={() => call("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="job-proposal-accept" />
+                  <Button small variant="outline" title="Can't do it" loading={busy === "no"} onPress={() => call("no", "schedule/respond", { accept: false }, "Declined. Suggest another time.")} testID="job-proposal-decline" />
+                </View>
+              </View>
+            ) : <T color={colors.muted}>You proposed {fmtWindow(job.proposal)}. Waiting for {job.vendor_name} to confirm.</T>
+          ) : null}
+          {picking ? <SchedulePicker busy={busy === "sch"} onPick={(date, time) => call("sch", "schedule", { date, time }, "Sent to your provider")} /> : <Button small variant="secondary" title={job.schedule ? "Ask to reschedule" : "Suggest a time"} onPress={() => setPicking(true)} testID="job-schedule-open" style={{ alignSelf: "flex-start" }} />}
+        </Card>
+      ) : null}
 
       {job.status === "won" ? (
         <Card tone="sage" style={{ gap: space.sm, alignItems: "center" }} testID="job-otp-card">
@@ -127,6 +155,21 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
         </Card>
       ) : null}
 
+      {job.can_cancel ? (
+        cancel ? (
+          <Card style={{ gap: space.sm }} testID="job-cancel-card">
+            <T v="h3">Cancel this booking?</T>
+            <T>{cancel.free ? `Free to cancel. You'll get ${inr(cancel.refund_inr)} back.` : `Cancelling this close to the visit has a ${inr(cancel.fee_inr)} fee. You'd get ${inr(cancel.refund_inr)} back.`}</T>
+            <T v="caption" color={colors.muted}>Cancellation is free until {cancel.free_until_hours_before} hours before the visit. Refunds are approved by the TezHelp team and go to your original payment method.</T>
+            <Input label="Reason" value={why} onChangeText={setWhy} multiline testID="job-cancel-reason" />
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button small variant="danger" title="Cancel booking" disabled={why.trim().length < 5} loading={busy === "cx"} onPress={() => call("cx", "cancel", { reason: why.trim() }, "Booking cancelled")} testID="job-cancel-confirm" />
+              <Button small variant="ghost" title="Keep it" onPress={() => setCancel(null)} />
+            </View>
+          </Card>
+        ) : <Button small variant="ghost" title="Cancel booking" onPress={openCancel} testID="job-cancel" style={{ alignSelf: "flex-start" }} />
+      ) : null}
+
       {job.events?.length ? (
         <Card style={{ gap: 2 }}>
           <T v="h3">Progress</T>
@@ -145,7 +188,7 @@ export default function VendorOffers({ requestId }: { requestId: string }) {
   const { pay, element } = usePayment();
   const load = useCallback(async () => { try { setData(await api(`/te/requests/${requestId}/quotes`)); } catch { setData({ quotes: [], job: null, waiting: 0 }); } }, [requestId]);
   useEffect(() => { load(); }, [load]);
-  if (!data || (!data.quotes.length && !data.job && !data.waiting)) return null;
+  if (!data || (!data.quotes.length && !data.job && !data.waiting && !(data.closed || []).length)) return null;
 
   const buy = async (leadId: string) => {
     setBusy(leadId);
@@ -158,13 +201,23 @@ export default function VendorOffers({ requestId }: { requestId: string }) {
   };
 
   if (data.job) return <><Job job={data.job} reload={load} />{element}</>;
+  const closed = (data.closed || []) as any[];
   const rec = data.quotes.find((q: any) => q.lead_id === data.recommended);
   return (
     <View style={{ gap: space.md }} testID="vendor-offers">
+      {closed.map((c, i) => (
+        <Card key={i} tone="sage" style={{ gap: 4 }} testID="job-closed">
+          <T v="h3">{c.status === "cancelled" ? "You cancelled this booking" : c.status === "no_show" ? `${c.vendor_name} didn't turn up` : `${c.vendor_name} cancelled`}</T>
+          {c.refund && c.refund.status !== "none" ? <T v="small">{c.refund.status === "refunded" ? `Refunded ${inr(c.refund.amount_inr)}.` : `Refund of ${inr(c.refund.due_inr)} is with the TezHelp team for approval.`}{c.refund.fee_inr ? ` (cancellation fee ${inr(c.refund.fee_inr)} kept)` : ""}</T> : null}
+          {data.reopened ? <T v="small" color={colors.muted}>Your other quotes are available again below.</T> : null}
+        </Card>
+      ))}
+      {data.quotes.length ? (
       <View style={{ gap: 2 }}>
         <T v="h2">Quotes from verified providers</T>
         <T v="small" color={colors.muted}>Every provider is vetted by TezHelp. Prices include TezHelp's fee, and the work comes with a {data.quotes[0]?.redo_hours || 24}-hour re-do.</T>
       </View>
+      ) : null}
       {data.waiting ? <T v="small" color={colors.muted}>{data.waiting} more provider{data.waiting > 1 ? "s are" : " is"} preparing a quote. You can wait or book now.</T> : null}
       {rec ? (
         <Card tone="sage" style={{ flexDirection: "row", gap: space.md }} testID="quote-recommendation">

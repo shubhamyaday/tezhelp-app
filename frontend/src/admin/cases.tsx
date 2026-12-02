@@ -10,8 +10,8 @@ import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Row, T, to
 import { useLoad } from "./sections";
 
 type P = { tick: number; go: (s: string) => void };
-export const STAGE: Record<string, string> = { no_vendors: "No vendors yet", awaiting_quotes: "Waiting for quotes", quotes_in: "Quotes in", won: "Booked", started: "In progress", work_done: "Done, awaiting customer", confirmed: "Completed", redo_requested: "Re-do requested" };
-const FILTERS = ["", "awaiting_quotes", "quotes_in", "won", "started", "work_done", "redo_requested", "confirmed"];
+export const STAGE: Record<string, string> = { reopened: "Provider dropped, re-quoting", cancelled: "Cancelled", vendor_cancelled: "Vendor cancelled", no_show: "Vendor no-show", no_vendors: "No vendors yet", awaiting_quotes: "Waiting for quotes", quotes_in: "Quotes in", won: "Booked", started: "In progress", work_done: "Done, awaiting customer", confirmed: "Completed", redo_requested: "Re-do requested" };
+const FILTERS = ["", "awaiting_quotes", "quotes_in", "won", "started", "work_done", "redo_requested", "reopened", "cancelled", "confirmed"];
 const inr = (n: any) => (n == null ? "—" : `₹${Number(n).toLocaleString("en-IN")}`);
 const when = (t: string) => fmtDateTime(t);
 const ACTOR: Record<string, string> = { customer: "Customer", vendor: "Vendor", admin: "Admin", system: "System", agent: "Tez" };
@@ -24,6 +24,10 @@ function CaseDetail({ id }: { id: string }) {
   if (!d.data) return <Loading />;
   const { request: r, customer: c, leads, events } = d.data;
   const job = leads.find((l: any) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status));
+  const act = async (path: string, body: any, ok: string) => {
+    try { await api(`/admin/vendor-leads/${path}`, { method: "POST", body }); toast(ok); setReason(""); d.load(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
   const forceStart = async () => {
     try { await api(`/admin/vendor-leads/${job.id}/force-start`, { method: "POST", body: { reason } }); toast("Job started with an override"); setReason(""); d.load(); }
     catch (e: any) { toast(e.message, "error"); }
@@ -47,14 +51,28 @@ function CaseDetail({ id }: { id: string }) {
           {l.booking_code ? <T v="caption" color={colors.muted}>{l.booking_code}{l.otp_state ? ` · start code ${l.otp_state.used ? "used" : l.otp_state.locked ? "LOCKED" : `unused (${l.otp_state.attempts} wrong tries)`}` : ""}</T> : null}
           {l.feedback ? <T v="small">Customer rated {l.feedback.rating}/5{l.feedback.comment ? `: ${l.feedback.comment}` : ""}</T> : null}
           {l.redo_reason ? <T v="small" color={colors.warning}>Re-do asked: {l.redo_reason}</T> : null}
+          {l.schedule ? <T v="small">Visit: {new Date(l.schedule.start_at).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} (arrival window {l.schedule.window_mins} min){l.reschedules ? ` · rescheduled ${l.reschedules}x` : ""}</T> : l.status === "won" ? <T v="small" color={colors.warning}>No time agreed yet</T> : null}
+          {l.schedule_proposal ? <T v="caption" color={colors.muted}>Proposed by {l.schedule_proposal.by}: {l.schedule_proposal.date} {l.schedule_proposal.time}</T> : null}
+          {l.cancel ? <T v="small" color={colors.warning}>Cancelled by {l.cancel.by}: {l.cancel.reason}</T> : null}
+          {l.needs_admin ? <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}><Badge label="Needs attention" status="paused" /><Button small variant="ghost" title="Clear flag" onPress={() => act(`${l.id}/resolve`, {}, "Flag cleared")} testID={`admin-case-resolve-${l.id}`} /></View> : null}
+          {l.refund && l.refund.status !== "none" ? (
+            <View style={{ gap: 4, marginTop: 4 }} testID={`admin-case-refund-${l.id}`}>
+              <T v="small" weight="bold">{l.refund.status === "refunded" ? `Refunded ${inr(l.refund.amount_inr)}` : `Refund due ${inr(l.refund.due_inr)}${l.refund.fee_inr ? ` (fee ${inr(l.refund.fee_inr)} kept)` : ""}`}</T>
+              {l.refund.status === "pending" ? <Button small title={`Approve refund of ${inr(l.refund.due_inr)}`} onPress={() => act(`${l.id}/refund`, {}, "Refund sent")} testID={`admin-case-refund-approve-${l.id}`} style={{ alignSelf: "flex-start" }} /> : null}
+            </View>
+          ) : null}
         </Card>
       ))}
       {job?.status === "won" ? (
         <Card style={{ gap: space.sm }}>
-          <T v="h3">Override start</T>
-          <T v="caption" color={colors.muted}>Only if the customer can't give the code. Your name and reason go into the trail.</T>
+          <T v="h3">Start without code, or no-show</T>
+          <T v="caption" color={colors.muted}>Use a reason for either action. Your name and the reason go into the trail.</T>
           <Input label="Reason" value={reason} onChangeText={setReason} testID="admin-case-override-reason" />
-          <Button small variant="secondary" title="Start without code" disabled={reason.trim().length < 5} onPress={forceStart} testID="admin-case-override" />
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+            <Button small variant="secondary" title="Start without code" disabled={reason.trim().length < 5} onPress={forceStart} testID="admin-case-override" />
+            <Button small variant="danger" title="Mark vendor no-show" disabled={reason.trim().length < 5} onPress={() => act(`${job.id}/no-show`, { reason }, "Marked as no-show. Full refund is waiting for approval.")} testID="admin-case-noshow" />
+          </View>
+          <T v="caption" color={colors.muted}>No-show gives the customer a full refund to approve, reopens their other quotes, and counts against the vendor.</T>
         </Card>
       ) : null}
       <Card style={{ gap: 6 }} testID="admin-case-trail">

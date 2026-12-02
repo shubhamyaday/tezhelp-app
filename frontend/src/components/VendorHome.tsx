@@ -8,7 +8,7 @@ import { Avatar } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
 
-export const LEAD_LABEL: Record<string, string> = { open: "Needs your quote", quoted: "Quote sent", declined: "Declined", won: "Booked: start with code", started: "In progress", lost: "Not selected", work_done: "Work done", confirmed: "Completed", redo_requested: "Re-do requested" };
+export const LEAD_LABEL: Record<string, string> = { open: "Needs your quote", quoted: "Quote sent", declined: "Declined", won: "Booked: start with code", started: "In progress", lost: "Not selected", work_done: "Work done", confirmed: "Completed", redo_requested: "Re-do requested", cancelled: "Cancelled", vendor_cancelled: "You cancelled", no_show: "No-show" };
 const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
 
 function LeadCard({ l }: { l: any }) {
@@ -41,7 +41,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   const leads: any[] = data?.leads || [];
   const groups = {
     new: leads.filter((l) => l.status === "open"),
-    quoted: leads.filter((l) => ["quoted", "declined", "lost"].includes(l.status)),
+    quoted: leads.filter((l) => ["quoted", "declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status)),
     jobs: leads.filter((l) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status)),
   };
   const list = groups[tab];
