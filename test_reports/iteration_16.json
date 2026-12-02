@@ -1,0 +1,41 @@
+{
+  "summary": "Iteration 16 checked the GitHub main merge without changing any data. Backend: 12/12 live API checks pass (tests/test_iter16_merge_series_plans.py), and the branch unit tests test_booking_series.py and test_admin_member_marks.py pass 12/12. GET /api/bookings/series returns 401 without a token and 200 (a list) with one, so the route-order fix works. /api/bookings/series/{bad} returns 404 and /api/bookings/{bid} still works. /api/catalog/plans returns only the published Rs 99 plan; no Premium or Gold leaks. /api/admin/bookings carries a member flag on every row, and /api/admin/customers?who=member returns only members. The quote endpoint gives visits_per_month 4 for weekly and 2 for biweekly. Frontend, at 390x844: as the member, step 3 of the booking wizard shows Just once / Every 2 weeks / Every week. Picking an option shows a note and the summary shows the repeat (Repeats: Every 2 weeks). Booking was not confirmed. Admin Bookings shows Member tags and the members-only filter works. Customers shows 'Member · TezHelp Membership' on the member. Memberships > Plans lists Premium and Gold as Draft, 'Price not set'. The /admin/plan editor loads Premium and Gold read-only: price 0, Published off, Premium tier chip selected. Nothing was saved, and no PUT/POST/DELETE calls were made. Admin plans are identical before and after testing. As tester@example.com the Membership tab shows Rs 99 with a Become a Member button. /membership/choose lists only the Rs 99 plan; the Compare chip is hidden because only one plan is published. /tez loads. Payment history shows its empty state. Partner login lands on /partner (TEST Partner Ravi). No page errors. No deprecated Expo packages detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/admin/catalog/plans/{id}", "issue": "The server has no publish guard. {active:true} is accepted for a plan with price 0, so Premium or Gold (price 0) can go live at Rs 0. Only the editor form blocks this; the Plans-list badge toggle does not. Reference: backend/admin.py:338-347"},
+      {"endpoint": "GET /api/admin/bookings (mark_members)", "issue": "The legacy is_member derivation ignores membership status and cancellation time. Email Tester's 7 one-time bookings are tagged Member: they were made after the 25 test memberships were cancelled seconds after activation, but still inside the start/end dates. The Customers list correctly shows this user as a non-member, so the two lists disagree. Reference: backend/admin.py:455-470"}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin > Memberships > Plans badge", "issue": "The Draft/Published badge is also a one-tap publish toggle, with no confirmation, 24px tall (below the 44px touch target). One accidental tap on Premium or Gold publishes a Rs 0 plan to customers. Add a confirmation, block publishing when price is 0, and enlarge the hit area. Reference: frontend/src/admin/sections.tsx:227-241", "testID": "admin-plan-toggle-{id}", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Booking wizard step 3 (How often?)", "issues": ["The radio options use accessibilityState.selected; for role=radio it should be checked, so aria-checked is missing on web. Reference: app/booking/[serviceId].tsx:178", "For a membership-covered visit the repeat note still says 'you pay per visit', which is confusing when the visit is Rs 0 / covered."]},
+      {"screen": "Tab bar", "issues": ["The Membership tab is labelled 'Tez' (pre-existing, commit e8d845a), while the Tez chat is a separate screen. This may confuse users. Reference: app/(tabs)/_layout.tsx:13"]},
+      {"screen": "Admin Plans / Customers", "issues": ["About 24 archived TEST_ plans and several TEST_ItemsPlan User customers left over from earlier iterations clutter the lists. These were not created in this iteration."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter16_merge_series_plans.py", "/app/test_reports/pytest/pytest_iter16.xml"],
+  "action_items": [
+    "Plans list: put a confirm dialog on the Draft/Published badge toggle (or remove it), and enlarge its touch target to 44px or more.",
+    "Backend update_entity/create_entity for plans: reject active=true when price <= 0, mirroring the editor's 'Set a price before publishing'.",
+    "mark_members: count only memberships that were actually active when the booking was made. Ignore cancelled/pending ones, and respect cancelled_at / history cancel time.",
+    "Optional: booking wizard radio accessibilityState checked; adjust the repeat note for covered member visits."
+  ],
+  "critical_code_review_comments": [
+    "series_router registered before api (server.py:676) - correct fix; /bookings/series/{sid} and /stop also resolve correctly.",
+    "booking_series.propose_series_visits iterates all active series and calls availability per series. Fine at this scale, but O(n) availability calls on each scheduler tick.",
+    "catalog_plans filters active and not archived. Drafts never reach customers via the API (verified)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter16_merge_series_plans.py"],
+  "success_rate": {"backend": "100% (24/24 incl. unit)", "frontend": "100% of requested flows (6/6); 1 medium UX-safety issue"},
+  "seed_data_creation": "None. Only read requests and stateless quotes; no bookings, payments, plan edits or Tez messages.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Plan IDs: Rs 99 published 9f2bb07b-9a53-4154-a54a-a6772005772c, Premium draft 12ded690-f110-4a75-9aa3-95af953e664b, Gold draft 528f8397-0523-42d8-98da-245347eaf772. Do NOT tap admin-plan-toggle-{id}: it publishes or unpublishes immediately. Bathroom Care service id e3a5dc22-08e1-4280-adc8-8a8b280d487f. The member (+12015550142) has a covered visit, so the summary says 'Confirm booking' (Rs 0); do not press it. Wizard testIDs: booking-next-button, date-option-YYYY-MM-DD, slot-option-HH:MM, freq-once/biweekly/weekly, freq-note, summary-repeat. Admin sections: admin-section-{bookings|customers|memberships}, admin-memberships-tab-plans, member-tag, normal-tag.",
+  "rca_of_issue": "Member-tag mismatch: admin.py mark_members derives membership for legacy bookings (those without is_member) using only start_date <= created_at <= end_date across ALL memberships, including cancelled ones. Email Tester's test memberships were activated and then cancelled within about 1 second, but kept end_date in Dec/Jan, so later bookings are flagged as member bookings."
+}

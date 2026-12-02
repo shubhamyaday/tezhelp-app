@@ -34,7 +34,7 @@ export default function MyHome() {
   if (error) return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="My Home" />
-      {error === "No household yet" ? <Empty icon="house" title="Your home isn't set up yet" text="Join a membership and we'll build your home profile together." action={<Button title="See memberships" onPress={() => router.push("/membership/choose")} testID="myhome-join" />} /> : <ErrorView message={error} onRetry={load} />}
+      {error === "No household yet" ? <Empty icon="house" title="Your home isn't set up yet" text="Join a membership and we'll build your home profile together." action={<Button title="See memberships" onPress={() => router.push("/(tabs)/membership")} testID="myhome-join" />} /> : <ErrorView message={error} onRetry={load} />}
     </View>
   );
   if (!d) return <Loading />;
@@ -59,9 +59,11 @@ export default function MyHome() {
       <Header title="My Home" subtitle={d.household.name || "Your home"} />
       <ScrollView testID="myhome-scroll" refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: tab + insets.bottom + space.xl }}>
-        <Card tone="sage" style={{ gap: space.sm }} testID="myhome-summary">
-          <Badge label={LIFECYCLE_LABEL[d.lifecycle] || d.lifecycle} testID="myhome-lifecycle" />
-          <T v="h2">{m?.plan_name || "No active membership"}</T>
+        <Card tone="sage" style={{ gap: space.sm, overflow: "hidden", ...(d.tier === "gold" ? { borderWidth: 2, borderColor: colors.warning, backgroundColor: colors.warningSoft } : {}) }} testID="myhome-summary">
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+            <T v="h2" style={{ flex: 1, flexShrink: 1 }} color={d.tier === "gold" ? colors.warning : undefined}>{d.tier === "gold" ? "★ " : ""}{m?.plan_name || "No active membership"}</T>
+            <Badge label={LIFECYCLE_LABEL[d.lifecycle] || d.lifecycle} testID="myhome-lifecycle" />
+          </View>
           {m ? <T v="small" color={colors.muted}>Renews {fmtDate(m.end_date)} · {m.visits_remaining ?? 0} included visit(s) left</T> : null}
           <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.surface, overflow: "hidden" }}><View style={{ width: `${d.score}%`, height: 8, backgroundColor: colors.brandPrimary }} /></View>
           <T v="small">Home profile {d.score}% complete{d.score < 100 ? ". You can keep using TezHelp while you finish it." : ""}</T>

@@ -34,7 +34,8 @@ def _b(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True)
 class TeSettings:
     anthropic_api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
-    model: str = field(default_factory=lambda: os.getenv("TE_MODEL", "claude-sonnet-5-5"))
+    # A TE_MODEL that isn't an Anthropic model id (e.g. "Sonet 5.5") falls back to the default instead of failing every chat.
+    model: str = field(default_factory=lambda: (lambda m: m if m.startswith("claude-") and " " not in m else "claude-sonnet-5-5")(os.getenv("TE_MODEL", "").strip()))
     max_tokens: int = field(default_factory=lambda: int(os.getenv("TE_MAX_TOKENS", "1024")))
     max_tool_iterations: int = field(default_factory=lambda: int(os.getenv("TE_MAX_TOOL_ITERATIONS", "8")))
     ops_gateway: str = field(default_factory=lambda: os.getenv("TE_OPS_GATEWAY", "queue"))      # queue | webhook
