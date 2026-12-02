@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
 
-import { api, money, newKey } from "@/src/api";
+import { api, fmtDate, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
@@ -118,7 +118,7 @@ export default function CustomizePlan() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 140 }}>
         <Card tone="sage" style={{ gap: 2 }}>
           <T weight="bold">{ov.membership.plan_name}</T>
-          <T v="small" color={colors.muted}>Renews {ov.membership.end_date} · {ov.membership.days_left} day(s) left</T>
+          <T v="small" color={colors.muted}>Renews {fmtDate(ov.membership.end_date, { day: "numeric", month: "short", year: "numeric" })} · {ov.membership.days_left} day(s) left</T>
           {Object.keys(ov.home_units || {}).length ? <T v="small">Your home: {Object.entries(ov.home_units).filter(([k]) => ["bathrooms", "kitchens", "bedrooms"].includes(k)).map(([k, v]) => `${v} ${k}`).join(", ")}</T> : <T v="small" color={colors.muted}>Add your rooms in My Home so we can match the plan to your home.</T>}
         </Card>
         {rows.map((r) => card(r.service_id, r.name, r.unit_label, ov.services.find((s: any) => s.id === r.service_id)?.max_units || 10, r.covered_units_per_visit, r.visits_per_month, r.home_units, r.gap))}

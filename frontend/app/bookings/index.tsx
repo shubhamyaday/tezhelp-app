@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useTabBarSpace } from "@/src/navigation";
-import { Button, Chip, Empty, ErrorView, Header, Loading } from "@/src/ui";
+import { Button, Chip, Empty, ErrorView, Header, Loading, T } from "@/src/ui";
 import { space, useTheme } from "@/src/theme";
 import { BookingCard } from "../(tabs)/home";
 
@@ -30,7 +30,11 @@ export function BookingsScreen({ inTab = false }: { inTab?: boolean }) {
   const items = data ? data[tab] : [];
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title="My Bookings" back={!inTab} />
+      {inTab ? (
+        <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+          <T v="display">My Bookings</T>
+        </View>
+      ) : <Header title="My Bookings" />}
       <View style={{ height: 56, justifyContent: "center" }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
           <Chip testID="bookings-tab-upcoming" label={`Upcoming${data ? ` (${data.upcoming.length})` : ""}`} selected={tab === "upcoming"} onPress={() => setTab("upcoming")} />

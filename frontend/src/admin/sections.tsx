@@ -146,7 +146,7 @@ export function CustomersSection({ tick }: P) {
         <Card key={u.id} testID={`admin-customer-${u.id}`} onPress={() => router.push(`/admin/customer/${u.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: space.md, ...memberEdge(!!u.membership, colors.brandPrimary) }}>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="h3">{u.name}</T>
-            <T v="small" color={colors.muted}>{u.mobile} · via {u.source}</T>
+            <T v="small" color={colors.muted}>{u.mobile}{u.source ? ` · via ${u.source}` : ""}</T>
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Badge status={u.status} />
               {u.membership ? <MemberTag plan={u.membership.plan} /> : null}
@@ -198,7 +198,7 @@ export function MembershipsSection({ tick, go }: P) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {["", "active", "paused", "expired", "cancelled"].map((s) => <Chip key={s} label={s || "All"} selected={status === s} onPress={() => setStatus(s)} testID={`admin-memberships-filter-${s || "all"}`} />)}
       </ScrollView>
-      <T v="caption" color={colors.muted}>To activate a membership manually, open the customer and tap "Add membership".</T>
+      <T v="caption" color={colors.muted}>To activate a membership manually, open the customer and tap &quot;Add membership&quot;.</T>
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="badge-check" title="No memberships" /> : data.map((m) => (
         <Card key={m.id} testID={`admin-membership-${m.id}`} style={{ gap: space.sm }}>
           <Pressable onPress={() => router.push(`/admin/customer/${m.user_id}`)} style={{ gap: 2 }}>
@@ -206,7 +206,7 @@ export function MembershipsSection({ tick, go }: P) {
               <T v="h3">{m.customer_name}</T>
               <Badge status={m.status} />
             </View>
-            <T v="small" color={colors.muted}>{m.plan_name} · {m.customer_mobile} · via {m.source}</T>
+            <T v="small" color={colors.muted}>{m.plan_name} · {m.customer_mobile}{m.source ? ` · via ${m.source}` : ""}</T>
             <T v="small">Since {fmtDate(m.start_date)} · {m.autopay?.status === "active" ? "Renews" : "Due"} {fmtDate(m.end_date)}{m.autopay ? ` · Autopay ${m.autopay.status}` : ""}</T>
             <T v="small" color={colors.muted}>{m.bookings_count} booking(s) · {money(m.paid_total || 0)} paid{m.last_payment ? ` · last ${fmtDate(m.last_payment.slice(0, 10))}` : ""}</T>
           </Pressable>
@@ -263,7 +263,6 @@ function PlansPanel({ tick }: P) {
     <View style={{ gap: space.md }}>
       <Button icon="plus" title="Create membership plan" onPress={() => router.push("/admin/plan")} testID="admin-plan-create-button" />
       <T v="caption" color={colors.muted}>Published plans appear to customers and are compared side by side. Drafts stay hidden.</T>
-      <RateCard />
       {error ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.length ? <Empty icon="badge-check" title="No plans yet" /> : data.map((x) => {
         const members = (counts || []).filter((m) => m.plan_id === x.id).length;
         const tier = x.home?.tier;
@@ -280,6 +279,7 @@ function PlansPanel({ tick }: P) {
           </Card>
         );
       })}
+      <RateCard />
     </View>
   );
 }

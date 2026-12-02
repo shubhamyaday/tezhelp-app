@@ -173,7 +173,7 @@ export default function ChooseMembership() {
                   {(p.benefits || []).map((b: string) => <View key={b} style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>{b}</T></View>)}
                 </View>
               ) : null}
-              {p.description ? <T v="small" color={colors.muted}>{p.description}</T> : null}
+              {p.description && !/^draft:/i.test(p.description) ? <T v="small" color={colors.muted}>{p.description}</T> : null}
               <Button title={isMember ? "Already a member" : `Choose ${p.name}`} disabled={isMember} onPress={() => choose(p)} testID={`join-${key}`} />
             </Card>
           );

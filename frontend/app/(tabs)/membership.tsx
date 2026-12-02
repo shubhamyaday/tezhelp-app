@@ -48,6 +48,8 @@ export default function Membership() {
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [all, setAll] = useState<any[]>([]);          // every published plan, for the side-by-side choice
+  useFocusEffect(useCallback(() => { api("/catalog/plans", { auth: false }).then(setAll).catch(() => setAll([])); }, []));
 
   const load = useCallback(async () => {
     setError("");
@@ -77,7 +79,7 @@ export default function Membership() {
 
   const tabSpace = useTabBarSpace();
   const bottom = tabSpace;
-  const showFooter = !!plan && !m;
+  const showFooter = !!plan && !m && all.length <= 1;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -120,7 +122,43 @@ export default function Membership() {
               </View>
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
             </Card>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <Card testID="membership-my-home-card" onPress={() => router.push("/my-home")} style={{ flex: 1, gap: space.xs }}>
+                <Icon name="house" size={22} color={colors.brandPrimary} />
+                <T v="h3">My Home</T>
+                <T v="caption" color={colors.muted}>Profile, floor plan, care calendar</T>
+              </Card>
+              <Card testID="membership-customise-card" onPress={() => router.push("/customize-plan" as any)} style={{ flex: 1, gap: space.xs }}>
+                <Icon name="sliders-horizontal" size={22} color={colors.brandPrimary} />
+                <T v="h3">Customise plan</T>
+                <T v="caption" color={colors.muted}>Match units and visits to your home</T>
+              </Card>
+            </View>
             {plan ? <Section title="Your benefits"><Benefits plan={plan} /></Section> : null}
+          </>
+        ) : all.length > 1 ? (
+          <>
+            <View style={{ gap: space.xs }} testID="membership-plans">
+              <T v="h1">Pick the care your home needs</T>
+              <T color={colors.muted}>{all.length} plans, each with a clear list of what you get. Compare them side by side before you decide.</T>
+            </View>
+            {all.map((p: any) => (
+              <Card key={p.id} onPress={() => router.push(user ? "/membership/choose" : { pathname: "/auth/login", params: { next: "/membership/choose" } } as any)} style={{ gap: space.sm }} testID={`membership-plan-${p.home?.tier || p.id}`}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <T v="h2" style={{ flex: 1 }}>{p.name}</T>
+                  {p.home?.tier ? <Badge label={p.home.tier[0].toUpperCase() + p.home.tier.slice(1)} /> : null}
+                </View>
+                <T v="display" color={colors.brandPrimary}>{money(p.quote?.due_today ?? p.price)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
+                {(p.benefits || []).slice(0, 3).map((b: string) => (
+                  <View key={b} style={{ flexDirection: "row", gap: space.sm }}>
+                    <Icon name="check" size={16} color={colors.brandPrimary} style={{ marginTop: 2 }} />
+                    <T v="small" style={{ flex: 1 }}>{parseBenefit(b).title}</T>
+                  </View>
+                ))}
+                <T v="small" weight="bold" color={colors.brandPrimary}>View details →</T>
+              </Card>
+            ))}
+            <Button title="Compare plans side by side" variant="secondary" onPress={() => router.push(user ? "/membership/choose" : { pathname: "/auth/login", params: { next: "/membership/choose" } } as any)} testID="membership-compare-button" />
           </>
         ) : plan ? (
           <>

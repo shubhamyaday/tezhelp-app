@@ -176,7 +176,7 @@ export function Chip({ label, selected, onPress, testID }: { label: string; sele
       onPress={onPress}
       style={{ height: 36, flexShrink: 0, paddingHorizontal: space.lg, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", borderWidth: 1, backgroundColor: selected ? colors.brandPrimary : colors.surfaceSecondary, borderColor: selected ? colors.brandPrimary : colors.border }}
     >
-      <T v="small" weight="semibold" color={selected ? colors.onBrandPrimary : colors.onSurface}>{label}</T>
+      <T v="small" weight="semibold" color={selected ? colors.onBrandPrimary : colors.onSurface}>{label.charAt(0).toUpperCase() + label.slice(1)}</T>
     </Pressable>
   );
 }
@@ -193,7 +193,7 @@ export function Badge({ status, label, testID }: { status?: string; label?: stri
   const c = (colors as any)[tone];
   return (
     <View testID={testID} style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary }}>
-      <T v="caption" weight="bold" color={c}>{label || text}</T>
+      <T v="caption" weight="bold" color={c}>{((label || text) as string).replace(/^./, (ch) => ch.toUpperCase())}</T>
     </View>
   );
 }

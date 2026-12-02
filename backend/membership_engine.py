@@ -155,6 +155,14 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
             "config": config.model_dump() if config else None}
 
 
+def pretty_date(iso: str) -> str:
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+        return f"{d.day} {d.strftime('%b %Y')}"
+    except ValueError:
+        return str(iso)
+
+
 def money_str(x: float) -> str:
     return f"₹{x:,.0f}" if float(x).is_integer() else f"₹{x:,.2f}"
 
@@ -285,7 +293,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
     except Exception as e:
         logger.error(f"home engine link failed for membership {m['id']}: {e}")
     await notify(user_id, "membership", "Welcome to your membership",
-                 f"{q['name']} is active until {m['end_date']}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
+                 f"{q['name']} is active until {pretty_date(m['end_date'])}. Tez, your personal concierge, is now available.", "/(tabs)/membership")
     await audit({"id": user_id}, "membership_activated", "membership", m["id"], {"source": source, "custom": q["custom"]})
     return m
 
@@ -401,7 +409,7 @@ async def cancel_autopay(user: dict = Depends(current_user)):
     await db.subscriptions.update_one({"razorpay_subscription_id": sid}, {"$set": {"status": "cancelled"}})
     await db.memberships.update_one({"id": m["id"]}, {"$set": {"autopay.status": "cancelled"},
                                                       "$push": {"history": {"at": now_iso(), "event": "autopay cancelled by customer"}}})
-    await notify(user["id"], "membership", "Autopay cancelled", f"Your membership stays active until {m['end_date']}. Renew anytime from the Membership tab.", "/(tabs)/membership")
+    await notify(user["id"], "membership", "Autopay cancelled", f"Your membership stays active until {pretty_date(m['end_date'])}. Renew anytime from the Membership tab.", "/(tabs)/membership")
     return {"ok": True}
 
 

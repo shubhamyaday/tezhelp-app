@@ -58,12 +58,10 @@ export default function MyHome() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="My Home" subtitle={d.household.name || "Your home"} />
       <ScrollView testID="myhome-scroll" refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-        contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: tab + insets.bottom + space.xl }}>
+        contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: tab + insets.bottom + space.xl }}>
         <Card tone="sage" style={{ gap: space.sm }} testID="myhome-summary">
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-            <T v="h2" style={{ flex: 1 }}>{m?.plan_name || "No active membership"}</T>
-            <Badge label={LIFECYCLE_LABEL[d.lifecycle] || d.lifecycle} testID="myhome-lifecycle" />
-          </View>
+          <Badge label={LIFECYCLE_LABEL[d.lifecycle] || d.lifecycle} testID="myhome-lifecycle" />
+          <T v="h2">{m?.plan_name || "No active membership"}</T>
           {m ? <T v="small" color={colors.muted}>Renews {fmtDate(m.end_date)} · {m.visits_remaining ?? 0} included visit(s) left</T> : null}
           <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.surface, overflow: "hidden" }}><View style={{ width: `${d.score}%`, height: 8, backgroundColor: colors.brandPrimary }} /></View>
           <T v="small">Home profile {d.score}% complete{d.score < 100 ? ". You can keep using TezHelp while you finish it." : ""}</T>
@@ -84,7 +82,7 @@ export default function MyHome() {
                     <Button small variant="ghost" title="Cancel" loading={busy === "cancel"} onPress={() => act("cancel", `/home/${hid}/inspection/${insp.id}/cancel`, undefined, "Inspection cancelled. Your included inspection is kept.")} />
                   </View> : null}
                 </>
-              ) : ent.available > 0 ? <Button title="Choose a date & time" onPress={openSlots} testID="insp-choose" /> : <T v="small">No inspection is available. Contact Home Care Desk for an additional one.</T>}
+              ) : ent.available > 0 ? <Button title="Choose a date & time" onPress={openSlots} testID="insp-choose" /> : <T v="small">No inspection is available. Ask Tez or contact support to arrange an additional one.</T>}
             {slots ? (
               <View style={{ gap: space.sm }} testID="insp-slots">
                 {slots.length === 0 ? <T v="small">No times are open right now. Please check again soon.</T> : slots.slice(0, 7).map((s) => (
@@ -188,8 +186,8 @@ export default function MyHome() {
         </Section>
 
         <View style={{ flexDirection: "row", gap: space.sm }}>
-          <Button style={{ flex: 1 }} title="Book a service" icon="calendar-plus" onPress={() => router.push("/(tabs)/book")} testID="myhome-book" />
-          <Button style={{ flex: 1 }} variant="secondary" title="Ask Tez" icon="message-circle" onPress={() => router.push("/tez")} testID="myhome-desk" />
+          <Button style={{ flex: 1 }} title="Book a service" onPress={() => router.push("/(tabs)/book")} testID="myhome-book" />
+          <Button style={{ flex: 1 }} variant="secondary" title="Ask Tez" onPress={() => router.push("/tez")} testID="myhome-desk" />
         </View>
       </ScrollView>
     </View>

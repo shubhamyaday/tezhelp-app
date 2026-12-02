@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Switch, View } from "react-native";
+import { ScrollView, Switch, View } from "react-native";
 
 import { api, fmtDate } from "@/src/api";
 import { prettyCategory } from "@/src/te/types";
@@ -193,7 +193,7 @@ export function TeSection({ tick }: P) {
             <T v="h3">Members only</T>
             <T v="caption" color={colors.muted}>Off: every signed-in customer can use Tez. On: active members only.</T>
           </View>
-          <Switch testID="admin-te-members-only" value={members} onValueChange={toggle} />
+          <Switch testID="admin-te-members-only" value={members} onValueChange={toggle} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
         </View>
       </Card>
       <Card tone="sage" style={{ gap: space.sm }}>
@@ -202,7 +202,7 @@ export function TeSection({ tick }: P) {
             <T v="h3">Web search for options</T>
             <T v="caption" color={colors.muted}>Lets Tez look up providers online by the customer&apos;s area (city and locality only). Results are shown as unverified.</T>
           </View>
-          <Switch testID="admin-te-market" value={market} onValueChange={toggleMarket} />
+          <Switch testID="admin-te-market" value={market} onValueChange={toggleMarket} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
         </View>
       </Card>
       {lim ? (
@@ -212,7 +212,7 @@ export function TeSection({ tick }: P) {
               <T v="h3">Booking from chat</T>
               <T v="caption" color={colors.muted}>Tez prepares bookings and plan changes; only the customer&apos;s tap approves them. These limits cap what Tez can put in front of a customer.</T>
             </View>
-            <Switch testID="admin-te-actions-enabled" value={!!lim.enabled} onValueChange={(v) => saveLimits({ enabled: v })} />
+            <Switch testID="admin-te-actions-enabled" value={!!lim.enabled} onValueChange={(v) => saveLimits({ enabled: v })} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
           </View>
           <Input testID="admin-te-max-booking" label="Largest single booking (₹)" value={lv("max_booking_total")} keyboardType="number-pad" onChangeText={(x) => setLf({ ...(lf || {}), max_booking_total: x })} />
           <Input testID="admin-te-max-paid" label="Most chat-booked money per customer per day (₹)" value={lv("max_paid_per_day")} keyboardType="number-pad" onChangeText={(x) => setLf({ ...(lf || {}), max_paid_per_day: x })} />
@@ -221,9 +221,9 @@ export function TeSection({ tick }: P) {
           {lf ? <Button small title="Save limits" loading={lsaving} onPress={() => saveLimits()} testID="admin-te-limits-save" /> : null}
         </Card>
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {FILTERS.map((f) => <Chip key={f} label={label(f)} selected={filter === f} onPress={() => setFilter(f)} testID={`admin-te-filter-${f}`} />)}
-      </View>
+      </ScrollView>
       {q.error ? <ErrorView message={q.error} onRetry={q.load} /> : !q.data ? <Loading /> : rows.length === 0 ? (
         <Empty icon="inbox" title="Nothing here" text="Requests raised through Tez appear in this queue." />
       ) : rows.map((r) => (

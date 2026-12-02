@@ -44,6 +44,32 @@ export function ServiceCard({ s, isMember }: { s: any; isMember: boolean }) {
   const router = useRouter();
   const soon = !!s.coming_soon;
   const book = () => router.push(`/booking/${s.id}`);
+  if (!s.image_url) {   // no photo: a compact row instead of a big empty block
+    const memberPrice = hasMemberPrice(s);
+    const unit = s.unit_label ? ` / ${String(s.unit_label).replace(/^per /, "")}` : "";
+    return (
+      <Card testID={`service-card-${s.id}`} onPress={soon ? undefined : book} style={{ flexDirection: "row", alignItems: "center", gap: space.md, opacity: soon ? 0.75 : 1 }}>
+        <View style={{ width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+          <Icon name={serviceIcon(s) as any} size={26} color={colors.brandPrimary} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+            <T v="h3" style={{ flexShrink: 1 }} numberOfLines={1}>{s.name}</T>
+            {soon ? <Badge label="Soon" status="soon" testID={`service-soon-${s.id}`} /> : null}
+          </View>
+          {s.description ? <T v="small" color={colors.muted} numberOfLines={1}>{s.description}</T> : null}
+          {soon ? null : memberPrice ? (
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }} testID={`service-member-price-${s.id}`}>
+              <T weight="bold" color={colors.brandPrimary}>{money(s.member_price)}</T>
+              <T v="caption" color={colors.muted} style={{ textDecorationLine: "line-through" }} testID={`service-price-${s.id}`}>{money(s.price)}</T>
+              <T v="caption" color={colors.brandPrimary} weight="semibold">member</T>
+            </View>
+          ) : <T weight="bold" testID={`service-price-${s.id}`}>{money(s.price)}<T v="caption" color={colors.muted}>{unit} + GST</T></T>}
+        </View>
+        {soon ? null : <Button small title="Book" onPress={book} testID={`service-book-${s.id}`} />}
+      </Card>
+    );
+  }
   return (
     <Card testID={`service-card-${s.id}`} onPress={soon ? undefined : book} style={{ padding: 0, overflow: "hidden", borderRadius: radius.lg, opacity: soon ? 0.75 : 1 }}>
       {s.image_url ? (
