@@ -712,6 +712,7 @@ try:
     from backend.push_routes import push_router
     from backend.vendor_money import money_router
     from backend.reports import reports_router
+    from backend.data_export import export_router
 except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
     from vendors import vendors_router
@@ -721,6 +722,7 @@ except ModuleNotFoundError:
     from push_routes import push_router
     from vendor_money import money_router
     from reports import reports_router
+    from data_export import export_router
 app.include_router(partners_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
@@ -729,6 +731,7 @@ app.include_router(pjobs_router)
 app.include_router(push_router)
 app.include_router(money_router)
 app.include_router(reports_router)
+app.include_router(export_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
 app.include_router(home_plan_router)
 include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
