@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, BACKEND_URL, fmtDate, fmtSlot, loadToken } from "@/src/api";
 import { PhotoStrip, PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, Header, Loading, Row, T, toast } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
 import { uploadForm } from "@/src/utils/upload";
 
 const NEXT: Record<string, { step: string; title: string; icon: string }> = {
@@ -30,6 +30,8 @@ export default function PartnerJob() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [blocked, setBlocked] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [why, setWhy] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -45,6 +47,16 @@ export default function PartnerJob() {
   const step = async (s: string) => {
     setBusy(s);
     try { setJ(await api(`/partner/jobs/${id}/progress`, { body: { step: s } })); toast("Customer updated"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+
+  const accept = async () => {
+    setBusy("accept");
+    try { setJ(await api(`/partner/jobs/${id}/accept`, { method: "POST" })); toast("Job accepted"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const decline = async () => {
+    setBusy("decline");
+    try { await api(`/partner/jobs/${id}/decline`, { method: "POST", body: { reason: why } }); toast("Thanks, we'll find someone else"); setError("This job is no longer assigned to you."); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
   const photo = async (kind: "before" | "after") => {
@@ -74,7 +86,7 @@ export default function PartnerJob() {
 
   if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Job" /><ErrorView message={error} onRetry={load} /></View>;
   if (!j) return <Loading />;
-  const next = j.status !== "completed" ? NEXT[j.progress || "assigned"] : null;
+  const next = j.status !== "completed" && j.ack !== "pending" ? NEXT[j.progress || "assigned"] : null;
   const tel = j.customer_mobile?.replace(/\s/g, "");
   const future = j.date > new Date().toLocaleDateString("en-CA");
 
@@ -82,6 +94,26 @@ export default function PartnerJob() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title={j.service_name} subtitle={`${fmtDate(j.date)} · ${fmtSlot(j.slot)}`} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
+        {j.ack === "pending" ? (
+          <Card style={{ gap: space.sm, borderColor: colors.brandPrimary }} testID="partner-job-ack">
+            <T v="h3">Can you take this job?</T>
+            <T v="small" color={colors.muted}>The customer is told you're confirmed once you accept. If you can't make it, tell us now so we can find someone else.</T>
+            {declining ? (
+              <>
+                <Input label="Why can't you do it?" value={why} onChangeText={setWhy} maxLength={200} testID="partner-decline-reason" />
+                <View style={{ flexDirection: "row", gap: space.sm }}>
+                  <Button small variant="danger" title="Send" disabled={why.trim().length < 3} loading={busy === "decline"} onPress={decline} testID="partner-decline-send" />
+                  <Button small variant="ghost" title="Back" onPress={() => setDeclining(false)} />
+                </View>
+              </>
+            ) : (
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button title="Accept job" loading={busy === "accept"} onPress={accept} style={{ flex: 1 }} testID="partner-accept" />
+                <Button variant="outline" title="Can't do it" onPress={() => setDeclining(true)} testID="partner-decline" />
+              </View>
+            )}
+          </Card>
+        ) : null}
         <Card style={{ gap: space.sm }} testID="partner-job-customer">
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <T v="h3" style={{ flex: 1 }}>{j.customer_name}</T>
@@ -110,7 +142,7 @@ export default function PartnerJob() {
         </Card>
         {next && future ? (
           <T v="small" color={colors.muted} style={{ textAlign: "center" }} testID="partner-job-future">You can start this job on {fmtDate(j.date)}.</T>
-        ) : next ? <Button icon={next.icon as any} title={next.title} loading={busy === next.step} onPress={() => (next.step === "completed" ? confirmDone(() => step("completed")) : step(next.step))} testID="partner-next-step" /> : (
+        ) : next ? <Button icon={next.icon as any} title={next.title} loading={busy === next.step} onPress={() => (next.step === "completed" ? confirmDone(() => step("completed")) : step(next.step))} testID="partner-next-step" /> : j.status !== "completed" ? null : (
           <T v="small" color={colors.success} style={{ textAlign: "center" }} testID="partner-job-done">Job completed. Great work!</T>
         )}
       </ScrollView>

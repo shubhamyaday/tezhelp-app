@@ -17,7 +17,7 @@ export function JobCard({ j }: { j: any }) {
     <Card testID={`partner-job-${j.id}`} onPress={() => router.push(`/partner/job/${j.id}`)} style={{ gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <T v="h3" style={{ flex: 1 }}>{fmtSlot(j.slot)} · {j.service_name}</T>
-        <Badge label={PROGRESS_LABEL[j.progress] || j.status} status={j.status === "completed" ? "completed" : "active"} />
+        {j.ack === "pending" ? <Badge label="Needs your reply" status="paused" /> : <Badge label={PROGRESS_LABEL[j.progress] || j.status} status={j.status === "completed" ? "completed" : "active"} />}
       </View>
       <T v="small" color={colors.muted} numberOfLines={1}>{j.customer_name} · {j.address}</T>
       <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}</T>

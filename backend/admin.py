@@ -541,14 +541,15 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
         pid = body.assigned_to.strip()
         if (upd.get("status") or b["status"]) != "confirmed":
             raise HTTPException(400, "Partners can be changed only on confirmed bookings that haven't started")
-        partner = await db.users.find_one({"id": pid, "role": "partner", "status": "active"}, {"_id": 0}) if pid else None
+        partner = await db.users.find_one({"id": pid, "role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}}, {"_id": 0}) if pid else None
         if pid and not partner:
             raise HTTPException(400, "Choose an active service partner")
         upd.update({"assigned_to": pid, "assigned_name": partner["name"] if partner else "", "progress": "assigned" if partner else "",
-                    "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else ""})
+                    "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else "",
+                    "partner_ack": {"status": "pending", "asked_at": now_iso()} if partner else None, "palerts": {}, "needs_admin": False})
         events.append(f"assigned to {partner['name'] if partner else 'nobody'}")
         if partner:
-            await notify(pid, "booking_update", "New job assigned", f"{b['service_name']} on {b['date']} at {b['slot']}", "/partner")
+            await notify(pid, "booking_update", "New job assigned", f"{b['service_name']} on {b['date']} at {b['slot']}. Please accept it.", "/partner")
     if body.admin_note is not None:
         upd["admin_note"] = body.admin_note
     if not upd:

@@ -11,7 +11,7 @@ Why it is built this way (so it cannot go wrong quietly)
   * Approval is claimed atomically (pending -> executing), so a double click or two admins cannot run it twice.
   * Everything that runs is written to the case trail with actor "agent" and the approver's name.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,20 +22,22 @@ try:
     from backend.partners import admin_only
     import backend.vendors as V
     import backend.vendor_ops as VO
+    import backend.partners as PT
 except ModuleNotFoundError:
     from core import *  # noqa
     from partners import admin_only
     import vendors as V
     import vendor_ops as VO
+    import partners as PT
 
 agent_router = APIRouter(prefix="/api")
 
 TARGET_VENDORS = 3                      # how many vendors we want quoting at once
 SOURCING = {"submitted", "under_review", "sourcing", "quote_pending"}
-ACTIONS = {"send_rfq", "recommend", "escalate", "schedule_help", "no_show"}
+ACTIONS = {"send_rfq", "recommend", "escalate", "schedule_help", "no_show", "assign_partner"}
 DEAD = ("cancelled", "vendor_cancelled", "no_show", "declined", "lost")
 # Actions an admin may let Tez run without asking. `no_show` is never in this set: it moves a case towards a refund, so a person decides.
-AUTO_ALLOWED = {"send_rfq", "recommend", "escalate", "schedule_help"}
+AUTO_ALLOWED = {"send_rfq", "recommend", "escalate", "schedule_help", "assign_partner"}
 AUTO_WHO = "Tez (auto)"
 AUTO_PER_HOUR = 20                      # hard ceiling on automatic actions, however many cases there are
 
@@ -92,7 +94,7 @@ async def plan_case(rid: str, now: Optional[datetime] = None) -> list[dict]:
     plans: list[dict] = []
 
     def add(key, skill, title, why, action, customer_message=None):
-        plans.append({"key": key, "skill": skill, "rid": rid, "lid": action.get("lead_id", ""), "title": title, "why": why, "action": action,
+        plans.append({"key": key, "skill": skill, "rid": rid, "ref": rid, "scope": "case", "lid": action.get("lead_id", ""), "title": title, "why": why, "action": action,
                       "customer_message": customer_message})
 
     if job:
@@ -158,11 +160,51 @@ async def plan_case(rid: str, now: Optional[datetime] = None) -> list[dict]:
     return plans
 
 
+async def plan_booking(bid: str, now: Optional[datetime] = None) -> list[dict]:
+    """Our own partners: find someone for a booking that has nobody, or replace a partner who hasn't answered or hasn't turned up."""
+    now = now or V._now()
+    b = await db.bookings.find_one({"id": bid}, {"_id": 0})
+    if not b or b.get("status") != "confirmed":
+        return []
+    st = VO.slot_start(b["date"], b["slot"]) if b.get("date") and b.get("slot") else None
+    pol = await VO.policy()
+    if not st or (now - st).total_seconds() > 3 * 3600 or (st - now).total_seconds() / 3600 > pol["unassigned_window_hours"]:
+        return []
+    cur = b.get("assigned_to") or ""
+    ack = (b.get("partner_ack") or {}).get("status")
+    al = b.get("palerts") or {}
+    reason = None
+    if not cur:
+        reason = "nobody is assigned"
+    elif ack == "pending" and "ack_escalate" in al:
+        reason = f"{b.get('assigned_name') or 'the partner'} hasn't accepted"
+    elif (b.get("progress") or "assigned") == "assigned" and "no_show_flag" in al:
+        reason = f"{b.get('assigned_name') or 'the partner'} hasn't turned up"
+    if not reason:
+        return []
+    svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
+    p = await PT.pick_partner(svc, b["date"], b["slot"], bid, skip=set(b.get("declined_by") or []) | ({cur} if cur else set()))
+    base = {"rid": bid, "ref": b.get("code") or bid, "scope": "booking", "lid": ""}
+    if p:
+        return [{**base, "key": f"assign:{bid}:{cur}:{p['id']}", "skill": "assign_partner", "title": f"Give {b.get('service_name', 'this booking')} to {p['name']}" + (f" instead of {b['assigned_name']}" if cur else ""),
+                 "why": f"{b['date']} {b['slot']}: {reason}. {p['name']} does {_cat({'category': svc.get('category')})} work, is free then and has the lightest day. They'll be asked to accept.",
+                 "action": {"type": "assign_partner", "booking_id": bid, "expect_old": cur, "partner_id": p["id"]}, "customer_message": None}]
+    return [{**base, "key": f"escalate:{bid}:nopartner:{cur}", "skill": "no_vendor", "title": "No partner free for this booking",
+             "why": f"{b['date']} {b['slot']}: {reason}, and no active partner is free for it. A person needs to sort this out.",
+             "action": {"type": "escalate", "text": f"No partner available for booking {b.get('code')} ({reason})."}, "customer_message": None}]
+
+
+async def plan_any(rid: str, now: Optional[datetime] = None) -> list[dict]:
+    if await db.bookings.find_one({"id": rid}, {"id": 1}):
+        return await plan_booking(rid, now)
+    return await plan_case(rid, now)
+
+
 # ------------------------------------------------------------------ drafts
 async def _desired(rids: set, now) -> dict:
     out = {}
     for rid in rids:
-        out[rid] = await plan_case(rid, now)
+        out[rid] = await plan_any(rid, now)
     return out
 
 
@@ -173,11 +215,14 @@ async def scan(now: Optional[datetime] = None) -> dict:
     now = now or V._now()
     rids = {l["request_id"] async for l in db.vendor_leads.find({}, {"request_id": 1})}
     rids |= {r["_id"] async for r in db.te_requests.find({"status": {"$in": list(SOURCING)}}, {"_id": 1}).limit(500)}
+    lo = (today_ist() - timedelta(days=1)).isoformat()
+    hi = (today_ist() + timedelta(days=4)).isoformat()
+    rids |= {b["id"] async for b in db.bookings.find({"status": "confirmed", "date": {"$gte": lo, "$lte": hi}}, {"id": 1}).limit(1000)}
     pending = {d["key"]: d async for d in db.agent_drafts.find({"status": "pending"})}
     created = stale = 0
     wanted = set()
     for rid in rids:
-        for p in await plan_case(rid, now):
+        for p in await plan_any(rid, now):
             wanted.add(p["key"])
             if await db.agent_drafts.find_one({"key": p["key"]}):
                 continue
@@ -225,7 +270,27 @@ async def _execute(d: dict, approver: str, message: Optional[str]) -> str:
         await notify(r.get("customer_id", ""), "booking_update", "Your quotes are ready", text[:300], "/te-requests")
         await V.log_event(rid, "agent", "agent_recommendation", text[:300], a["lead_id"], {"approved_by": approver}, customer_visible=True)
         return "Customer told their quotes are ready"
+    if a["type"] == "assign_partner":
+        b = await db.bookings.find_one({"id": a["booking_id"]}, {"_id": 0})
+        p = await db.users.find_one({"id": a["partner_id"], "role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}})
+        if not b or not p:
+            raise HTTPException(409, "That booking or partner is no longer available")
+        ok = await PT.assign(b, p, who, expect_old=a["expect_old"])
+        if not ok:
+            raise HTTPException(409, "Someone already changed this booking's partner. Nothing was changed.")
+        if a["expect_old"]:
+            await db.bookings.update_one({"id": b["id"]}, {"$addToSet": {"declined_by": a["expect_old"]}})
+            await notify(a["expect_old"], "booking_update", "Job reassigned", f"{b['service_name']} ({b.get('code')}) has been given to another partner.", "/partner")
+            await notify(b["user_id"], "booking_update", "Your TezHelp partner has changed", f"{p['name'].split(' ')[0]} will now do your {b['service_name']}.", f"/bookings/{b['id']}")
+        else:
+            await notify(b["user_id"], "booking_update", "Your TezHelp partner is assigned", f"{p['name'].split(' ')[0]} will do your {b['service_name']}.", f"/bookings/{b['id']}")
+        return f"Assigned to {p['name']}"
     if a["type"] == "escalate":
+        if d.get("scope") == "booking":
+            await db.bookings.update_one({"id": rid}, {"$push": {"history": {"at": now_iso(), "event": f"Tez asked the team for help: {a['text']}"}}})
+            for adm in await V._admins():
+                await notify(adm, "booking_update", "Tez needs a partner", a["text"][:150], "/admin")
+            return "Team notified"
         for adm in await V._admins():
             await notify(adm, "booking_update", "Tez needs a vendor", a["text"][:150], "/admin")
         await V.log_event(rid, "agent", "agent_escalation", a["text"], "", {"approved_by": approver})
@@ -261,7 +326,7 @@ async def decide(draft_id: str, admin: dict, approve: bool, message: Optional[st
     claim = await db.agent_drafts.update_one({"id": draft_id, "status": "pending"}, {"$set": {"status": "executing", "decided_by": who, "decided_at": now_iso()}})
     if not claim.modified_count:
         raise HTTPException(409, f"This draft is already {d['status']}")
-    still = {p["key"] for p in await plan_case(d["rid"])}
+    still = {p["key"] for p in await plan_any(d["rid"])}
     if d["key"] not in still:                                   # the facts changed since the draft was written
         await db.agent_drafts.update_one({"id": draft_id}, {"$set": {"status": "stale"}})
         raise HTTPException(409, "The case has moved on, so this draft is out of date. Nothing was sent.")

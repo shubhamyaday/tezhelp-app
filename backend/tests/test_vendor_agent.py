@@ -207,7 +207,7 @@ async def test_a_failing_action_is_recorded_and_changes_nothing(env, monkeypatch
 
 
 async def test_only_allowlisted_actions_exist():
-    assert VA.ACTIONS == {"send_rfq", "recommend", "escalate", "schedule_help", "no_show"}
+    assert VA.ACTIONS == {"send_rfq", "recommend", "escalate", "schedule_help", "no_show", "assign_partner"}
     assert not any(w in a for a in VA.ACTIONS for w in ("refund", "pay", "award", "price", "charge"))
 
 

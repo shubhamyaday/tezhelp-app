@@ -25,7 +25,10 @@ ops_router = APIRouter(prefix="/api")
 
 DEFAULT_POLICY = {"free_cancel_hours": 24, "late_cancel_fee_pct": 25, "arrival_window_mins": 120, "late_ping_mins": 15, "late_escalate_mins": 30,
                   "no_show_mins": 60, "rfq_remind_hours": 3, "rfq_escalate_hours": 6, "auto_confirm_hours": 24, "schedule_reply_hours": 6,
-                  "schedule_escalate_hours": 24, "max_reschedules": 3, "feedback_nudge_hours": 2}
+                  "schedule_escalate_hours": 24, "max_reschedules": 3, "feedback_nudge_hours": 2,
+                  # our own partners
+                  "ack_remind_mins": 30, "ack_escalate_mins": 90, "partner_late_ping_mins": 15, "partner_late_escalate_mins": 30, "partner_no_show_mins": 60,
+                  "unassigned_window_hours": 72, "stall_extra_mins": 90}
 
 
 async def policy() -> dict:

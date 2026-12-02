@@ -88,8 +88,8 @@ function CaseDetail({ id }: { id: string }) {
   );
 }
 
-const ACTION: Record<string, string> = { send_rfq: "Ask vendors for quotes", recommend: "Tell customer quotes are in", escalate: "Alert team when no vendor", schedule_help: "Nudge both to settle a time" };
-const SKILL: Record<string, string> = { request_quotes: "Ask vendors for quotes", recommend: "Help the customer choose", no_vendor: "Needs a vendor", schedule_help: "Settle a visit time", no_show: "Vendor no-show" };
+const ACTION: Record<string, string> = { send_rfq: "Ask vendors for quotes", recommend: "Tell customer quotes are in", escalate: "Alert team when stuck", schedule_help: "Nudge both to settle a time", assign_partner: "Find a partner for a booking" };
+const SKILL: Record<string, string> = { request_quotes: "Ask vendors for quotes", recommend: "Help the customer choose", no_vendor: "Needs a vendor", schedule_help: "Settle a visit time", no_show: "Vendor no-show", assign_partner: "Assign a partner" };
 
 function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
   const { colors } = useTheme();
@@ -134,7 +134,7 @@ function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
       {list.length ? <T v="caption" color={colors.muted}>Tez has worked out the next step on these cases. Nothing is sent until you approve it.</T> : <T v="caption" color={colors.muted}>Nothing waiting for you.</T>}
       {list.map((x) => (
         <View key={x.id} style={{ gap: 4, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
-          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><Badge label={SKILL[x.skill] || x.skill} /><T v="caption" color={colors.muted}>{x.rid}</T></View>
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><Badge label={SKILL[x.skill] || x.skill} /><T v="caption" color={colors.muted}>{x.ref || x.rid}</T></View>
           <T weight="semibold">{x.title}</T>
           <T v="small" color={colors.muted}>{x.why}</T>
           {x.customer_message ? <Input label="Message to customer" value={msg[x.id] ?? x.customer_message} onChangeText={(t) => setMsg({ ...msg, [x.id]: t })} multiline maxLength={300} /> : null}

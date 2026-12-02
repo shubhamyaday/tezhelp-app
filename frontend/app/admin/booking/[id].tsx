@@ -77,9 +77,16 @@ export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean
           {b.refund_status ? <Row label="Refund" value={b.refund_status} color={colors.warning} /> : null}
           {b.refund_status === "requested" ? <Button small title="Process refund" loading={busy === "refund"} onPress={refund} testID="admin-booking-refund-button" style={{ marginTop: space.sm }} /> : null}
         </Card>
+        {b.needs_admin ? (
+          <Card style={{ gap: space.sm, borderColor: colors.warning }} testID="admin-booking-flag">
+            <T v="h3">Needs attention</T>
+            <T v="small">{b.needs_admin_reason || "Flagged for review"}</T>
+            <Button small variant="secondary" title="Clear flag" loading={busy === "flag"} onPress={async () => { setBusy("flag"); try { await api(`/admin/bookings/${id}/clear-flag`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } }} style={{ alignSelf: "flex-start" }} />
+          </Card>
+        ) : null}
         <Card style={{ gap: space.md }}>
           <T v="h3">Operations</T>
-          <T v="label" color={colors.muted}>SERVICE PARTNER{b.progress ? ` · ${PROGRESS_LABEL[b.progress] || b.progress}` : ""}</T>
+          <T v="label" color={colors.muted}>SERVICE PARTNER{b.progress ? ` · ${PROGRESS_LABEL[b.progress] || b.progress}` : ""}{b.partner_ack?.status === "pending" ? " · AWAITING ACCEPTANCE" : b.partner_ack?.status === "accepted" ? " · ACCEPTED" : ""}</T>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="admin-booking-partners">
             {b.status !== "confirmed" ? <T v="caption" color={colors.muted}>{b.assigned_name ? `Assigned to ${b.assigned_name}. ` : ""}Partner can be changed only before the visit starts.</T> : null}
             {b.status === "confirmed" ? <Chip label="Unassigned" selected={!assign} onPress={() => setAssign("")} testID="admin-booking-partner-none" /> : null}

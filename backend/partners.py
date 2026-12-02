@@ -229,13 +229,22 @@ async def free_partners(svc: dict, ds: str, t: str, exclude: str) -> list:
         seen.add(p["id"])
 
 
-async def assign(b: dict, partner: dict | None, by: str) -> None:
+async def assign(b: dict, partner: dict | None, by: str, expect_old: str | None = None) -> bool:
+    """Give a booking to a partner (or take it off them). A new partner has to accept; flags from the old assignment are cleared.
+    With `expect_old` the change only applies if the booking is still held by that partner, so two people can't both swap it."""
     upd = {"assigned_to": partner["id"] if partner else "", "assigned_name": partner["name"] if partner else "",
-           "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else "", "progress": "assigned" if partner else ""}
-    await db.bookings.update_one({"id": b["id"]}, {"$set": upd, "$push": {"history": {"at": now_iso(), "event": f"assigned to {upd['assigned_name'] or 'nobody'} ({by})"}}})
+           "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else "", "progress": "assigned" if partner else "",
+           "partner_ack": {"status": "pending", "asked_at": now_iso()} if partner else None, "needs_admin": False}
+    flt: dict = {"id": b["id"]}
+    if expect_old is not None:
+        flt.update({"assigned_to": expect_old, "status": "confirmed"})
+    res = await db.bookings.update_one(flt, {"$set": upd, "$unset": {"palerts": ""}, "$push": {"history": {"at": now_iso(), "event": f"assigned to {upd['assigned_name'] or 'nobody'} ({by})"}}})
+    if not res.modified_count:
+        return False
     if partner:
         await notify(partner["id"], "booking_update", "New job assigned",
-                     f"{b['service_name']} on {b['date']} at {b['slot']} · {b.get('household_snapshot', {}).get('locality', '')}", "/partner")
+                     f"{b['service_name']} on {b['date']} at {b['slot']} · {b.get('household_snapshot', {}).get('locality', '')}. Please accept it.", "/partner")
+    return True
 
 
 async def recheck_assignment(bid: str) -> None:
@@ -284,7 +293,9 @@ def job_view(b: dict) -> dict:
     return {k: b.get(k) for k in ("id", "code", "service_name", "date", "slot", "duration_mins", "status", "progress", "customer_name",
                                   "customer_mobile", "notes", "lines", "photos")} | {
         "address": ", ".join(x for x in (h.get("flat"), h.get("society"), h.get("address"), h.get("locality"), h.get("city"), h.get("pincode")) if x),
-        "access_instructions": h.get("access_instructions", ""), "preferences": h.get("preferences", "")}
+        "access_instructions": h.get("access_instructions", ""), "preferences": h.get("preferences", ""),
+        "ack": ((b.get("partner_ack") or {}).get("status") or "accepted") if b.get("assigned_to") else None,       # jobs assigned before acceptance existed count as accepted
+        "can_decline": b.get("status") == "confirmed" and (b.get("progress") or "assigned") == "assigned"}
 
 
 @partners_router.get("/partner/jobs")
