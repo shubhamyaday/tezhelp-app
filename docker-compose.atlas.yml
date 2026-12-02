@@ -6,3 +6,7 @@ services:
     restart: unless-stopped
     env_file: ./backend/.env
     ports: ["127.0.0.1:8001:8001"]
+    # Firebase service-account file for push notifications: put it at ./secrets/firebase.json on the server
+    # and set FIREBASE_SERVICE_ACCOUNT_FILE=/run/secrets/firebase.json in backend/.env
+    volumes:
+      - ./secrets:/run/secrets:ro
