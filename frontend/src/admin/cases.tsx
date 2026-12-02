@@ -88,6 +88,7 @@ function CaseDetail({ id }: { id: string }) {
   );
 }
 
+const ACTION: Record<string, string> = { send_rfq: "Ask vendors for quotes", recommend: "Tell customer quotes are in", escalate: "Alert team when no vendor", schedule_help: "Nudge both to settle a time" };
 const SKILL: Record<string, string> = { request_quotes: "Ask vendors for quotes", recommend: "Help the customer choose", no_vendor: "Needs a vendor", schedule_help: "Settle a visit time", no_show: "Vendor no-show" };
 
 function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
@@ -104,11 +105,33 @@ function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
     } catch (e: any) { toast(e.message, "error"); }
     setBusy(""); d.load(); onDone();
   };
-  if (!list.length) return null;
+  const auto: string[] = d.data?.autonomy || [];
+  const toggle = async (a: string) => {
+    const next = auto.includes(a) ? auto.filter((x) => x !== a) : [...auto, a];
+    try { await api("/admin/agent/autonomy", { method: "PUT", body: { actions: next } }); toast(next.includes(a) ? "Tez will do this on its own" : "Tez will ask first"); d.load(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
+  const setMode = async (m: string) => {
+    try { await api("/admin/agent/mode", { method: "PUT", body: { mode: m } }); toast(m === "off" ? "Tez agent paused" : "Tez agent on"); d.load(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
+  const settings = d.data ? (
+    <View style={{ gap: 6, paddingTop: space.sm, borderTopWidth: list.length ? 1 : 0, borderTopColor: colors.border }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <T v="small" weight="semibold" style={{ flex: 1 }}>Let Tez do these on its own</T>
+        <Chip label={d.data.mode === "off" ? "Agent paused" : "Agent on"} selected={d.data.mode !== "off"} onPress={() => setMode(d.data.mode === "off" ? "shadow" : "off")} testID="agent-mode" />
+      </View>
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+        {(d.data.auto_allowed || []).map((a: string) => <Chip key={a} label={ACTION[a] || a} selected={auto.includes(a)} onPress={() => toggle(a)} testID={`agent-auto-${a}`} />)}
+      </View>
+      <T v="caption" color={colors.muted}>Everything else, including recording a no-show, always waits for your approval. At most 20 automatic actions an hour. Pause the agent to stop it all.</T>
+    </View>
+  ) : null;
+  if (!list.length && !settings) return null;
   return (
     <Card style={{ gap: space.sm, borderColor: colors.brandPrimary }} testID="agent-drafts">
-      <T v="h3">Tez suggests ({list.length})</T>
-      <T v="caption" color={colors.muted}>Tez has worked out the next step on these cases. Nothing is sent until you approve it.</T>
+      <T v="h3">{list.length ? `Tez suggests (${list.length})` : "Tez agent"}</T>
+      {list.length ? <T v="caption" color={colors.muted}>Tez has worked out the next step on these cases. Nothing is sent until you approve it.</T> : <T v="caption" color={colors.muted}>Nothing waiting for you.</T>}
       {list.map((x) => (
         <View key={x.id} style={{ gap: 4, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><Badge label={SKILL[x.skill] || x.skill} /><T v="caption" color={colors.muted}>{x.rid}</T></View>
@@ -121,6 +144,7 @@ function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
           </View>
         </View>
       ))}
+      {settings}
     </Card>
   );
 }

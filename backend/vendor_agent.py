@@ -34,11 +34,21 @@ TARGET_VENDORS = 3                      # how many vendors we want quoting at on
 SOURCING = {"submitted", "under_review", "sourcing", "quote_pending"}
 ACTIONS = {"send_rfq", "recommend", "escalate", "schedule_help", "no_show"}
 DEAD = ("cancelled", "vendor_cancelled", "no_show", "declined", "lost")
+# Actions an admin may let Tez run without asking. `no_show` is never in this set: it moves a case towards a refund, so a person decides.
+AUTO_ALLOWED = {"send_rfq", "recommend", "escalate", "schedule_help"}
+AUTO_WHO = "Tez (auto)"
+AUTO_PER_HOUR = 20                      # hard ceiling on automatic actions, however many cases there are
 
 
 async def mode() -> str:
     s = await db.settings.find_one({"id": "global"}, {"vendor_agent_mode": 1}) or {}
     return s.get("vendor_agent_mode", "shadow")
+
+
+async def autonomy() -> list:
+    """Action types Tez may run on its own. Anything not in AUTO_ALLOWED is ignored even if it was saved."""
+    s = await db.settings.find_one({"id": "global"}, {"vendor_agent_auto": 1}) or {}
+    return sorted(set(s.get("vendor_agent_auto") or []) & AUTO_ALLOWED)
 
 
 def _cat(r: dict) -> str:
@@ -159,7 +169,7 @@ async def _desired(rids: set, now) -> dict:
 async def scan(now: Optional[datetime] = None) -> dict:
     """Write drafts for everything the rules say is needed. Safe to run as often as you like."""
     if await mode() == "off":
-        return {"created": 0, "stale": 0}
+        return {"created": 0, "stale": 0, "auto": 0}
     now = now or V._now()
     rids = {l["request_id"] async for l in db.vendor_leads.find({}, {"request_id": 1})}
     rids |= {r["_id"] async for r in db.te_requests.find({"status": {"$in": list(SOURCING)}}, {"_id": 1}).limit(500)}
@@ -173,11 +183,34 @@ async def scan(now: Optional[datetime] = None) -> dict:
                 continue
             await db.agent_drafts.insert_one({"id": uid(), **p, "status": "pending", "created_at": now_iso()})
             created += 1
+    auto = await autonomy()
+    ran = 0
+    if auto:
+        since = _iso_ago(now, 1)
+        used = await db.agent_drafts.count_documents({"decided_by": AUTO_WHO, "decided_at": {"$gte": since}})
+        for d in await db.agent_drafts.find({"status": "pending", "action.type": {"$in": auto}}).sort("created_at", 1).to_list(100):
+            if used >= AUTO_PER_HOUR:
+                break
+            if d["key"] not in wanted:
+                continue
+            used += 1
+            try:
+                await decide(d["id"], {"id": "tez", "name": AUTO_WHO, "role": "system"}, True)
+                ran += 1
+            except HTTPException:                              # stale or failed: recorded on the draft; never retried
+                row = await db.agent_drafts.find_one({"id": d["id"]})
+                if row and row["status"] == "failed":
+                    for a in await V._admins():
+                        await notify(a, "booking_update", "Tez couldn't complete an action", f"{d['rid']}: {d['title']}", "/admin")
     for k, d in pending.items():
         if k not in wanted and d["rid"] in rids:
             res = await db.agent_drafts.update_one({"id": d["id"], "status": "pending"}, {"$set": {"status": "stale", "decided_at": now_iso()}})
             stale += res.modified_count
-    return {"created": created, "stale": stale}
+    return {"created": created, "stale": stale, "auto": ran}
+
+
+def _iso_ago(now: datetime, hours: int) -> str:
+    return V._iso(now - __import__("datetime").timedelta(hours=hours))
 
 
 async def _execute(d: dict, approver: str, message: Optional[str]) -> str:
@@ -262,7 +295,7 @@ class ModeIn(BaseModel):
 async def list_drafts(status: str = "pending", admin: dict = Depends(admin_only)):
     q = {} if status == "all" else {"status": status}
     rows = await db.agent_drafts.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
-    return {"mode": await mode(), "drafts": rows}
+    return {"mode": await mode(), "drafts": rows, "autonomy": await autonomy(), "auto_allowed": sorted(AUTO_ALLOWED)}
 
 
 @agent_router.post("/admin/agent/drafts/{did}/approve")
@@ -273,6 +306,21 @@ async def approve_draft(did: str, body: ApproveIn, admin: dict = Depends(admin_o
 @agent_router.post("/admin/agent/drafts/{did}/reject")
 async def reject_draft(did: str, body: RejectIn, admin: dict = Depends(admin_only)):
     return await decide(did, admin, False, reason=body.reason)
+
+
+class AutonomyIn(BaseModel):
+    actions: list[str] = Field(max_length=10)
+
+
+@agent_router.put("/admin/agent/autonomy")
+async def set_autonomy(body: AutonomyIn, admin: dict = Depends(admin_only)):
+    bad = [a for a in body.actions if a not in AUTO_ALLOWED]
+    if bad:
+        raise HTTPException(400, f"{', '.join(bad)} always needs a person's approval" if all(b in ACTIONS for b in bad) else "Unknown action")
+    acts = sorted(set(body.actions))
+    await db.settings.update_one({"id": "global"}, {"$set": {"vendor_agent_auto": acts}}, upsert=True)
+    await audit(admin, "vendor_agent_autonomy", "settings", "global", {"actions": acts})
+    return {"autonomy": acts}
 
 
 @agent_router.post("/admin/agent/scan")

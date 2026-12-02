@@ -45,7 +45,7 @@ async def test_rfq_goes_to_best_verified_matches_only_and_is_written_once(env):
     ids = set(d["action"]["vendor_ids"])
     assert len(ids) == 3 and ids <= {g["id"] for g in good}
     assert other["id"] not in ids and far["id"] not in ids
-    assert (await VA.scan()) == {"created": 0, "stale": 0}                      # same facts, no second draft
+    assert (await VA.scan()) == {"created": 0, "stale": 0, "auto": 0}                      # same facts, no second draft
     assert await db.vendor_leads.count_documents({}) == 0                         # shadow: nothing sent yet
 
 
@@ -209,3 +209,83 @@ async def test_a_failing_action_is_recorded_and_changes_nothing(env, monkeypatch
 async def test_only_allowlisted_actions_exist():
     assert VA.ACTIONS == {"send_rfq", "recommend", "escalate", "schedule_help", "no_show"}
     assert not any(w in a for a in VA.ACTIONS for w in ("refund", "pay", "award", "price", "charge"))
+
+
+# ------------------------------------------------------------------ autonomy
+async def test_nothing_runs_on_its_own_by_default(env):
+    db = env
+    await make_vendor(db, name="Cool Air")
+    out = await VA.scan()
+    assert out["auto"] == 0 and await db.vendor_leads.count_documents({}) == 0
+
+
+async def test_auto_quote_requests_run_once_and_are_labelled(env):
+    db = env
+    await make_vendor(db, name="Cool Air")
+    await VA.set_autonomy(VA.AutonomyIn(actions=["send_rfq"]), ADMIN)
+    assert (await VA.scan())["auto"] == 1
+    assert await db.vendor_leads.count_documents({"request_id": "TZR1"}) == 1
+    row = await db.agent_drafts.find_one({})
+    assert row["status"] == "executed" and row["decided_by"] == VA.AUTO_WHO
+    assert (await VA.scan())["auto"] == 0 and await db.vendor_leads.count_documents({}) == 1
+    assert (await db.case_events.find_one({"kind": "rfq_sent"}))["actor"] == "agent"
+
+
+async def test_no_show_can_never_be_automatic(env):
+    db = env
+    with pytest.raises(HTTPException) as e:
+        await VA.set_autonomy(VA.AutonomyIn(actions=["no_show"]), ADMIN)
+    assert e.value.status_code == 400
+    await db.settings.update_one({"id": "global"}, {"$set": {"vendor_agent_auto": ["no_show", "send_rfq"]}}, upsert=True)   # even if forced into the database
+    assert await VA.autonomy() == ["send_rfq"]
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    await book(db, la)
+    await db.vendor_leads.update_one({"id": la}, {"$set": {"alerts.no_show_flag": "x"}})
+    await VA.scan()
+    assert (await db.vendor_leads.find_one({"id": la}))["status"] == "won"
+    assert [d for d in await drafts(db) if d["skill"] == "no_show"]
+
+
+async def test_off_switch_stops_automatic_actions(env):
+    db = env
+    await make_vendor(db, name="Cool Air")
+    await VA.set_autonomy(VA.AutonomyIn(actions=["send_rfq"]), ADMIN)
+    await VA.set_mode(VA.ModeIn(mode="off"), ADMIN)
+    await VA.scan()
+    assert await db.vendor_leads.count_documents({}) == 0
+
+
+async def test_hourly_ceiling_limits_automatic_actions(env, monkeypatch):
+    db = env
+    monkeypatch.setattr(VA, "AUTO_PER_HOUR", 2)
+    await VA.set_autonomy(VA.AutonomyIn(actions=["escalate"]), ADMIN)
+    for i in range(4):
+        await db.te_requests.insert_one({"_id": f"R{i}", "customer_id": "cust", "home_id": "h1", "category": "pest_control", "description": "x", "status": "sourcing", "approval": None})
+    await db.te_requests.update_one({"_id": "TZR1"}, {"$set": {"status": "closed"}})
+    assert (await VA.scan())["auto"] == 2
+    assert len(await drafts(db)) == 2                                                  # the rest wait for a person
+
+
+async def test_failed_automatic_action_is_not_retried_and_tells_the_team(env, monkeypatch):
+    db = env
+    await make_vendor(db, name="Cool Air")
+    await VA.set_autonomy(VA.AutonomyIn(actions=["send_rfq"]), ADMIN)
+
+    async def boom(*a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(VD, "create_leads", boom)
+    await VA.scan()
+    await VA.scan()
+    assert (await db.agent_drafts.find_one({}))["status"] == "failed" and await db.agent_drafts.count_documents({}) == 1
+    assert await db.notifications.count_documents({"user_id": "adm", "title": "Tez couldn't complete an action"}) == 1
+
+
+async def test_automatic_recommendation_is_sent_once(env):
+    db = env
+    await quoted(db, "9811111111", "Cool Air", 2000)
+    await quoted(db, "9822222222", "Chill Fix", 2600)
+    await db.vendor_leads.delete_many({"request_id": "TZR1", "status": "open"})
+    await VA.set_autonomy(VA.AutonomyIn(actions=["recommend"]), ADMIN)
+    await VA.scan()
+    await VA.scan()
+    assert await db.notifications.count_documents({"user_id": "cust", "title": "Your quotes are ready"}) == 1
