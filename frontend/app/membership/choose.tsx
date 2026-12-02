@@ -6,7 +6,7 @@ import { api, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
-import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
+import { Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 // Premium / Gold selection and checkout. Prices, benefits, visits and terms all come from the plan the admin published.
 export default function ChooseMembership() {
@@ -105,6 +105,12 @@ export default function ChooseMembership() {
   const visitsOf = (p: any) => (p.quote?.entitlements || []).reduce((a: number, e: any) => a + (e.visits_total || 0), 0);
   const months = (p: any) => Math.max(1, Math.round((p.duration_days || 30) / 30));
   const perMonth = (p: any) => Math.round((visitsOf(p) / months(p)) * 10) / 10;
+  const gold = (p: any) => p.home?.tier === "gold";
+  const TierPill = ({ p }: { p: any }) => (
+    <View style={{ paddingHorizontal: space.md, paddingVertical: 4, borderRadius: 999, backgroundColor: gold(p) ? colors.warning : colors.surfaceTertiary, flexShrink: 0 }}>
+      <T v="caption" weight="bold" color={gold(p) ? colors.onBrand : colors.brandPrimary}>{gold(p) ? "★ GOLD" : tierLabel(p).toUpperCase()}</T>
+    </View>
+  );
   const tierLabel = (p: any) => (p.home?.tier ? p.home.tier[0].toUpperCase() + p.home.tier.slice(1) : "");
   const hasInspection = (p: any) => !!p.home?.inspection?.included;
   const allBenefits: string[] = Array.from(new Set(plans.flatMap((p: any) => p.benefits || [])));
@@ -114,11 +120,11 @@ export default function ChooseMembership() {
   const LABEL = 104;
 
   const cell = (children: React.ReactNode, key: string, strong = false, w = COL) => (
-    <View key={key} style={{ width: w, paddingVertical: space.sm, paddingHorizontal: space.sm, justifyContent: "center", alignItems: w === COL ? "center" : "flex-start" }}>{children}</View>
+    <View key={key} style={{ width: w, overflow: "hidden", paddingVertical: space.sm, paddingHorizontal: space.sm, justifyContent: "center", alignItems: w === COL ? "center" : "flex-start" }}>{children}</View>
   );
   const row = (label: string, render: (p: any) => React.ReactNode, id: string) => (
     <View key={id} testID={`compare-row-${id}`} style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: colors.border }}>
-      {cell(<T v="caption" color={colors.muted}>{label}</T>, "l", false, LABEL)}
+      {cell(<T v="caption" color={colors.muted} style={{ flexShrink: 1 }}>{label}</T>, "l", false, LABEL)}
       {plans.map((p: any) => cell(render(p), p.id))}
     </View>
   );
@@ -144,14 +150,14 @@ export default function ChooseMembership() {
           const ents = p.quote?.entitlements || [];
           const key = p.home?.tier || p.id;
           return (
-            <Card key={p.id} style={{ gap: space.md }} testID={`plan-${key}`}>
+            <Card key={p.id} style={{ gap: space.md, overflow: "hidden", ...(gold(p) ? { borderWidth: 2, borderColor: colors.warning, backgroundColor: colors.warningSoft } : {}) }} testID={`plan-${key}`}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-                <T v="h2" style={{ flex: 1 }}>{p.name}</T>
-                {tierLabel(p) ? <Badge label={tierLabel(p)} /> : null}
+                <T v="h2" style={{ flex: 1, flexShrink: 1 }}>{p.name}</T>
+                {tierLabel(p) ? <TierPill p={p} /> : null}
               </View>
               {p.headline ? <T v="small" color={colors.muted}>{p.headline}</T> : null}
               <View>
-                <T v="display" color={colors.brandPrimary}>{money(p.quote.due_today)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
+                <T v="display" color={gold(p) ? colors.warning : colors.brandPrimary}>{money(p.quote.due_today)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
                 <T v="caption" color={colors.muted}>{p.quote.billing === "monthly" ? "Billed monthly, cancel as per terms" : `Billed every ${p.quote.commitment_months || 1} month(s)`} · incl. GST</T>
               </View>
               {ents.length ? (
@@ -168,8 +174,8 @@ export default function ChooseMembership() {
               {(p.benefits || []).length || hasInspection(p) || p.home?.tier ? (
                 <View style={{ gap: 6 }}>
                   <T v="label" color={colors.onSurfaceTertiary}>WHAT YOU GET</T>
-                  {hasInspection(p) ? <View style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>One-time home inspection by a TezHelp Home Specialist</T></View> : null}
-                  {p.home?.tier ? <View style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>{p.home.setup_method === "assisted" ? "A TezHelp specialist helps set up your home profile" : "Guided self-setup of your home profile"}</T></View> : null}
+                  {hasInspection(p) ? <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm, width: "100%" }}><Icon name="check" size={16} color={gold(p) ? colors.warning : colors.brandPrimary} style={{ marginTop: 2 }} /><T v="small" style={{ flex: 1, flexShrink: 1, minWidth: 0 }}>One-time home inspection by a TezHelp Home Specialist</T></View> : null}
+                  {p.home?.tier ? <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm, width: "100%" }}><Icon name="check" size={16} color={gold(p) ? colors.warning : colors.brandPrimary} style={{ marginTop: 2 }} /><T v="small" style={{ flex: 1, flexShrink: 1, minWidth: 0 }}>{p.home.setup_method === "assisted" ? "A TezHelp specialist helps set up your home profile" : "Guided self-setup of your home profile"}</T></View> : null}
                   {(p.benefits || []).map((b: string) => <View key={b} style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>{b}</T></View>)}
                 </View>
               ) : null}
@@ -183,7 +189,7 @@ export default function ChooseMembership() {
               <View>
                 <View style={{ flexDirection: "row" }}>
                   {cell(<View />, "h", false, LABEL)}
-                  {plans.map((p: any) => cell(<View style={{ alignItems: "center", gap: 2 }}><T v="h3" style={{ textAlign: "center" }}>{p.name}</T>{tierLabel(p) ? <Badge label={tierLabel(p)} /> : null}</View>, p.id))}
+                  {plans.map((p: any) => cell(<View style={{ alignItems: "center", gap: 2 }}><T v="h3" style={{ textAlign: "center" }}>{p.name}</T>{tierLabel(p) ? <TierPill p={p} /> : null}</View>, p.id))}
                 </View>
                 {row("Price", (p) => <View style={{ alignItems: "center" }}><T v="h3" color={colors.brandPrimary}>{money(p.quote.due_today)}</T><T v="caption" color={colors.muted}>/ {p.billing_label || "month"}</T></View>, "price")}
                 {row("Visits / month", (p) => <T v="h3">{perMonth(p)}</T>, "visits")}

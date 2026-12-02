@@ -32,11 +32,11 @@ function Toggle({ id, label, hint, value, onChange }: { id: string; label: strin
   const { colors } = useTheme();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, flexShrink: 1, minWidth: 0 }}>
         <T v="small" weight="semibold">{label}</T>
         {hint ? <T v="caption" color={colors.muted}>{hint}</T> : null}
       </View>
-      <Switch testID={id} value={value} onValueChange={onChange} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
+      <Switch style={{ flexShrink: 0 }} testID={id} value={value} onValueChange={onChange} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
     </View>
   );
 }

@@ -237,7 +237,7 @@ function PlansPanel({ tick }: P) {
         const members = (counts || []).filter((m) => m.plan_id === x.id).length;
         const tier = x.home?.tier;
         return (
-          <Card key={x.id} testID={`admin-plan-${x.id}`} onPress={() => router.push({ pathname: "/admin/plan", params: { id: x.id } })} style={{ gap: 6 }}>
+          <Card key={x.id} testID={`admin-plan-${x.id}`} onPress={() => router.push({ pathname: "/admin/plan", params: { id: x.id } })} style={{ gap: 6, ...(tier === "gold" ? { borderWidth: 2, borderColor: colors.warning, backgroundColor: colors.warningSoft } : {}) }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
               <T v="h3" style={{ flex: 1 }}>{x.name}</T>
               <Pressable onPress={() => toggle(x)} hitSlop={12} testID={`admin-plan-toggle-${x.id}`}><Badge label={x.archived ? "Archived" : x.active ? "Published" : "Draft"} status={x.active && !x.archived ? "active" : "inactive"} /></Pressable>

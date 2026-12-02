@@ -59,9 +59,9 @@ export default function MyHome() {
       <Header title="My Home" subtitle={d.household.name || "Your home"} />
       <ScrollView testID="myhome-scroll" refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: tab + insets.bottom + space.xl }}>
-        <Card tone="sage" style={{ gap: space.sm }} testID="myhome-summary">
+        <Card tone="sage" style={{ gap: space.sm, overflow: "hidden", ...(d.tier === "gold" ? { borderWidth: 2, borderColor: colors.warning, backgroundColor: colors.warningSoft } : {}) }} testID="myhome-summary">
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-            <T v="h2" style={{ flex: 1 }}>{m?.plan_name || "No active membership"}</T>
+            <T v="h2" style={{ flex: 1, flexShrink: 1 }} color={d.tier === "gold" ? colors.warning : undefined}>{d.tier === "gold" ? "★ " : ""}{m?.plan_name || "No active membership"}</T>
             <Badge label={LIFECYCLE_LABEL[d.lifecycle] || d.lifecycle} testID="myhome-lifecycle" />
           </View>
           {m ? <T v="small" color={colors.muted}>Renews {fmtDate(m.end_date)} · {m.visits_remaining ?? 0} included visit(s) left</T> : null}
