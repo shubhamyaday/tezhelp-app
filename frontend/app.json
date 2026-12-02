@@ -21,11 +21,12 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#014B30"
       },
-      "package": "com.emergent.tezhelpcare.u1pups",
+      "package": "com.tezhelp.app",
       "icon": "./assets/images/icon.png",
       "permissions": [
         "android.permission.CAMERA"
-      ]
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "bundler": "metro",
