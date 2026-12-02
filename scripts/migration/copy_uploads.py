@@ -27,11 +27,25 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--source-url", help="Download the existing images from the live app (e.g. https://your-app.emergent.host) instead of Emergent storage. No Emergent key needed.")
     a = ap.parse_args()
     if not a.dry_run and not os.environ.get("S3_BUCKET"):
         sys.exit("Set S3_BUCKET (and S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY, S3_ENDPOINT_URL for non-AWS stores) first.")
     db = AsyncIOMotorClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
-    out = await M.copy_uploads(db, "s3", U.get_object, U.put_object, dry_run=a.dry_run, limit=a.limit)
+    get = U.get_object
+    if a.source_url:
+        import httpx
+        ids = {d["path"]: d["id"] async for d in db.uploads.find({}, {"_id": 0, "id": 1, "path": 1})}
+        base = a.source_url.rstrip("/")
+
+        def get(store, path):  # noqa: F811
+            if store != "emergent":
+                return U.get_object(store, path)
+            r = httpx.get(f"{base}/api/files/{ids[path]}", timeout=60, follow_redirects=True)
+            if r.status_code != 200:
+                raise RuntimeError(f"live app answered {r.status_code}")
+            return r.content
+    out = await M.copy_uploads(db, "s3", get, U.put_object, dry_run=a.dry_run, limit=a.limit)
     print(json.dumps(out, indent=2))
     if out["failed"]:
         sys.exit(1)
