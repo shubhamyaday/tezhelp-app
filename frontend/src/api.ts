@@ -75,6 +75,13 @@ export function fmtDate(ds?: string, opts: Intl.DateTimeFormatOptions = { weekda
   return new Date(y, m - 1, d).toLocaleDateString("en-IN", opts);
 }
 
+/** A real timestamp (with its time), shown in the viewer's time zone. */
+export function fmtDateTime(iso?: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "" : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
 export function fmtSlot(t?: string) {
   if (!t) return "";
   const [h, m] = t.split(":").map(Number);

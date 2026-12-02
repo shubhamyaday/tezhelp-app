@@ -572,6 +572,12 @@ async def fulfil_order(order: dict) -> dict:
     if order["kind"] == "membership_addon":
         m = await apply_addon_order(order)
         return {"kind": "membership_addon", "membership": m}
+    if order["kind"] == "vendor_quote":
+        try:
+            from backend.vendors import apply_quote_order
+        except ModuleNotFoundError:
+            from vendors import apply_quote_order
+        return {"kind": "vendor_quote", **(await apply_quote_order(order))}
     m = await activate_membership(order["user_id"], order["intent"], order["id"], "app")
     return {"kind": "membership", "membership": m}
 

@@ -8,7 +8,7 @@ import { Avatar } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
 
-export const LEAD_LABEL: Record<string, string> = { open: "Needs your quote", quoted: "Quote sent", declined: "Declined", won: "You got the job", lost: "Not selected", work_done: "Work done" };
+export const LEAD_LABEL: Record<string, string> = { open: "Needs your quote", quoted: "Quote sent", declined: "Declined", won: "Booked: start with code", started: "In progress", lost: "Not selected", work_done: "Work done", confirmed: "Completed", redo_requested: "Re-do requested" };
 const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
 
 function LeadCard({ l }: { l: any }) {
@@ -19,7 +19,7 @@ function LeadCard({ l }: { l: any }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <T v="h3" style={{ flex: 1 }}>{pretty(l.subcategory || l.category)}</T>
         {l.urgency === "urgent" ? <Badge label="Urgent" status="cancelled" /> : null}
-        <Badge label={LEAD_LABEL[l.status] || l.status} status={l.status === "won" || l.status === "work_done" ? "completed" : l.status === "open" ? "paused" : "active"} />
+        <Badge label={LEAD_LABEL[l.status] || l.status} status={["won", "started", "work_done", "confirmed"].includes(l.status) ? "completed" : l.status === "open" ? "paused" : "active"} />
       </View>
       <T v="small" numberOfLines={2}>{l.description}</T>
       <T v="caption" color={colors.muted}>{l.area || "Area not shared"}{l.quote ? ` · Your quote ₹${Number(l.quote.amount_inr).toLocaleString("en-IN")}` : ""}</T>
@@ -42,7 +42,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   const groups = {
     new: leads.filter((l) => l.status === "open"),
     quoted: leads.filter((l) => ["quoted", "declined", "lost"].includes(l.status)),
-    jobs: leads.filter((l) => ["won", "work_done"].includes(l.status)),
+    jobs: leads.filter((l) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status)),
   };
   const list = groups[tab];
   const v = me?.vendor || {};
@@ -52,7 +52,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
         <Avatar url={me?.photo_url} />
         <View style={{ flex: 1 }}>
           <T v="h2" testID="partner-name">{v.business_name || user.name}</T>
-          <T v="caption" color={colors.muted}>TezHelp vendor · {user.name}</T>
+          <T v="caption" color={colors.muted}>TezHelp vendor · {user.name}{data?.stats?.rating ? ` · ★ ${data.stats.rating} (${data.stats.reviews})` : ""}</T>
         </View>
         <Button small variant="ghost" title="Sign out" onPress={signOut} testID="partner-signout" />
       </View>

@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate } from "@/src/api";
+import VendorOffers from "@/src/components/VendorOffers";
 import { TeRequestCard } from "@/src/components/TeRequestCard";
 import { TeRequest, prettyCategory } from "@/src/te/types";
 import { space, useTheme } from "@/src/theme";
@@ -42,7 +43,7 @@ export default function TeRequests() {
         <Button small variant="ghost" icon="chevron-left" title={open ? "All requests" : "Back to Tez"} testID="te-requests-back"
           onPress={() => (open ? (setOpen(null), load()) : router.canGoBack() ? router.back() : router.replace("/te"))} style={{ alignSelf: "flex-start" }} />
         {error ? <ErrorView message={error} onRetry={load} /> : null}
-        {open ? <TeRequestCard request={open} onChange={setOpen} /> : rows === null && !error ? <Loading /> : null}
+        {open ? <><TeRequestCard request={open} onChange={setOpen} /><VendorOffers requestId={open.request_id} /></> : rows === null && !error ? <Loading /> : null}
         {!open && rows && rows.length === 0 ? <Empty icon="inbox" title="No requests yet" text="When you ask Tez for something, it shows up here with its status." action={<Button title="Talk to Tez" onPress={() => router.push("/te")} testID="te-requests-empty-cta" />} /> : null}
         {!open ? (rows || []).map((r) => (
           <Card key={r.request_id} testID={`te-row-${r.request_id}`} onPress={() => show(r.request_id)} style={{ gap: 4, opacity: loadingOne === r.request_id ? 0.6 : 1 }}>

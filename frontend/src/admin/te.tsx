@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ScrollView, Switch, View } from "react-native";
 
-import { api, fmtDate } from "@/src/api";
+import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { prettyCategory } from "@/src/te/types";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Row, T, toast } from "@/src/ui";
@@ -27,14 +27,14 @@ function VendorQuotes({ rid, onAwarded }: { rid: string; onAwarded: (a: any) => 
   };
   const award = async (lid: string) => {
     setBusy(lid);
-    try { const a = await api(`/admin/vendor-leads/${lid}/award`, { method: "POST" }); toast("Vendor selected. Review the proposal below."); onAwarded(a); v.load(); }
+    try { const a = await api(`/admin/vendor-leads/${lid}/award`, { method: "POST" }); toast("Vendor booked. A proposal is pre-filled below if you want to send one."); onAwarded(a); v.load(); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
   const LEAD: Record<string, string> = { open: "Waiting for quote", quoted: "Quoted", declined: "Declined", won: "Selected", lost: "Not selected", work_done: "Work done" };
   return (
     <Card style={{ gap: space.sm }} testID="admin-te-vendors">
       <T v="h3">Vendors</T>
-      <T v="caption" color={colors.muted}>Ask verified vendors to quote. The customer never sees them: you review the quotes, pick one, and send the customer your own proposal.</T>
+      <T v="caption" color={colors.muted}>Ask verified vendors to quote. The customer sees each quote with its scope, rating and price, and books and pays in the app. If you've agreed a deal by phone, you can also book a vendor yourself.</T>
       {v.error ? <T v="small" color={colors.error}>{v.error}</T> : null}
       {list.filter((x) => x.lead).map((x) => (
         <View key={x.id} style={{ gap: 2, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.divider }}>
@@ -45,11 +45,11 @@ function VendorQuotes({ rid, onAwarded }: { rid: string; onAwarded: (a: any) => 
           {x.lead.quote ? (
             <>
               <T v="small">₹{Number(x.lead.quote.amount_inr).toLocaleString("en-IN")} · {x.lead.quote.note}{x.lead.quote.available_from ? ` · from ${x.lead.quote.available_from}` : ""}</T>
-              <T v="caption" color={colors.muted}>+ your {x.commission_pct}% margin = ₹{Math.round(x.lead.quote.amount_inr * (1 + x.commission_pct / 100)).toLocaleString("en-IN")} to the customer</T>
+              <T v="caption" color={colors.muted}>{x.stats?.rating ? `★ ${x.stats.rating} (${x.stats.reviews}) · ` : ""}{x.stats?.completion_rate != null ? `${x.stats.completion_rate}% completed · ` : ""}customer sees ₹{Math.round(x.lead.quote.amount_inr * (1 + x.commission_pct / 100)).toLocaleString("en-IN")} ({x.commission_pct}% margin)</T>
             </>
           ) : null}
           {(x.lead.updates || []).map((u: any, i: number) => <T key={i} v="caption" color={colors.muted}>Update: {u.text}</T>)}
-          {x.lead.status === "quoted" ? <Button small title="Select this vendor" loading={busy === x.lead.id} onPress={() => award(x.lead.id)} testID={`admin-te-award-${x.id}`} style={{ alignSelf: "flex-start", marginTop: 4 }} /> : null}
+          {x.lead.status === "quoted" ? <Button small title="Book this vendor (offline)" loading={busy === x.lead.id} onPress={() => award(x.lead.id)} testID={`admin-te-award-${x.id}`} style={{ alignSelf: "flex-start", marginTop: 4 }} /> : null}
         </View>
       ))}
       {fresh.length ? <T v="label" color={colors.muted} style={{ marginTop: space.sm }}>ASK FOR A QUOTE</T> : null}
@@ -194,7 +194,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
       <Card style={{ gap: 2 }}>
         <T v="h3">Timeline</T>
         {(r.timeline || []).slice().reverse().map((e: any, i: number) => (
-          <T key={i} v="caption" color={colors.muted}>{fmtDate(e.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {e.actor}: {e.summary}</T>
+          <T key={i} v="caption" color={colors.muted}>{fmtDateTime(e.at)} · {e.actor}: {e.summary}</T>
         ))}
       </Card>
     </View>

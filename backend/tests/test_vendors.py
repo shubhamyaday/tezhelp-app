@@ -94,6 +94,9 @@ async def test_full_quote_flow_with_redaction(db):
     assert lost["status"] == "lost" and "job" not in lost
     with pytest.raises(HTTPException):   # second award refused
         await VD.award(lost["id"], ADMIN)
+    with pytest.raises(HTTPException):   # can't finish before starting with the customer's code
+        await VD.post_update(lead["id"], VD.UpdateIn(text="Work finished", done=True), v)
+    await VD.start_job(lead["id"], VD.StartIn(otp=VD.otp_code(lead["id"], 1)), v)
     done = await VD.post_update(lead["id"], VD.UpdateIn(text="Work finished", done=True), v)
     assert done["status"] == "work_done"
 
@@ -123,3 +126,169 @@ async def test_guards(db):
     with pytest.raises(HTTPException) as e:
         await VD.vendor_only({"id": "h", "role": "partner", "partner": {"type": "human"}})
     assert e.value.status_code == 403
+
+
+# ---------------------------------------------------------------- customer side: compare, pay, OTP, feedback, re-do
+CUST = {"id": "cust", "name": "Aarav", "role": "customer"}
+STRANGER = {"id": "other", "name": "Someone", "role": "customer"}
+
+
+async def quoted(db, mobile, name, amount, **kw):
+    v = await make_vendor(db, mobile=mobile, name=name)
+    await VD.send_leads("TZR1", VD.SendLeadsIn(vendor_ids=[v["id"]]), ADMIN) if not await db.vendor_leads.find_one({"request_id": "TZR1", "vendor_id": v["id"]}) else None
+    lid = (await db.vendor_leads.find_one({"request_id": "TZR1", "vendor_id": v["id"]}))["id"]
+    await VD.send_quote(lid, VD.QuoteIn(amount_inr=amount, note="Service and parts", excluded="New compressor", **kw), v)
+    return v, lid
+
+
+def order_for(lid, db_quote, user="cust", amount=None, oid="ord1"):
+    return {"id": oid, "user_id": user, "amount": amount or VD.customer_price(db_quote["amount_inr"], 15), "intent": {"lead_id": lid, "quote": db_quote}}
+
+
+async def book(db, lid):
+    lead = await db.vendor_leads.find_one({"id": lid})
+    out = await VD.apply_quote_order(order_for(lid, lead["quote"]))
+    assert out["status"] == "won"
+    return await db.vendor_leads.find_one({"id": lid})
+
+
+async def test_customer_compares_quotes_with_stats_and_recommendation(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    b, lb = await quoted(db, "9822222222", "Chill Fix", 2600)
+    # Cool Air has history: 4 finished jobs, rated 5
+    for i in range(4):
+        await db.vendor_leads.insert_one({"id": f"old{i}", "request_id": "OLD", "vendor_id": a["id"], "status": "confirmed", "done_at": "2026-10-01T10:00:00Z", "feedback": {"rating": 5}})
+    out = await VD.my_quotes("TZR1", CUST)
+    cards = {c["vendor_name"]: c for c in out["quotes"]}
+    assert cards["Cool Air"]["price_inr"] == 2300 and cards["Chill Fix"]["price_inr"] == 2990      # vendor price + 15%
+    assert cards["Cool Air"]["stats"] == {"rating": 5.0, "reviews": 4, "completion_rate": 100, "jobs_done": 4, "redo_rate": 0}
+    assert cards["Chill Fix"]["stats"]["rating"] is None and cards["Chill Fix"]["redo_hours"] == 24
+    assert cards["Cool Air"]["scope_included"] == "Service and parts" and cards["Cool Air"]["scope_excluded"] == "New compressor"
+    assert out["recommended"] == la and "lowest price" in out["reasons"]
+    assert "Recommended" in cards["Cool Air"]["tags"] and "Lowest price" in cards["Cool Air"]["tags"]
+    with pytest.raises(HTTPException) as e:      # someone else's request
+        await VD.my_quotes("TZR1", STRANGER)
+    assert e.value.status_code == 404
+
+
+async def test_expired_quote_cannot_be_paid(db):
+    v, lid = await quoted(db, "9811111111", "Cool Air", 2000)
+    await db.vendor_leads.update_one({"id": lid}, {"$set": {"quote.valid_until": "2020-01-01T00:00:00Z"}})
+    assert (await VD.my_quotes("TZR1", CUST))["quotes"][0]["expired"] is True
+    with pytest.raises(HTTPException) as e:
+        await VD.pay_quote(lid, CUST)
+    assert e.value.status_code == 410
+
+
+async def test_payment_books_the_job_once_and_flags_a_second_payment(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    b, lb = await quoted(db, "9822222222", "Chill Fix", 2600)
+    lead = await book(db, la)
+    assert lead["booking_code"].startswith("VS") and lead["payment"]["amount"] == 2300
+    assert (await db.vendor_leads.find_one({"id": lb}))["status"] == "lost"
+    r = await db.te_requests.find_one({"_id": "TZR1"})
+    assert r["status"] == "confirmed" and r["approval"]["lead_id"] == la and r["provider"]["id"] == a["id"]
+    again = await VD.apply_quote_order(order_for(la, lead["quote"]))          # same order again changes nothing
+    assert again["status"] == "won" and (await db.vendor_leads.count_documents({"status": "won"})) == 1
+    late = await VD.apply_quote_order(order_for(lb, (await db.vendor_leads.find_one({"id": lb}))["quote"], oid="ord2"))
+    assert late["status"] == "refund_needed"                                   # never a second job
+    assert (await db.vendor_leads.find_one({"id": lb}))["status"] == "lost"
+    kinds = [e["kind"] for e in await db.case_events.find({"request_id": "TZR1"}).to_list(50)]
+    assert "booked" in kinds and "refund_needed" in kinds
+    with pytest.raises(HTTPException):                                         # can't pay another quote once booked
+        await VD.pay_quote(lb, CUST)
+
+
+async def test_otp_flow(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    await book(db, la)
+    job = (await VD.my_quotes("TZR1", CUST))["job"]
+    code = job["otp"]
+    assert code and len(code) == 6 and code == VD.otp_code(la, 1)
+    stored = await db.vendor_leads.find_one({"id": la})
+    assert code not in str(stored)                                             # the code itself is never stored
+    wrong = "000000" if code != "000000" else "111111"
+    for i in range(5):                                                          # five wrong tries lock it
+        with pytest.raises(HTTPException) as e:
+            await VD.start_job(la, VD.StartIn(otp=wrong), a)
+        assert e.value.status_code == 400
+    with pytest.raises(HTTPException) as e:
+        await VD.start_job(la, VD.StartIn(otp=code), a)                        # even the right code is refused now
+    assert e.value.status_code == 423
+    assert (await VD.my_quotes("TZR1", CUST))["job"]["otp"] is None
+    new = (await VD.regenerate_otp(la, CUST))["otp"]                          # customer makes a new one
+    assert new != code and new == VD.otp_code(la, 2)
+    with pytest.raises(HTTPException):
+        await VD.start_job(la, VD.StartIn(otp=code), a)                        # the old code is dead
+    out = await VD.start_job(la, VD.StartIn(otp=new), a)
+    assert out["status"] == "started"
+    with pytest.raises(HTTPException) as e:                                    # single use
+        await VD.start_job(la, VD.StartIn(otp=new), a)
+    assert e.value.status_code == 400
+    assert (await db.te_requests.find_one({"_id": "TZR1"}))["status"] == "in_progress"
+
+
+async def test_expired_otp_and_other_vendor_cannot_start(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    b = await make_vendor(db, mobile="9899999999", name="Other Co")
+    await book(db, la)
+    code = VD.otp_code(la, 1)
+    with pytest.raises(HTTPException) as e:
+        await VD.start_job(la, VD.StartIn(otp=code), b)
+    assert e.value.status_code == 404
+    await db.vendor_leads.update_one({"id": la}, {"$set": {"otp.expires_at": "2020-01-01T00:00:00Z"}})
+    with pytest.raises(HTTPException) as e:
+        await VD.start_job(la, VD.StartIn(otp=code), a)
+    assert e.value.status_code == 410
+
+
+async def test_admin_override_start_is_logged(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    await book(db, la)
+    await VD.force_start(la, VD.ForceStartIn(reason="Customer unreachable, owner confirmed by phone"), ADMIN)
+    ev = [e for e in await db.case_events.find({"kind": "started"}).to_list(5)]
+    assert "admin override" in ev[0]["summary"] and "unreachable" in ev[0]["summary"]
+
+
+async def test_done_confirm_feedback_and_redo_window(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    await book(db, la)
+    await VD.start_job(la, VD.StartIn(otp=VD.otp_code(la, 1)), a)
+    with pytest.raises(HTTPException):                                         # nothing to rate or redo yet
+        await VD.give_feedback(la, VD.FeedbackIn(rating=5), CUST)
+    await VD.post_update(la, VD.UpdateIn(text="All done, gas refilled", done=True), a)
+    j = await VD.my_quotes("TZR1", CUST)
+    assert j["job"]["can_redo"] and j["job"]["can_confirm"] and j["job"]["can_feedback"]
+    fb = await VD.give_feedback(la, VD.FeedbackIn(rating=4, tags=["punctual", "bogus"], comment="Good"), CUST)
+    assert fb["feedback"]["rating"] == 4 and fb["feedback"]["tags"] == ["punctual"]
+    with pytest.raises(HTTPException):                                         # feedback only once
+        await VD.give_feedback(la, VD.FeedbackIn(rating=1), CUST)
+    with pytest.raises(HTTPException):                                         # someone else can't touch the job
+        await VD.give_feedback(la, VD.FeedbackIn(rating=1), STRANGER)
+    assert (await VD.vendor_stats(a["id"]))["rating"] == 4.0
+    r = await VD.request_redo(la, VD.RedoIn(reason="Still not cooling in the corner"), CUST)
+    assert r["status"] == "redo_requested"
+    lead_view = await VD.my_lead(la, a)
+    assert lead_view["job"]["redo_reason"].startswith("Still not cooling")
+    await VD.post_update(la, VD.UpdateIn(text="Re-checked and fixed the vent", done=True), a)
+    assert (await db.vendor_leads.find_one({"id": la}))["status"] == "work_done"
+    assert (await VD.vendor_stats(a["id"]))["redo_rate"] == 100
+    # after 24 hours the window is closed
+    await db.vendor_leads.update_one({"id": la}, {"$set": {"done_at": "2026-01-01T00:00:00Z"}})
+    with pytest.raises(HTTPException) as e:
+        await VD.request_redo(la, VD.RedoIn(reason="Too late to ask now"), CUST)
+    assert e.value.status_code == 410
+    assert (await VD.my_quotes("TZR1", CUST))["job"]["can_redo"] is False
+
+
+async def test_admin_trail_and_case_list(db):
+    a, la = await quoted(db, "9811111111", "Cool Air", 2000)
+    await book(db, la)
+    out = await VD.cases(ADMIN)
+    row = out[0]
+    assert row["request_id"] == "TZR1" and row["stage"] == "won" and row["vendor"] == "Cool Air"
+    d = await VD.case_detail("TZR1", ADMIN)
+    kinds = [e["kind"] for e in d["events"]]
+    assert kinds[0] == "rfq_sent" and "quote" in kinds and "booked" in kinds
+    assert all("otp" not in l or l["otp"] is None for l in d["leads"]) and "otp_state" in d["leads"][0]
+    assert str(VD.otp_code(la, 1)) not in str(d)                               # admin never sees the code

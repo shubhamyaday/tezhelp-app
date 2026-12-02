@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 
-import { api, fmtDate } from "@/src/api";
+import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { TeRequest, prettyCategory } from "@/src/te/types";
 import { radius, space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Input, Sheet, T, toast } from "@/src/ui";
@@ -63,7 +63,7 @@ export function TeRequestCard({ request, onChange }: { request: TeRequest; onCha
           <T v="h3">Proposal · {p.amount_display}</T>
           {p.provider_name ? <T v="small">From {p.provider_name}</T> : null}
           {p.description ? <T v="small">{p.description}</T> : null}
-          {p.valid_until ? <T v="caption" color={colors.muted}>Valid until {fmtDate(p.valid_until, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</T> : null}
+          {p.valid_until ? <T v="caption" color={colors.muted}>Valid until {fmtDateTime(p.valid_until)}</T> : null}
           <Button testID={`te-approve-${r.request_id}`} small title={`Review & approve ${p.amount_display}`} onPress={() => setSheet("approve")} style={{ marginTop: space.sm }} />
         </View>
       ) : null}

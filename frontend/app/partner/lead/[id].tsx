@@ -4,10 +4,10 @@ import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, fmtDate } from "@/src/api";
+import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { LEAD_LABEL } from "@/src/components/VendorHome";
 import { space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
+import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
 
 const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
 
@@ -20,6 +20,9 @@ export default function VendorLead() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [from, setFrom] = useState("");
+  const [excl, setExcl] = useState("");
+  const [valid, setValid] = useState(48);
+  const [otp, setOtp] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
 
@@ -28,7 +31,7 @@ export default function VendorLead() {
     try {
       const x = await api(`/vendor/leads/${id}`);
       setL(x);
-      if (x.quote) { setAmount(String(x.quote.amount_inr)); setNote(x.quote.note); setFrom(x.quote.available_from || ""); }
+      if (x.quote) { setAmount(String(x.quote.amount_inr)); setNote(x.quote.note); setFrom(x.quote.available_from || ""); setExcl(x.quote.excluded || ""); }
     } catch (e: any) { setError(e.message); }
   }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -42,7 +45,7 @@ export default function VendorLead() {
   if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Request" /><ErrorView message={error} onRetry={load} /></View>;
   if (!l) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Request" /><Loading /></View>;
   const canQuote = ["open", "quoted"].includes(l.status) && !l.request_closed;
-  const won = l.status === "won";
+  const won = ["won", "started", "redo_requested"].includes(l.status);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -80,27 +83,41 @@ export default function VendorLead() {
             <T v="caption" color={colors.muted}>Quote your price for the whole job, inclusive of materials and any GST. TezHelp adds its own margin before the customer sees a price.</T>
             <Input label="Your price (₹)" value={amount} onChangeText={(v: string) => setAmount(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" testID="vendor-quote-amount" />
             <Input label="What's included" value={note} onChangeText={setNote} multiline placeholder="e.g. Gas top-up, filter cleaning, 30-day warranty" testID="vendor-quote-note" />
+            <Input label="What's not included (optional)" value={excl} onChangeText={setExcl} multiline placeholder="e.g. Compressor or part replacement" testID="vendor-quote-excluded" />
             <Input label="Earliest you can start (optional)" value={from} onChangeText={setFrom} placeholder="e.g. Tomorrow morning" />
+            <T v="label" color={colors.muted}>QUOTE VALID FOR</T>
+            <View style={{ flexDirection: "row", gap: space.sm }}>{[24, 48, 72].map((h) => <Chip key={h} label={`${h} hours`} selected={valid === h} onPress={() => setValid(h)} />)}</View>
             <Button title={l.quote ? "Update quote" : "Send quote"} disabled={!(Number(amount) > 0) || note.trim().length < 5} loading={busy === "q"} testID="vendor-quote-send"
-              onPress={() => post("q", "quote", { amount_inr: Number(amount), note: note.trim(), available_from: from.trim() }, "Quote sent to TezHelp")} />
+              onPress={() => post("q", "quote", { amount_inr: Number(amount), note: note.trim(), excluded: excl.trim(), available_from: from.trim(), valid_hours: valid }, "Quote sent to TezHelp")} />
             <Button variant="ghost" title="Can't do this one" loading={busy === "d"} onPress={() => post("d", "decline", { reason: "" }, "Marked as declined")} testID="vendor-decline" />
           </Card>
         ) : null}
 
-        {won || l.status === "work_done" ? (
+        {won && l.job?.needs_otp ? (
+          <Card style={{ gap: space.md }} testID="vendor-otp-card">
+            <T v="h3">Start the job</T>
+            <T v="small" color={colors.muted}>When you reach the customer's home, ask them for their 6-digit start code and enter it here. You can't mark the work done before this.</T>
+            {l.job.otp_locked ? <T color={colors.error}>Locked after too many wrong tries. Ask the customer to generate a new code, or contact TezHelp.</T> : null}
+            <Input label="Customer's code" value={otp} onChangeText={(v: string) => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" maxLength={6} testID="vendor-otp-input" />
+            <Button title="Start work" disabled={otp.length !== 6} loading={busy === "st"} onPress={() => post("st", "start", { otp }, "Job started")} testID="vendor-otp-start" />
+          </Card>
+        ) : null}
+        {l.status === "redo_requested" ? <Card tone="sage"><T v="h3">Re-do requested</T><T v="small">{l.job?.redo_reason}</T><T v="caption" color={colors.muted}>Fix the issue, then post an update and tap "Work is done" again.</T></Card> : null}
+
+        {["started", "redo_requested", "work_done", "confirmed"].includes(l.status) ? (
           <Card style={{ gap: space.md }}>
             <T v="h3">Updates for TezHelp</T>
-            {(l.updates || []).map((u: any, i: number) => <T key={i} v="small" color={colors.muted}>{fmtDate(u.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {u.text}</T>)}
-            {won ? (
+            {(l.updates || []).map((u: any, i: number) => <T key={i} v="small" color={colors.muted}>{fmtDateTime(u.at)} · {u.text}</T>)}
+            {["started", "redo_requested"].includes(l.status) ? (
               <>
-                <Input label="Progress note" value={msg} onChangeText={setMsg} multiline placeholder="e.g. Visiting at 4 pm, parts ordered" testID="vendor-update-input" />
+                <Input label="Progress note" value={msg} onChangeText={setMsg} multiline placeholder="e.g. Gas refilled, checking cooling" testID="vendor-update-input" />
                 <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
                   <Button small variant="secondary" title="Send update" disabled={msg.trim().length < 2} loading={busy === "u"} onPress={() => post("u", "update", { text: msg.trim() }, "Update sent")} testID="vendor-update-send" />
-                  <Button small title="Work is done" disabled={msg.trim().length < 2} loading={busy === "done"} onPress={() => post("done", "update", { text: msg.trim(), done: true }, "Marked as done. TezHelp will close it out.")} testID="vendor-done" />
+                  <Button small title="Work is done" disabled={msg.trim().length < 2} loading={busy === "done"} onPress={() => post("done", "update", { text: msg.trim(), done: true }, "Marked as done. The customer will confirm.")} testID="vendor-done" />
                 </View>
-                <T v="caption" color={colors.muted}>To mark the work done, add a short note about what was completed.</T>
+                <T v="caption" color={colors.muted}>To finish, add a short note about what was completed. The customer then confirms, and has 24 hours to ask for a re-do.</T>
               </>
-            ) : <T v="small" color={colors.success}>Marked done. TezHelp will close this out.</T>}
+            ) : <T v="small" color={colors.success}>{l.status === "confirmed" ? "The customer confirmed the work." : "Marked done. Waiting for the customer to confirm."}</T>}
           </Card>
         ) : null}
       </KeyboardAwareScrollView>

@@ -1,0 +1,182 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { View } from "react-native";
+
+import { api, fmtDate, fmtDateTime } from "@/src/api";
+import { Stars } from "@/src/components/ReviewCard";
+import { radius, space, useTheme } from "@/src/theme";
+import { usePayment } from "@/src/usePayment";
+import { Badge, Button, Card, Chip, Icon, Input, T, toast } from "@/src/ui";
+
+const inr = (n: number) => `₹${Number(n).toLocaleString("en-IN")}`;
+const TAGS: [string, string][] = [["punctual", "Punctual"], ["clean_work", "Clean work"], ["fair_price", "Fair price"], ["polite", "Polite"], ["explained_well", "Explained well"], ["needed_follow_up", "Needed follow-up"], ["late", "Late"]];
+const STEPS = [["won", "Booked"], ["started", "Started"], ["work_done", "Done"], ["confirmed", "Confirmed"]] as const;
+
+function Trust({ s }: { s: any }) {
+  const { colors } = useTheme();
+  const isNew = !s.rating || s.reviews < 3;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
+      {isNew ? <Badge label={s.reviews ? `${s.rating} · ${s.reviews} review${s.reviews > 1 ? "s" : ""}` : "New on TezHelp"} /> : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Stars value={Math.round(s.rating)} size={14} /><T v="small" weight="bold">{s.rating}</T><T v="caption" color={colors.muted}>({s.reviews})</T></View>
+      )}
+      <T v="caption" color={colors.muted}>{s.completion_rate != null ? `${s.completion_rate}% jobs completed` : "No jobs yet"}</T>
+    </View>
+  );
+}
+
+function QuoteCard({ q, rec, onPay, busy }: { q: any; rec: boolean; onPay: () => void; busy: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <Card testID={`quote-${q.lead_id}`} style={{ gap: space.sm, borderWidth: rec ? 2 : 1, borderColor: rec ? colors.brandPrimary : colors.border, opacity: q.expired ? 0.55 : 1 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T v="h3">{q.vendor_name}</T>
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>{(q.tags || []).map((t: string) => <Badge key={t} label={t} status={t === "Recommended" ? "active" : undefined} />)}</View>
+        </View>
+        <View style={{ alignItems: "flex-end" }}>
+          <T v="h2">{inr(q.price_inr)}</T>
+          <T v="caption" color={colors.muted}>all-in</T>
+        </View>
+      </View>
+      <Trust s={q.stats} />
+      <View style={{ gap: 2 }}>
+        <T v="label" color={colors.muted}>INCLUDED</T><T v="small">{q.scope_included}</T>
+        {q.scope_excluded ? <><T v="label" color={colors.muted} style={{ marginTop: 4 }}>NOT INCLUDED</T><T v="small">{q.scope_excluded}</T></> : null}
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Icon name="shield-check" size={14} color={colors.success} /><T v="caption" color={colors.success}>{q.redo_hours}-hour re-do included</T>
+        {q.available_from ? <T v="caption" color={colors.muted}>· Can start {q.available_from}</T> : null}
+      </View>
+      <Button title={q.expired ? "Quote expired" : `Pay ${inr(q.price_inr)} & book`} disabled={q.expired} loading={busy} onPress={onPay} testID={`quote-pay-${q.lead_id}`} />
+      {!q.expired && q.valid_until ? <T v="caption" color={colors.muted}>Valid until {fmtDateTime(q.valid_until)}</T> : null}
+    </Card>
+  );
+}
+
+function Job({ job, reload }: { job: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [busy, setBusy] = useState("");
+  const [rating, setRating] = useState(0);
+  const [tags, setTags] = useState<string[]>([]);
+  const [comment, setComment] = useState("");
+  const [redo, setRedo] = useState(false);
+  const [reason, setReason] = useState("");
+  const call = async (key: string, path: string, body: any, ok: string) => {
+    setBusy(key);
+    try { await api(`/te/jobs/${job.lead_id}/${path}`, { method: "POST", body }); toast(ok); reload(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const idx = job.status === "redo_requested" ? 1 : STEPS.findIndex(([k]) => k === job.status);
+  return (
+    <View style={{ gap: space.md }} testID="vendor-job">
+      <Card style={{ gap: space.sm }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <T v="h3" style={{ flex: 1 }}>{job.vendor_name}</T>
+          <Badge label={job.booking_code} />
+        </View>
+        <Trust s={job.stats} />
+        <View style={{ flexDirection: "row", gap: 4, marginTop: 4 }}>
+          {STEPS.map(([k, l], i) => (
+            <View key={k} style={{ flex: 1, gap: 4 }}>
+              <View style={{ height: 4, borderRadius: 2, backgroundColor: i <= idx ? colors.brandPrimary : colors.border }} />
+              <T v="caption" color={i <= idx ? colors.onSurface : colors.muted}>{l}</T>
+            </View>
+          ))}
+        </View>
+        {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Re-do requested. {job.vendor_name} has been asked to come back.</T> : null}
+        <T v="small">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"} · {job.scope_included}</T>
+      </Card>
+
+      {job.status === "won" ? (
+        <Card tone="sage" style={{ gap: space.sm, alignItems: "center" }} testID="job-otp-card">
+          <T v="label" color={colors.muted}>YOUR START CODE</T>
+          {job.otp ? <T v="h1" testID="job-otp" style={{ letterSpacing: 8, fontSize: 36 }}>{job.otp}</T> : <T color={colors.warning}>{job.otp_locked ? "Locked after too many wrong tries." : "This code has expired."}</T>}
+          <T v="small" color={colors.muted} style={{ textAlign: "center" }}>Give this code to {job.vendor_name} only when they arrive at your home. The work starts once they enter it.</T>
+          <Button small variant="secondary" title="Get a new code" loading={busy === "otp"} onPress={() => call("otp", "otp/regenerate", {}, "New code ready")} testID="job-otp-new" />
+        </Card>
+      ) : null}
+
+      {["work_done", "confirmed"].includes(job.status) ? (
+        <Card style={{ gap: space.md }}>
+          <T v="h3">{job.status === "confirmed" ? "Work confirmed" : "The work is done"}</T>
+          {job.can_confirm ? <Button title="Confirm the work is complete" loading={busy === "cf"} onPress={() => call("cf", "confirm", {}, "Thanks for confirming")} testID="job-confirm" /> : null}
+          {job.can_feedback ? (
+            <View style={{ gap: space.sm }} testID="job-feedback">
+              <T v="label" color={colors.muted}>HOW WAS IT?</T>
+              <Stars value={rating} size={28} onChange={setRating} testID="job-rating" />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                {TAGS.map(([k, l]) => <Chip key={k} label={l} selected={tags.includes(k)} onPress={() => setTags((t) => (t.includes(k) ? t.filter((x) => x !== k) : [...t, k]))} />)}
+              </View>
+              <Input label="Comment (optional)" value={comment} onChangeText={setComment} multiline maxLength={500} />
+              <Button small variant="secondary" title="Send feedback" disabled={!rating} loading={busy === "fb"} onPress={() => call("fb", "feedback", { rating, tags, comment }, "Thanks for your feedback")} testID="job-feedback-send" />
+            </View>
+          ) : job.feedback ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Stars value={job.feedback.rating} size={16} /><T v="small" color={colors.muted}>Thanks for your feedback</T></View> : null}
+          {job.can_redo ? (
+            redo ? (
+              <View style={{ gap: space.sm }}>
+                <Input label="What needs fixing?" value={reason} onChangeText={setReason} multiline testID="job-redo-reason" />
+                <Button small title="Request re-do" disabled={reason.trim().length < 5} loading={busy === "rd"} onPress={() => call("rd", "redo", { reason: reason.trim() }, "Re-do requested")} testID="job-redo-send" />
+              </View>
+            ) : (
+              <View style={{ gap: 4 }}>
+                <Button small variant="outline" title="Request a re-do" onPress={() => setRedo(true)} testID="job-redo" />
+                <T v="caption" color={colors.muted}>Free re-do until {fmtDateTime(job.redo_until)}</T>
+              </View>
+            )
+          ) : null}
+        </Card>
+      ) : null}
+
+      {job.events?.length ? (
+        <Card style={{ gap: 2 }}>
+          <T v="h3">Progress</T>
+          {job.events.map((e: any, i: number) => <T key={i} v="caption" color={colors.muted}>{fmtDateTime(e.at)} · {e.summary}</T>)}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
+/** Quotes from vetted providers for a request, side by side; once one is paid, the booked job with its start code, feedback and re-do. */
+export default function VendorOffers({ requestId }: { requestId: string }) {
+  const { colors } = useTheme();
+  const [data, setData] = useState<any>(null);
+  const [busy, setBusy] = useState("");
+  const { pay, element } = usePayment();
+  const load = useCallback(async () => { try { setData(await api(`/te/requests/${requestId}/quotes`)); } catch { setData({ quotes: [], job: null, waiting: 0 }); } }, [requestId]);
+  useEffect(() => { load(); }, [load]);
+  if (!data || (!data.quotes.length && !data.job && !data.waiting)) return null;
+
+  const buy = async (leadId: string) => {
+    setBusy(leadId);
+    try {
+      const r = await api(`/te/quotes/${leadId}/pay`, { method: "POST" });
+      const out = await pay(r.payment);
+      if (out.status === "paid") { toast("Booked. Your start code is ready."); await load(); }
+      else if (out.status === "failed") toast(out.reason || "Payment failed", "error");
+    } catch (e: any) { toast(e.message, "error"); await load(); } finally { setBusy(""); }
+  };
+
+  if (data.job) return <><Job job={data.job} reload={load} />{element}</>;
+  const rec = data.quotes.find((q: any) => q.lead_id === data.recommended);
+  return (
+    <View style={{ gap: space.md }} testID="vendor-offers">
+      <View style={{ gap: 2 }}>
+        <T v="h2">Quotes from verified providers</T>
+        <T v="small" color={colors.muted}>Every provider is vetted by TezHelp. Prices include TezHelp's fee, and the work comes with a {data.quotes[0]?.redo_hours || 24}-hour re-do.</T>
+      </View>
+      {data.waiting ? <T v="small" color={colors.muted}>{data.waiting} more provider{data.waiting > 1 ? "s are" : " is"} preparing a quote. You can wait or book now.</T> : null}
+      {rec ? (
+        <Card tone="sage" style={{ flexDirection: "row", gap: space.md }} testID="quote-recommendation">
+          <Icon name="sparkles" size={20} color={colors.brandPrimary} />
+          <View style={{ flex: 1 }}>
+            <T weight="bold">Tez suggests {rec.vendor_name}</T>
+            <T v="small" color={colors.muted}>{data.reasons.join(", ")}. It's your call.</T>
+          </View>
+        </Card>
+      ) : null}
+      {data.quotes.map((q: any) => <QuoteCard key={q.lead_id} q={q} rec={q.lead_id === data.recommended} busy={busy === q.lead_id} onPay={() => buy(q.lead_id)} />)}
+      {element}
+    </View>
+  );
+}

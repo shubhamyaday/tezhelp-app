@@ -8,20 +8,21 @@ import { BookingsSection, CatalogSection, CustomersSection, MembershipsSection, 
 import { ImportSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
 import { TeSection } from "@/src/admin/te";
+import { CasesSection } from "@/src/admin/cases";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { radius, space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["overview", "bookings", "customers", "partners", "homes", "te"]],
+  ["Operate", ["overview", "bookings", "customers", "partners", "homes", "te", "cases"]],
   ["Money", ["revenue", "memberships", "reviews"]],
   ["Setup", ["catalog", "import", "tez"]],
 ];
 
 const SECTIONS = [
   ["overview", "Overview"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["tez", "Settings"],
+  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["cases", "Vendor jobs"], ["tez", "Settings"],
 ] as const;
 
 export default function Admin() {
@@ -58,6 +59,7 @@ export default function Admin() {
       {section === "catalog" ? <CatalogSection {...props} /> : null}
       {section === "import" ? <ImportSection {...props} /> : null}
       {section === "homes" ? <HomesSection {...props} /> : null}
+      {section === "cases" ? <CasesSection {...props} /> : null}
       {section === "te" ? <TeSection {...props} /> : null}
       {section === "tez" ? <TezSection {...props} /> : null}
     </ScrollView>
