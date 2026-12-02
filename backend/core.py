@@ -266,7 +266,7 @@ def partner_works(p: dict, ds: str, t: str, duration: int) -> bool:
 
 
 async def category_partners(category: str) -> list[dict]:
-    return await db.users.find({"role": "partner", "status": "active", "partner.categories": category}, {"_id": 0, "pin_hash": 0}).to_list(500)
+    return await db.users.find({"role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}, "partner.categories": category}, {"_id": 0, "pin_hash": 0}).to_list(500)
 
 
 def _overlaps(b: dict, t: str, duration: int) -> bool:

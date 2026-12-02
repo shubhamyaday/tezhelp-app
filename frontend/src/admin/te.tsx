@@ -13,6 +13,59 @@ const FILTERS = ["all", "submitted", "under_review", "clarification_required", "
 const TARGETS = FILTERS.slice(1).concat(["resolved", "cancelled", "unable_to_fulfill", "closed"]);
 const label = (s: string) => s.replace(/_/g, " ");
 
+function VendorQuotes({ rid, onAwarded }: { rid: string; onAwarded: (a: any) => void }) {
+  const { colors } = useTheme();
+  const v = useLoad<any[]>(`/admin/te-requests/${rid}/vendors`, [rid]);
+  const [pick, setPick] = useState<string[]>([]);
+  const [busy, setBusy] = useState("");
+  const list = v.data || [];
+  const fresh = list.filter((x) => !x.lead && x.verified);
+  const send = async () => {
+    setBusy("send");
+    try { const r = await api(`/admin/te-requests/${rid}/vendor-leads`, { method: "POST", body: { vendor_ids: pick } }); toast(`Quote request sent to ${r.sent} vendor(s)`); setPick([]); v.load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const award = async (lid: string) => {
+    setBusy(lid);
+    try { const a = await api(`/admin/vendor-leads/${lid}/award`, { method: "POST" }); toast("Vendor selected. Review the proposal below."); onAwarded(a); v.load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const LEAD: Record<string, string> = { open: "Waiting for quote", quoted: "Quoted", declined: "Declined", won: "Selected", lost: "Not selected", work_done: "Work done" };
+  return (
+    <Card style={{ gap: space.sm }} testID="admin-te-vendors">
+      <T v="h3">Vendors</T>
+      <T v="caption" color={colors.muted}>Ask verified vendors to quote. The customer never sees them: you review the quotes, pick one, and send the customer your own proposal.</T>
+      {v.error ? <T v="small" color={colors.error}>{v.error}</T> : null}
+      {list.filter((x) => x.lead).map((x) => (
+        <View key={x.id} style={{ gap: 2, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.divider }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+            <T weight="bold" style={{ flex: 1 }}>{x.business_name}</T>
+            <Badge label={LEAD[x.lead.status] || x.lead.status} status={x.lead.status === "won" || x.lead.status === "work_done" ? "completed" : x.lead.status === "quoted" ? "active" : "paused"} />
+          </View>
+          {x.lead.quote ? (
+            <>
+              <T v="small">₹{Number(x.lead.quote.amount_inr).toLocaleString("en-IN")} · {x.lead.quote.note}{x.lead.quote.available_from ? ` · from ${x.lead.quote.available_from}` : ""}</T>
+              <T v="caption" color={colors.muted}>+ your {x.commission_pct}% margin = ₹{Math.round(x.lead.quote.amount_inr * (1 + x.commission_pct / 100)).toLocaleString("en-IN")} to the customer</T>
+            </>
+          ) : null}
+          {(x.lead.updates || []).map((u: any, i: number) => <T key={i} v="caption" color={colors.muted}>Update: {u.text}</T>)}
+          {x.lead.status === "quoted" ? <Button small title="Select this vendor" loading={busy === x.lead.id} onPress={() => award(x.lead.id)} testID={`admin-te-award-${x.id}`} style={{ alignSelf: "flex-start", marginTop: 4 }} /> : null}
+        </View>
+      ))}
+      {fresh.length ? <T v="label" color={colors.muted} style={{ marginTop: space.sm }}>ASK FOR A QUOTE</T> : null}
+      {fresh.map((x) => (
+        <View key={x.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <Chip label={x.business_name} selected={pick.includes(x.id)} onPress={() => setPick((p) => (p.includes(x.id) ? p.filter((i) => i !== x.id) : [...p, x.id]))} testID={`admin-te-vendor-${x.id}`} />
+          {x.match ? <T v="caption" color={colors.success}>Matches category</T> : <T v="caption" color={colors.muted}>Other category</T>}
+        </View>
+      ))}
+      {!list.length && !v.error ? <T v="small" color={colors.muted}>No vendors yet. Add one in Partners → Add partner → Vendor.</T> : null}
+      {list.length && !fresh.length && !list.some((x) => x.lead) ? <T v="small" color={colors.muted}>No verified vendors available. Finish a vendor's checks in Partners.</T> : null}
+      {fresh.length ? <Button small variant="secondary" title={pick.length ? `Request quotes (${pick.length})` : "Pick vendors"} disabled={!pick.length} loading={busy === "send"} onPress={send} testID="admin-te-send-leads" /> : null}
+    </Card>
+  );
+}
+
 function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const { colors } = useTheme();
   const d = useLoad<any>(`/admin/te/requests/${id}`, [id]);
@@ -86,6 +139,8 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         <Button title={to ? `Move to ${label(to)}` : "Pick a status"} disabled={!to} loading={busy === "tr"} testID="admin-te-transition"
           onPress={() => call("tr", "transition", { to, note: toNote.trim() || undefined, payment_reference: payRef.trim() || undefined, scheduled_for: sched.trim() || undefined }, "Status updated", () => { setTo(""); setToNote(""); })} />
       </Card>
+
+      <VendorQuotes rid={id} onAwarded={(a) => { setPName(a.provider_name); setPAmt(String(a.suggested_price_inr)); setPDesc(a.description || ""); d.load(); }} />
 
       <Card style={{ gap: space.sm }}>
         <T v="h3">Assign</T>

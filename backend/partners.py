@@ -37,6 +37,47 @@ class DayHours(BaseModel):
     end: str = "18:00"
 
 
+class VendorIn(BaseModel):
+    """A service business TezHelp has vetted. Gets quote requests for things the membership does not cover."""
+    business_name: str = Field(default="", max_length=120)
+    contact_person: str = Field(default="", max_length=80)
+    gst_no: str = Field(default="", max_length=20)
+    pan_no: str = Field(default="", max_length=12)
+    address: str = Field(default="", max_length=300)
+    service_areas: List[str] = []
+    about: str = Field(default="", max_length=600)
+    years_in_business: int = Field(default=0, ge=0, le=80)
+    commission_pct: float = Field(default=15, ge=0, le=60)
+    checks: Dict[str, bool] = {}
+    verification_notes: str = Field(default="", max_length=500)
+    verified: bool = False
+
+
+VENDOR_CHECKS = {"identity": "Owner ID checked", "business": "GST / business registration seen", "address": "Premises or address verified",
+                 "references": "Customer references called", "licence": "Trade licence / certification seen", "insurance": "Insurance or warranty terms agreed"}
+
+
+def _slug(c: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", c.strip().lower()).strip("_")
+
+
+def _vendor_doc(v: VendorIn, old: Optional[dict] = None, admin: Optional[dict] = None) -> dict:
+    old = old or {}
+    checks = {k: bool(v.checks.get(k)) for k in VENDOR_CHECKS}
+    was = (old.get("verification") or {})
+    verified = bool(v.verified)
+    if verified and not v.business_name.strip():
+        raise HTTPException(400, "Add the business name before verifying the vendor")
+    if verified and not all(checks.values()):
+        raise HTTPException(400, "Tick every verification check before marking the vendor verified")
+    return {"business_name": v.business_name.strip(), "contact_person": v.contact_person.strip(), "gst_no": v.gst_no.strip().upper(),
+            "pan_no": v.pan_no.strip().upper(), "address": v.address.strip(), "service_areas": [a.strip() for a in v.service_areas if a.strip()],
+            "about": v.about.strip(), "years_in_business": v.years_in_business, "commission_pct": v.commission_pct,
+            "verification": {"status": "verified" if verified else "pending", "checks": checks, "notes": v.verification_notes.strip(),
+                             "verified_at": (was.get("verified_at") if was.get("status") == "verified" and verified else now_iso() if verified else None),
+                             "verified_by": (was.get("verified_by") if was.get("status") == "verified" and verified else (admin or {}).get("name") if verified else None)}}
+
+
 class PartnerIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     mobile: str = Field(min_length=10, max_length=16)
@@ -46,6 +87,9 @@ class PartnerIn(BaseModel):
     weekly: Dict[str, DayHours] = {}
     leave_dates: List[str] = []
     active: bool = True
+    type: Literal["human", "vendor"] = "human"
+    engagement: Literal["full_time", "part_time"] = "full_time"  # humans: direct relationship with TezHelp
+    vendor: Optional[VendorIn] = None
 
 
 def _check_hours(weekly: Dict[str, DayHours]) -> dict:
@@ -71,16 +115,24 @@ def partner_card(u: dict) -> dict:
     pp = u.get("partner") or {}
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []),
-            "online": pp.get("online", True), "created_at": u.get("created_at")}
+            "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
+            "engagement": pp.get("engagement", "full_time"), "vendor": pp.get("vendor")}
 
 
 # ------------------------------------------------------------------ admin
 @partners_router.get("/admin/partners")
-async def list_partners(admin: dict = Depends(admin_only)):
+async def list_partners(type: str = "", admin: dict = Depends(admin_only)):
     today = today_ist().isoformat()
     out = []
-    async for u in db.users.find({"role": "partner"}, PUBLIC).sort("name", 1):
+    q = {"role": "partner"}
+    if type == "vendor":
+        q["partner.type"] = "vendor"
+    elif type == "human":
+        q["partner.type"] = {"$ne": "vendor"}
+    async for u in db.users.find(q, PUBLIC).sort("name", 1):
         c = partner_card(u)
+        if c["type"] == "vendor":
+            c["open_leads"] = await db.vendor_leads.count_documents({"vendor_id": u["id"], "status": {"$in": ["open", "quoted", "won"]}})
         c["jobs_today"] = await db.bookings.count_documents({"assigned_to": u["id"], "date": today, "status": {"$in": ["confirmed", "in_progress", "completed"]}})
         out.append(c)
     return out
@@ -106,13 +158,17 @@ async def get_partner(pid: str, admin: dict = Depends(admin_only)):
 async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
     if not body.pin:
         raise HTTPException(400, "Set a 4-digit login PIN for the partner")
+    if body.type == "vendor" and not (body.vendor and body.vendor.business_name.strip()):
+        raise HTTPException(400, "Enter the vendor's business name")
     mobile = normalize_mobile(body.mobile)
     if await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "Someone already uses this mobile number")
     u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "pin_hash": hash_pin(body.pin), "role": "partner",
          "status": "active" if body.active else "inactive", "source": "admin", "notif_prefs": {}, "session_version": 0, "created_at": now_iso(),
          "partner": {"photo_url": body.photo_url, "categories": body.categories, "weekly": _check_hours(body.weekly),
-                     "leave_dates": _check_dates(body.leave_dates), "online": True}}
+                     "leave_dates": _check_dates(body.leave_dates), "online": True, "type": body.type, "engagement": body.engagement}}
+    if body.type == "vendor":
+        u["partner"].update({"categories": sorted({_slug(c) for c in body.categories if _slug(c)}), "vendor": _vendor_doc(body.vendor, None, admin)})
     await db.users.insert_one(u)
     await audit(admin, "partner_created", "user", u["id"])
     return partner_card(u)
@@ -126,9 +182,19 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
     mobile = normalize_mobile(body.mobile)
     if mobile != u["mobile"] and await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "Someone already uses this mobile number")
+    kind = (u.get("partner") or {}).get("type", "human")
+    if body.type != kind:
+        raise HTTPException(400, "A partner's type can't be changed. Create a new one instead.")
     upd = {"name": body.name.strip(), "mobile": mobile, "status": "active" if body.active else "inactive",
            "partner.photo_url": body.photo_url, "partner.categories": body.categories, "partner.weekly": _check_hours(body.weekly),
            "partner.leave_dates": _check_dates(body.leave_dates)}
+    if kind == "vendor":
+        if not (body.vendor and body.vendor.business_name.strip()):
+            raise HTTPException(400, "Enter the vendor's business name")
+        upd["partner.categories"] = sorted({_slug(c) for c in body.categories if _slug(c)})
+        upd["partner.vendor"] = _vendor_doc(body.vendor, (u.get("partner") or {}).get("vendor"), admin)
+    else:
+        upd["partner.engagement"] = body.engagement
     inc = {}
     if body.pin:
         upd["pin_hash"] = hash_pin(body.pin)
@@ -148,7 +214,7 @@ async def booking_partners(bid: str, admin: dict = Depends(admin_only)):
         raise HTTPException(404, "Booking not found")
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
     free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid)}
-    out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active"}, PUBLIC)]
+    out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}}, PUBLIC)]
     out.sort(key=lambda p: (svc.get("category") not in p["categories"], not p["free"], p["name"]))
     return out
 

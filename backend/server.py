@@ -698,9 +698,12 @@ except ModuleNotFoundError:
 app.include_router(extras_router)
 try:
     from backend.partners import partners_router, auto_assign, recheck_assignment
+    from backend.vendors import vendors_router
 except ModuleNotFoundError:
     from partners import partners_router, auto_assign, recheck_assignment
+    from vendors import vendors_router
 app.include_router(partners_router)
+app.include_router(vendors_router)
 include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
 app.include_router(series_router)
 app.include_router(home_plan_router)

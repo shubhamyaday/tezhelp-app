@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import VendorHome from "@/src/components/VendorHome";
 import { Avatar, PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Empty, ErrorView, Icon, Loading, Section, T, toast } from "@/src/ui";
@@ -37,9 +38,9 @@ export default function PartnerHome() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const [m, j] = await Promise.all([api("/partner/me"), api("/partner/jobs")]);
+      const m = await api("/partner/me");
       setMe(m);
-      setJobs(j);
+      if (m.type !== "vendor") setJobs(await api("/partner/jobs"));
     } catch (e: any) { setError(e.message); }
   }, []);
   useFocusEffect(useCallback(() => { if (user?.role === "partner") load(); }, [load, user?.role]));
@@ -48,6 +49,8 @@ export default function PartnerHome() {
   if (user?.role !== "partner") {
     return <View style={{ flex: 1, backgroundColor: colors.surface, justifyContent: "center", padding: space.lg }}><Empty icon="lock" title="Partners only" text="Sign in with your partner mobile number and PIN." action={<Button title="Sign in" onPress={() => router.replace("/auth/login")} />} /></View>;
   }
+  if (!me && !error) return <Loading />;
+  if (me?.type === "vendor") return <VendorHome me={me} user={user} signOut={async () => { await signOut(); router.replace("/auth/login"); }} />;
   const toggle = async (online: boolean) => {
     setMe((m: any) => ({ ...m, online }));
     try { await api("/partner/online", { method: "PUT", body: { online } }); toast(online ? "You're online for new jobs" : "You're offline — no new jobs will be assigned"); }
@@ -60,7 +63,7 @@ export default function PartnerHome() {
         <Avatar url={me?.photo_url} />
         <View style={{ flex: 1 }}>
           <T v="h2" testID="partner-name">{user.name}</T>
-          <T v="caption" color={colors.muted}>TezHelp partner{me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
+          <T v="caption" color={colors.muted}>TezHelp partner{me?.engagement === "part_time" ? " · part-time" : ""}{me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
         </View>
         <Button small variant="ghost" title="Sign out" onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="partner-signout" />
       </View>

@@ -81,6 +81,7 @@ export default function Login() {
           <T v="small" color={colors.muted} style={{ textAlign: "center" }}>New to TezHelp?</T>
           <Button testID="login-register-button" variant="outline" title="Create an account" onPress={() => router.push({ pathname: "/auth/register", params: { next: next || "" } })} />
         </View>
+        <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>TezHelp partners and vendors: sign in with the number and PIN TezHelp gave you. You'll land on your own work screen.</T>
       </KeyboardAwareScrollView>
     </View>
   );
