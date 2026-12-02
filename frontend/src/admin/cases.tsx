@@ -88,12 +88,50 @@ function CaseDetail({ id }: { id: string }) {
   );
 }
 
+const SKILL: Record<string, string> = { request_quotes: "Ask vendors for quotes", recommend: "Help the customer choose", no_vendor: "Needs a vendor", schedule_help: "Settle a visit time", no_show: "Vendor no-show" };
+
+function Drafts({ tick, onDone }: { tick: number; onDone: () => void }) {
+  const { colors } = useTheme();
+  const d = useLoad<any>("/admin/agent/drafts", [tick]);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<Record<string, string>>({});
+  const list: any[] = d.data?.drafts || [];
+  const act = async (id: string, kind: "approve" | "reject") => {
+    setBusy(id);
+    try {
+      const r = await api(`/admin/agent/drafts/${id}/${kind}`, { method: "POST", body: kind === "approve" ? (msg[id] ? { message: msg[id] } : {}) : {} });
+      toast(kind === "approve" ? r.result || "Done" : "Dismissed");
+    } catch (e: any) { toast(e.message, "error"); }
+    setBusy(""); d.load(); onDone();
+  };
+  if (!list.length) return null;
+  return (
+    <Card style={{ gap: space.sm, borderColor: colors.brandPrimary }} testID="agent-drafts">
+      <T v="h3">Tez suggests ({list.length})</T>
+      <T v="caption" color={colors.muted}>Tez has worked out the next step on these cases. Nothing is sent until you approve it.</T>
+      {list.map((x) => (
+        <View key={x.id} style={{ gap: 4, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><Badge label={SKILL[x.skill] || x.skill} /><T v="caption" color={colors.muted}>{x.rid}</T></View>
+          <T weight="semibold">{x.title}</T>
+          <T v="small" color={colors.muted}>{x.why}</T>
+          {x.customer_message ? <Input label="Message to customer" value={msg[x.id] ?? x.customer_message} onChangeText={(t) => setMsg({ ...msg, [x.id]: t })} multiline maxLength={300} /> : null}
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            <Button small title="Approve" loading={busy === x.id} onPress={() => act(x.id, "approve")} testID={`draft-approve-${x.id}`} />
+            <Button small variant="ghost" title="Dismiss" onPress={() => act(x.id, "reject")} />
+          </View>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 export function CasesSection({ tick }: P) {
   const { colors } = useTheme();
   const wide = useWide();
   const [stage, setStage] = useState("");
   const [sel, setSel] = useState<any>(null);
   const { data, error, load } = useLoad<any[]>("/admin/cases", [tick]);
+  const [n, setN] = useState(0);
   const rows = (data || []).filter((r) => !stage || r.stage === stage);
   const table = rows.length ? (
     <Table rows={rows.map((r) => ({ ...r, id: r.request_id }))} selectedId={sel?.request_id} onSelect={setSel} edge={(r) => r.needs_attention}
@@ -107,6 +145,7 @@ export function CasesSection({ tick }: P) {
   ) : null;
   return (
     <View style={{ gap: space.md }}>
+      <Drafts tick={tick + n} onDone={() => { setN((x) => x + 1); load(); }} />
       <T v="caption" color={colors.muted}>Every request sent to vendors, with the full trail of quotes, payments, start codes, delays and re-dos. Rows with a green edge need your attention.</T>
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
         {FILTERS.map((s) => <Chip key={s} label={s ? STAGE[s] : "All"} selected={stage === s} onPress={() => setStage(s)} testID={`admin-cases-${s || "all"}`} />)}
