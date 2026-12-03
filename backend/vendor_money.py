@@ -43,7 +43,7 @@ def payable_inr(lead: dict) -> float:
         return 0.0
     rf = lead.get("refund") or {}
     refunded = float(rf.get("amount_inr") or 0) if rf.get("status") == "refunded" else 0.0
-    return _r(quote * max(0.0, paid - refunded) / paid)
+    return _r(quote * max(0.0, paid - refunded) / paid + float(lead.get("extras_vendor_inr") or 0))      # approved and paid extra work is the vendor's too
 
 
 def job_state(lead: dict, now) -> tuple[str, Optional[str]]:

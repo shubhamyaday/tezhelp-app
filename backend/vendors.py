@@ -309,6 +309,7 @@ async def case_detail(rid: str, admin: dict = Depends(admin_only)):
         u = await db.users.find_one({"id": l["vendor_id"]}, {"partner": 1, "name": 1, "mobile": 1}) or {}
         v = (u.get("partner") or {}).get("vendor") or {}
         otp = l.pop("otp", None) or {}
+        l["extras"] = await db.lead_extras.find({"lead_id": l["id"]}, {"_id": 0}).sort("created_at", 1).to_list(20)
         leads.append({**l, "business_name": v.get("business_name") or u.get("name"), "mobile": u.get("mobile"), "stats": await vendor_stats(l["vendor_id"]),
                       "otp_state": {"used": otp.get("used"), "attempts": otp.get("attempts", 0), "locked": otp.get("attempts", 0) >= OTP_MAX_TRIES} if otp else None})
     events = await db.case_events.find({"request_id": rid}, {"_id": 0}).sort("at", 1).to_list(500)
@@ -422,6 +423,8 @@ async def post_update(lid: str, body: UpdateIn, user: dict = Depends(vendor_only
         raise HTTPException(400, "You can post updates once you've been selected and until the work is done")
     if body.done and lead["status"] == "won":
         raise HTTPException(400, "Start the job with the customer's code before marking it done")
+    if body.done and await db.lead_extras.count_documents({"lead_id": lid, "status": {"$in": ["pending_admin", "pending_customer"]}}):
+        raise HTTPException(400, "Extra work is still waiting for approval. Cancel it or wait for the customer before you finish.")
     upd: dict = {"$push": {"updates": {"at": now_iso(), "text": body.text.strip(), "done": body.done}}}
     redo = lead["status"] == "redo_requested"
     if body.done:
@@ -499,6 +502,7 @@ async def job_view_for_customer(l: dict, with_otp: bool) -> dict:
            "redo_until": _iso(redo_until) if redo_until else None, "can_redo": bool(redo_until and redo_until > _now() and l["status"] in ("work_done", "confirmed")),
            "redo_count": l.get("redo_count", 0), "feedback": l.get("feedback"), "can_feedback": l["status"] in ("work_done", "confirmed") and not l.get("feedback"),
            "can_confirm": l["status"] == "work_done", "otp": None, "otp_locked": False,
+           "crew_name": l.get("crew_name"), "crew_photo": l.get("crew_photo"), "progress": l.get("progress"), "photos": l.get("photos") or [],
            "schedule": l.get("schedule"), "proposal": l.get("schedule_proposal"), "can_cancel": l["status"] == "won", "can_schedule": l["status"] == "won",
            "events": [e async for e in db.case_events.find({"lead_id": l["id"], "customer_visible": True}, {"_id": 0, "at": 1, "summary": 1}).sort("at", 1)]}
     if with_otp and l["status"] == "won":

@@ -16,6 +16,41 @@ const inr = (n: any) => (n == null ? "—" : `₹${Number(n).toLocaleString("en-
 const when = (t: string) => fmtDateTime(t);
 const ACTOR: Record<string, string> = { customer: "Customer", vendor: "Vendor", admin: "Admin", system: "System", agent: "Tez" };
 
+/** Who is doing a vendor job, how far they are, and any extra work waiting on TezHelp. */
+function CrewExtras({ l, reload }: { l: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [opts, setOpts] = useState<any[] | null>(null);
+  const live = ["won", "started", "redo_requested"].includes(l.status);
+  const act = async (path: string, body: any, ok: string) => { try { await api(path, { method: "POST", body }); toast(ok); reload(); } catch (e: any) { toast(e.message, "error"); } };
+  const photos = (l.photos || []) as any[];
+  if (!live && !l.crew_name && !(l.extras || []).length) return null;
+  return (
+    <View style={{ gap: 4, marginTop: 4 }} testID={`admin-case-crew-${l.id}`}>
+      <T v="small" weight="bold">{l.crew_name ? `Crew: ${l.crew_name}${l.crew_ack?.status === "pending" ? " (not accepted yet)" : l.progress ? ` · ${String(l.progress).replace(/_/g, " ")}` : ""}` : live ? "No crew assigned (the vendor may do it themselves)" : ""}</T>
+      {photos.length ? <T v="caption" color={colors.muted}>{photos.filter((p) => p.kind === "before").length} before / {photos.filter((p) => p.kind === "after").length} after photo(s)</T> : null}
+      {live ? (
+        opts ? (
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+            {opts.length ? opts.map((o) => <Chip key={o.id} label={o.name} selected={l.crew_id === o.id} onPress={() => act(`/admin/vendor-leads/${l.id}/assign`, { crew_id: o.id }, `Assigned to ${o.name}`)} />) : <T v="caption" color={colors.muted}>This vendor has no active crew.</T>}
+          </View>
+        ) : <Button small variant="ghost" title="Assign or change crew" onPress={async () => { try { setOpts(await api(`/admin/vendor-leads/${l.id}/crew-options`)); } catch (e: any) { toast(e.message, "error"); } }} style={{ alignSelf: "flex-start" }} testID={`admin-case-crew-open-${l.id}`} />
+      ) : null}
+      {(l.extras || []).map((x: any) => (
+        <View key={x.id} style={{ gap: 2, paddingVertical: 4, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <T v="small">Extra: {x.title} · vendor {inr(x.amount_inr)} · customer {inr(x.customer_price_inr)} · {String(x.status).replace(/_/g, " ")}</T>
+          {x.comparison ? <T v="caption" color={colors.muted}>Original {inr(x.comparison.original_inr)}{x.comparison.ratio ? ` · ${Math.round(x.comparison.ratio * 100)}% of it` : ""} · {x.comparison.verdict}</T> : null}
+          {x.status === "pending_admin" ? (
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button small title="Let the customer decide" onPress={() => act(`/admin/lead-extras/${x.id}/decision`, { approve: true }, "Sent to the customer")} testID={`admin-lead-extra-ok-${x.id}`} />
+              <Button small variant="danger" title="Reject" onPress={() => act(`/admin/lead-extras/${x.id}/decision`, { approve: false, note: "Not approved by TezHelp" }, "Rejected")} />
+            </View>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function CaseDetail({ id }: { id: string }) {
   const { colors } = useTheme();
   const d = useLoad<any>(`/admin/cases/${id}`, [id]);
@@ -55,6 +90,7 @@ function CaseDetail({ id }: { id: string }) {
           {l.schedule_proposal ? <T v="caption" color={colors.muted}>Proposed by {l.schedule_proposal.by}: {l.schedule_proposal.date} {l.schedule_proposal.time}</T> : null}
           {l.cancel ? <T v="small" color={colors.warning}>Cancelled by {l.cancel.by}: {l.cancel.reason}</T> : null}
           {l.needs_admin ? <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}><Badge label="Needs attention" status="paused" /><Button small variant="ghost" title="Clear flag" onPress={() => act(`${l.id}/resolve`, {}, "Flag cleared")} testID={`admin-case-resolve-${l.id}`} /></View> : null}
+          <CrewExtras l={l} reload={d.load} />
           {l.refund && l.refund.status !== "none" ? (
             <View style={{ gap: 4, marginTop: 4 }} testID={`admin-case-refund-${l.id}`}>
               <T v="small" weight="bold">{l.refund.status === "refunded" ? `Refunded ${inr(l.refund.amount_inr)}` : `Refund due ${inr(l.refund.due_inr)}${l.refund.fee_inr ? ` (fee ${inr(l.refund.fee_inr)} kept)` : ""}`}</T>

@@ -76,7 +76,7 @@ async def jobs_for(user: dict) -> dict:
     views = []
     for l in leads:
         v = await job_view(l)
-        v["extras"] = await db.lead_extras.find({"lead_id": l["id"]}, {"_id": 0}).sort("created_at", 1).to_list(20)
+        v["extras"] = await db.lead_extras.find({"lead_id": l["id"]}, {"_id": 0, "comparison": 0, "customer_price_inr": 0, "history": 0}).sort("created_at", 1).to_list(20)
         views.append(v)
     views.sort(key=lambda j: (j["date"], j["slot"]))
     return {"today": [j for j in views if j["date"] == today],

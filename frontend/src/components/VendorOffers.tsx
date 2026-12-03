@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
 import SchedulePicker from "@/src/components/SchedulePicker";
+import { PhotoStrip } from "@/src/components/Partner";
 import { Stars } from "@/src/components/ReviewCard";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
@@ -58,6 +59,55 @@ function QuoteCard({ q, rec, onPay, busy }: { q: any; rec: boolean; onPay: () =>
   );
 }
 
+const XLABEL: Record<string, string> = { paid: "Approved and paid", declined: "You declined this", rejected: "Not offered", cancelled: "Cancelled" };
+
+/** Extra work the provider asks for on site. Tez shows how it compares with the original price; the customer decides and pays. */
+function JobExtras({ job, reload }: { job: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [list, setList] = useState<any[]>([]);
+  const [busy, setBusy] = useState("");
+  const { pay, element } = usePayment();
+  const live = job.status === "started";
+  const load = useCallback(async () => { try { setList(await api(`/te/jobs/${job.lead_id}/extras`)); } catch { /* keep what we have */ } }, [job.lead_id]);
+  useEffect(() => { load(); if (!live) return; const t = setInterval(load, 15000); return () => clearInterval(t); }, [load, live]);
+  const approve = async (xid: string) => {
+    setBusy(xid);
+    try {
+      const r = await api(`/te/jobs/${job.lead_id}/extras/${xid}/approve`, { method: "POST" });
+      const out = await pay(r.payment);
+      if (out.status === "paid") toast("Paid. Your provider can go ahead."); else if (out.status === "failed") toast(out.reason || "Payment failed", "error");
+      await load(); reload();
+    } catch (e: any) { toast(e.message, "error"); load(); } finally { setBusy(""); }
+  };
+  const decline = async (xid: string) => { try { await api(`/te/jobs/${job.lead_id}/extras/${xid}/decline`, { method: "POST", body: { reason: "" } }); toast("Declined"); load(); } catch (e: any) { toast(e.message, "error"); } };
+  const shown = list.filter((x) => x.status !== "cancelled");
+  if (!shown.length) return null;
+  return (
+    <>
+      {shown.map((x) => {
+        const c = x.comparison || {};
+        const tone = c.verdict === "fair" ? colors.success : colors.warning;
+        return (
+          <Card key={x.id} style={{ gap: space.sm, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border }} testID={`job-extra-${x.id}`}>
+            <T v="h3">{x.status === "pending_customer" ? "Extra work needs your approval" : "Extra work"}</T>
+            <T>{x.title}{x.note ? ` · “${x.note}”` : ""}</T>
+            <T v="h3">{inr(x.customer_price_inr)}</T>
+            {c.original_inr ? <T v="small" color={colors.muted}>Original job {inr(c.original_inr)}{c.ratio ? ` · this is ${Math.round(c.ratio * 100)}% more` : ""}{c.typical_inr ? ` · similar extras usually ${inr(c.typical_inr)}` : ""}</T> : null}
+            {c.text ? <T v="small" color={tone}>Tez: {c.text}</T> : null}
+            {x.status === "pending_customer" ? (
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button title={`Approve & pay ${inr(x.customer_price_inr)}`} loading={busy === x.id} onPress={() => approve(x.id)} style={{ flex: 2 }} testID={`job-extra-approve-${x.id}`} />
+                <Button variant="outline" title="Decline" onPress={() => decline(x.id)} style={{ flex: 1 }} testID={`job-extra-decline-${x.id}`} />
+              </View>
+            ) : <T v="small" color={x.status === "paid" ? colors.success : colors.muted}>{XLABEL[x.status] || x.status}</T>}
+          </Card>
+        );
+      })}
+      {element}
+    </>
+  );
+}
+
 function Job({ job, reload }: { job: any; reload: () => void }) {
   const { colors } = useTheme();
   const [busy, setBusy] = useState("");
@@ -94,8 +144,11 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
         </View>
         {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Re-do requested. {job.vendor_name} has been asked to come back.</T> : null}
         <T v="small">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"} · {job.scope_included}</T>
+        {job.crew_name ? <T v="small" testID="job-crew">{job.crew_name} from {job.vendor_name} is doing this job{job.progress && job.progress !== "assigned" ? ` · ${String(job.progress).replace(/_/g, " ")}` : ""}.</T> : null}
       </Card>
 
+      <JobExtras job={job} reload={reload} />
+      {(job.photos || []).length ? <PhotoStrip photos={job.photos} testID="job-photos" /> : null}
       {job.status === "won" ? (
         <Card style={{ gap: space.sm }} testID="job-schedule">
           <T v="h3">Visit time</T>

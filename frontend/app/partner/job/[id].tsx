@@ -77,8 +77,16 @@ export default function PartnerJob() {
     try { await api(`/partner/jobs/${id}/extras`, { body: { items, note: xNote } }); toast(items.some((i) => i.kind === "custom") ? "Sent to TezHelp for approval" : "Sent to the customer"); setXOpen(false); load(); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
+  const [lx, setLx] = useState({ title: "", amount: "", note: "" });
+  const sendLeadExtra = async () => {
+    setBusy("extra");
+    try {
+      const x = await api(`/partner/leads/${id}/extras`, { body: { title: lx.title.trim(), amount_inr: Number(lx.amount), note: lx.note.trim() } });
+      toast(x.status === "pending_admin" ? "Sent to TezHelp to check first" : "Sent to the customer"); setXOpen(false); setLx({ title: "", amount: "", note: "" }); load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
   const cancelExtra = async (xid: string) => {
-    try { await api(`/partner/jobs/${id}/extras/${xid}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); }
+    try { await api(`${base}/extras/${xid}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); }
   };
 
   const accept = async () => {
@@ -198,6 +206,20 @@ export default function PartnerJob() {
             <T v="caption" color={colors.muted}>The customer approves and pays in their app before you start any extra work.</T>
           </Card>
         ) : null}
+        {j.kind === "lead" && (j.status === "in_progress" || (j.extras || []).length) ? (
+          <Card style={{ gap: space.sm }} testID="partner-lead-extras">
+            <T v="h3">Extra work</T>
+            {(j.extras || []).map((x: any) => (
+              <View key={x.id} style={{ gap: 2, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <T v="small">{x.title}</T>
+                <T v="small" weight="semibold">{money(x.amount_inr)} · {XSTATUS[x.status] || x.status}</T>
+                {["pending_admin", "pending_customer"].includes(x.status) ? <Button small variant="ghost" title="Cancel request" onPress={() => cancelExtra(x.id)} style={{ alignSelf: "flex-start" }} /> : null}
+              </View>
+            ))}
+            {j.status === "in_progress" ? <Button small variant="secondary" icon="plus" title="Ask for extra work" onPress={() => setXOpen(true)} testID="partner-add-lead-extra" /> : null}
+            <T v="caption" color={colors.muted}>Quote your own price. The customer sees it next to the original job price and approves and pays in their app before you start. You get your quoted amount.</T>
+          </Card>
+        ) : null}
         {j.status === "completed" && j.review ? (
           <Card style={{ gap: 2 }} testID="partner-job-rating"><T v="h3">Customer rating: {j.review.rating} / 5</T>{j.review.comment ? <T v="small" color={colors.muted}>“{j.review.comment}”</T> : null}</Card>
         ) : null}
@@ -208,7 +230,15 @@ export default function PartnerJob() {
           <T v="small" color={colors.success} style={{ textAlign: "center" }} testID="partner-job-done">Job completed. Great work!</T>
         )}
       </ScrollView>
-      <Sheet visible={xOpen} onClose={() => setXOpen(false)} title="Add extra work" testID="partner-extra-sheet">
+      <Sheet visible={xOpen && j.kind === "lead"} onClose={() => setXOpen(false)} title="Ask for extra work" testID="partner-lead-extra-sheet">
+        <View style={{ gap: space.md }}>
+          <Input label="What needs doing?" value={lx.title} onChangeText={(v) => setLx({ ...lx, title: v })} maxLength={80} testID="lead-extra-title" />
+          <Input label="Your price in ₹ (same basis as your quote)" value={lx.amount} onChangeText={(v) => setLx({ ...lx, amount: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" testID="lead-extra-amount" />
+          <Input label="Why is it needed? (the customer reads this)" value={lx.note} onChangeText={(v) => setLx({ ...lx, note: v })} maxLength={300} />
+          <Button title="Send for approval" disabled={lx.title.trim().length < 3 || !(Number(lx.amount) > 0)} loading={busy === "extra"} onPress={sendLeadExtra} testID="lead-extra-send" />
+        </View>
+      </Sheet>
+      <Sheet visible={xOpen && j.kind !== "lead"} onClose={() => setXOpen(false)} title="Add extra work" testID="partner-extra-sheet">
         <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: space.md }}>
           {!cat ? <Loading /> : (
             <>

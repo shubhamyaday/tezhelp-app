@@ -611,6 +611,12 @@ async def fulfil_order(order: dict) -> dict:
         except ModuleNotFoundError:
             from job_site import apply_extra_order
         return {"kind": "booking_extra", **(await apply_extra_order(order))}
+    if order["kind"] == "lead_extra":
+        try:
+            from backend.lead_extras import apply_lead_extra_order
+        except ModuleNotFoundError:
+            from lead_extras import apply_lead_extra_order
+        return {"kind": "lead_extra", **(await apply_lead_extra_order(order))}
     if order["kind"] == "vendor_quote":
         try:
             from backend.vendors import apply_quote_order
@@ -782,6 +788,11 @@ try:
 except ModuleNotFoundError:
     from crew_jobs import crew_jobs_router
 app.include_router(crew_jobs_router)
+try:
+    from backend.lead_extras import lead_extras_router
+except ModuleNotFoundError:
+    from lead_extras import lead_extras_router
+app.include_router(lead_extras_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)
