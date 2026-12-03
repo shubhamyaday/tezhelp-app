@@ -100,3 +100,12 @@ async def test_an_admin_member_price_still_wins_and_regular_customers_pay_list(d
     await db.memberships.delete_many({})
     q2 = await S.build_quote(USER, qin())
     assert [l for l in q2["lines"] if l["kind"] == "service"][0]["unit_price"] == 328 and q2["member_savings"] > 0
+
+
+async def test_catalog_shows_the_same_member_price_that_bookings_charge(db):
+    import extras
+    extras.db = db
+    await db.services.update_one({"id": "bath"}, {"$unset": {"member_price": ""}, "$set": {"price": 200}})
+    cat = (await S.catalog_services())[0]
+    assert cat["member_price"] == 180.0 == (await S.member_unit_price(await db.services.find_one({"id": "bath"})))
+    assert (await S.catalog_service("bath", None))["member_price"] == 180.0

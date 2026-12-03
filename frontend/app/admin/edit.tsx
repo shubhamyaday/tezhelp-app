@@ -14,7 +14,7 @@ const FORMS: Record<string, F[]> = {
   services: [
     { k: "name", label: "Service name", t: "text" }, { k: "description", label: "Description", t: "multi" }, { k: "category", label: "Category", t: "text" },
     { k: "price", label: "Price (₹, before GST)", t: "num" }, { k: "gst_rate", label: "GST %", t: "num" }, { k: "unit_label", label: "Unit name (bathroom, kitchen, kg, item…)", t: "text" },
-    { k: "member_price", label: "Member price (₹, before GST — blank = same as price)", t: "num" }, { k: "coming_soon", label: "Show as Coming Soon (when not enabled)", t: "bool" },
+    { k: "member_price", label: "Member price (₹, before GST — blank = the default member discount from the rate card)", t: "num" }, { k: "coming_soon", label: "Show as Coming Soon (when not enabled)", t: "bool" },
     { k: "min_units", label: "Minimum units per booking", t: "num" }, { k: "max_units", label: "Maximum units per booking", t: "num" },
     { k: "duration_mins", label: "Duration (minutes)", t: "num" }, { k: "image_url", label: "Service poster (landscape 16:9)", t: "image" },
     { k: "includes", label: "What's included (one per line)", t: "lines" }, { k: "instructions", label: "Service instructions", t: "multi" },

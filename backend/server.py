@@ -102,6 +102,18 @@ async def register_push(body: PushIn, user: dict = Depends(current_user)):
 
 
 # ================================================================== CATALOG (public)
+async def member_unit_price(service: dict) -> float:
+    """The ONE member price rule, used for bookings, the catalog and (via home_plan.unit_price) memberships: the price set on the service,
+    else the default member discount % from the rate card off the list price, never below the service's floor and never above list."""
+    from home_plan import rate_card, unit_floor
+    list_price = float(service["price"])
+    if service.get("member_price") not in (None, "", 0):
+        return min(float(service["member_price"]), list_price)
+    card = await rate_card()
+    low = max(r2(list_price * (1 - card["member_discount_pct"] / 100)), unit_floor(service, float(card.get("min_unit_price") or 0)))
+    return min(low, list_price)
+
+
 def public_service(s: dict) -> dict:
     return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
                                   "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort", "member_price", "coming_soon", "allow_repeat")}
@@ -112,7 +124,7 @@ async def catalog_services():
     # Active services are bookable; coming-soon services are listed but cannot be booked.
     items = await db.services.find({"$or": [{"active": True}, {"coming_soon": True}]}, {"_id": 0}).sort("sort", 1).to_list(100)
     ratings = await ratings_map()
-    return [public_service({**s, "coming_soon": not s.get("active") and bool(s.get("coming_soon"))}) | ratings.get(s["id"], {"rating_avg": None, "rating_count": 0})
+    return [public_service({**s, "member_price": await member_unit_price(s), "coming_soon": not s.get("active") and bool(s.get("coming_soon"))}) | ratings.get(s["id"], {"rating_avg": None, "rating_count": 0})
             for s in items]
 
 
@@ -123,7 +135,7 @@ async def catalog_service(sid: str, user: dict | None = Depends(optional_user)):
         raise HTTPException(404, "Service not available")
     m = await active_membership(user["id"]) if user else None
     addons = await eligible_addons(s, m)
-    return {**public_service(s), "addons": addons}
+    return {**public_service({**s, "member_price": await member_unit_price(s)}), "addons": addons}
 
 
 async def eligible_addons(service: dict, membership: dict | None) -> list[dict]:
@@ -325,14 +337,8 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
         if n:
             free_by_addon[sel.id], left = n, left - n
 
-    from home_plan import rate_card, unit_floor
-    member_pct = (await rate_card())["member_discount_pct"]
     list_price = float(service["price"])
-    if service.get("member_price") not in (None, "", 0):          # the admin's own member price wins
-        member_unit = float(service["member_price"])
-    else:                                                          # otherwise members get the member discount off the list price, as the plan builder promises
-        member_unit = max(r2(list_price * (1 - member_pct / 100)), unit_floor(service, float((await rate_card()).get("min_unit_price") or 0)))
-    member_unit = min(member_unit, list_price)
+    member_unit = await member_unit_price(service)
 
     def price_lines(member: bool) -> list[dict]:
         price = member_unit if member else list_price
@@ -356,7 +362,7 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     q = totals(lines)
     if body.frequency != "once" and service.get("allow_repeat") is False:
         raise HTTPException(400, "This service can only be booked once at a time.")
-    return {**q, "breakup": booking_breakup(lines, q["total"]), "recurring": recurring_info(body.frequency), "service": public_service(service), "household": household, "covered": covered,
+    return {**q, "breakup": booking_breakup(lines, q["total"]), "recurring": recurring_info(body.frequency), "service": public_service({**service, "member_price": member_unit}), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
             "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units, "is_member": is_member,
             "free_addons": sum(free_by_addon.values()), "addon_credits": {**credits, "remaining_after": left},
