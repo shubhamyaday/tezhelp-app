@@ -66,7 +66,7 @@ export default function MembershipCheckout() {
     })();
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const config = useMemo(() => ({ items, commitment_months: commit, billing, product_ids: products }), [items, commit, billing, products]);
+  const config = useMemo(() => ({ items, commitment_months: commit, billing: commit > 1 ? billing : "monthly", product_ids: products }), [items, commit, billing, products]);
   const useConfig = custom || customize;
 
   useEffect(() => {
@@ -141,8 +141,12 @@ export default function MembershipCheckout() {
       </ScrollView>
       <T v="label" color={colors.muted}>BILLING</T>
       <View style={{ flexDirection: "row", gap: space.sm }}>
-        {(plan?.billing_options || rules?.billing || []).map((b: string) => <Chip key={b} label={b === "upfront" ? "Pay upfront" : "Pay monthly"} selected={billing === b} onPress={() => setBilling(b)} testID={`builder-billing-${b}`} />)}
+        {(plan?.billing_options || rules?.billing || []).filter((b: string) => b !== "upfront" || commit > 1).map((b: string) => (
+          <Chip key={b} label={b === "upfront" ? `Pay upfront${rules?.upfront_extra_discount_pct ? ` · extra ${rules.upfront_extra_discount_pct}% off` : ""}` : "Pay monthly"}
+            selected={(commit > 1 ? billing : "monthly") === b} onPress={() => setBilling(b)} testID={`builder-billing-${b}`} />
+        ))}
       </View>
+      {commit === 1 ? <T v="caption" color={colors.muted}>Choose a 3 or 6 month commitment to unlock the pay-upfront discount.</T> : null}
       {plist.length ? (
         <>
           <T v="label" color={colors.muted}>PRODUCTS & TOOLS</T>

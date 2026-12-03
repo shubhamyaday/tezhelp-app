@@ -176,7 +176,7 @@ async def builder_options():
     rules = await custom_rules()
     svc = await db.services.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(100)
     ids = set(rules["service_ids"] or [s["id"] for s in svc])
-    return {**{k: rules[k] for k in ("enabled", "frequencies", "commitments", "billing", "products", "complimentary", "terms", "max_units", "member_discount_pct")},
+    return {**{k: rules[k] for k in ("enabled", "frequencies", "commitments", "billing", "products", "complimentary", "terms", "max_units", "member_discount_pct", "upfront_extra_discount_pct")},
             "services": [{k: s.get(k) for k in ("id", "name", "description", "category", "price", "unit_label", "image_url", "min_units", "max_units")} for s in svc if s["id"] in ids]}
 
 
