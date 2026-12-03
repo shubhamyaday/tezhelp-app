@@ -164,12 +164,24 @@ export default function PartnerJob() {
             <T v="h3" style={{ flex: 1 }}>{j.customer_name}</T>
             <Badge label={PROGRESS_LABEL[j.progress] || j.status} status={j.status === "completed" ? "completed" : "active"} />
           </View>
-          <T v="small">{j.address}</T>
+          {j.address ? <T v="small">{j.address}</T> : null}
           {j.access_instructions ? <T v="small" color={colors.muted}>Access: {j.access_instructions}</T> : null}
           {j.preferences ? <T v="small" color={colors.muted}>Preferences: {j.preferences}</T> : null}
           {j.notes ? <T v="small" color={colors.muted}>Note: {j.notes}</T> : null}
-          <Button icon="phone" title={`Call ${j.customer_name.split(" ")[0]}`} variant="outline" onPress={() => Linking.openURL(`tel:${tel}`)} testID="partner-call-button" />
+          {tel ? <Button icon="phone" title={`Call ${j.customer_name.split(" ")[0]}`} variant="outline" onPress={() => Linking.openURL(`tel:${tel}`)} testID="partner-call-button" /> : null}
+          {j.map_url ? <Button icon="navigation" title="Navigate to the home" variant="secondary" onPress={() => Linking.openURL(j.map_url)} testID="partner-navigate-button" /> : null}
+          {j.contact_hidden ? <T v="caption" color={colors.muted}>For privacy, the customer's phone number and address are removed once the job is completed.</T> : null}
         </Card>
+        {j.breakup ? (
+          <Card style={{ gap: space.sm }} testID="partner-job-breakup">
+            <T v="h3">Job amount</T>
+            {j.breakup.lines.map((l: any, i: number) => <Row key={i} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}${l.covered ? " (covered by plan)" : ""}`} value={l.covered ? "Included" : money(l.amount)} />)}
+            <Row label="Subtotal" value={money(j.breakup.subtotal)} />
+            <Row label="GST" value={money(j.breakup.gst)} />
+            <Row label="Total" value={money(j.breakup.total)} />
+            <T v="caption" color={colors.muted}>Includes any extra work the customer approved. Platform fee not shown.</T>
+          </Card>
+        ) : null}
         <Card style={{ gap: 2 }}>
           <T v="h3">Job</T>
           <Row label="Booking" value={j.code} />

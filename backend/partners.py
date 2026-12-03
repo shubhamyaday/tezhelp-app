@@ -8,10 +8,12 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.core import *  # noqa
+    from backend import contact as C
     from backend.uploads import store_image
     from backend.site_otp import verify_start_code
 except ModuleNotFoundError:
     from core import *  # noqa
+    import contact as C
     from uploads import store_image
     from site_otp import verify_start_code
 
@@ -302,13 +304,15 @@ async def set_online(body: OnlineIn, user: dict = Depends(partner_only)):
 
 def job_view(b: dict) -> dict:
     h = b.get("household_snapshot") or {}
-    return {k: b.get(k) for k in ("id", "code", "service_name", "date", "slot", "duration_mins", "status", "progress", "customer_name",
-                                  "customer_mobile", "notes", "lines", "photos")} | {
-        "address": ", ".join(x for x in (h.get("flat"), h.get("society"), h.get("address"), h.get("locality"), h.get("city"), h.get("pincode")) if x),
-        "access_instructions": h.get("access_instructions", ""), "preferences": h.get("preferences", ""),
-        "ack": ((b.get("partner_ack") or {}).get("status") or "accepted") if b.get("assigned_to") else None,       # jobs assigned before acceptance existed count as accepted
-        "can_decline": b.get("status") == "confirmed" and (b.get("progress") or "assigned") == "assigned",
-        "otp_locked": int((b.get("site_otp") or {}).get("attempts", 0)) >= 5}
+    done = b.get("status") == "completed"
+    out = {k: b.get(k) for k in ("id", "code", "service_name", "date", "slot", "duration_mins", "status", "progress", "notes", "lines", "photos")}
+    out |= C.customer_block(b.get("customer_name"), b.get("customer_mobile"), h, done)
+    out |= {"ack": ((b.get("partner_ack") or {}).get("status") or "accepted") if b.get("assigned_to") else None,       # jobs assigned before acceptance existed count as accepted
+            "can_decline": b.get("status") == "confirmed" and (b.get("progress") or "assigned") == "assigned",
+            "otp_locked": int((b.get("site_otp") or {}).get("attempts", 0)) >= 5}
+    if done:
+        out["breakup"] = C.booking_breakup(b.get("lines"))
+    return out
 
 
 @partners_router.get("/partner/jobs")

@@ -16,9 +16,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 try:
+    from backend import contact as _C
     from backend.core import *  # noqa
     from backend.partners import admin_only, partner_only, VENDOR_CHECKS
 except ModuleNotFoundError:
+    import contact as _C
     from core import *  # noqa
     from partners import admin_only, partner_only, VENDOR_CHECKS
 
@@ -127,15 +129,20 @@ async def lead_view(lead: dict) -> dict:
     if won:
         cust = await db.users.find_one({"id": r.get("customer_id")}, {"_id": 0, "name": 1, "mobile": 1}) or {}
         otp = lead.get("otp") or {}
-        out["job"] = {"customer_name": cust.get("name"), "customer_mobile": cust.get("mobile"),
-                      "address": ", ".join(x for x in (home.get("flat"), home.get("society"), home.get("address"), home.get("locality"), home.get("city"), home.get("pincode")) if x),
-                      "access_instructions": home.get("access_instructions", ""), "scheduled_for": r.get("scheduled_for"),
+        done = lead["status"] in ("work_done", "confirmed")
+        block = _C.customer_block(cust.get("name"), cust.get("mobile"), home, done)
+        out["job"] = {"customer_name": block["customer_name"], "customer_mobile": block["customer_mobile"], "address": block["address"], "map_url": block["map_url"], "contact_hidden": done,
+                      "access_instructions": block["access_instructions"], "scheduled_for": r.get("scheduled_for"),
                       "price_inr": (lead.get("payment") or {}).get("quote_inr"), "paid": bool(lead.get("payment")),
                       "needs_otp": lead["status"] == "won" and not otp.get("used"), "otp_locked": otp.get("attempts", 0) >= OTP_MAX_TRIES and not otp.get("used"),
                       "started_at": lead.get("started_at"), "done_at": lead.get("done_at"), "redo_reason": lead.get("redo_reason") if lead["status"] == "redo_requested" else None,
                       "schedule": lead.get("schedule"), "proposal": lead.get("schedule_proposal"), "can_cancel": lead["status"] == "won",
                       "crew_id": lead.get("crew_id"), "crew_name": lead.get("crew_name"), "crew_ack": (lead.get("crew_ack") or {}).get("status"), "progress": lead.get("progress"),
                       "photos": lead.get("photos") or []}
+        if done:
+            xs = await db.lead_extras.find({"lead_id": lead["id"], "status": "paid"}, {"_id": 0, "title": 1, "amount_inr": 1}).to_list(20)
+            base = float((lead.get("payment") or {}).get("quote_inr") or (lead.get("accepted_quote") or {}).get("amount_inr") or (lead.get("quote") or {}).get("amount_inr") or 0)
+            out["job"]["breakup"] = _C.vendor_breakup(base, xs)
     if lead["status"] in ("cancelled", "vendor_cancelled", "no_show"):
         out["cancel"] = lead.get("cancel")
     return out

@@ -798,6 +798,11 @@ try:
 except ModuleNotFoundError:
     from warranty import warranty_router
 app.include_router(warranty_router)
+try:
+    from backend.revenue import revenue_router
+except ModuleNotFoundError:
+    from revenue import revenue_router
+app.include_router(revenue_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

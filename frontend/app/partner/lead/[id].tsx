@@ -81,10 +81,21 @@ export default function VendorLead() {
             <T v="h3">Job details</T>
             <Row label="Customer" value={l.job.customer_name} />
             <Row label="Phone" value={l.job.customer_mobile} />
-            <Row label="Address" value={l.job.address} />
+            {l.job.address ? <Row label="Address" value={l.job.address} /> : null}
             {l.job.access_instructions ? <Row label="Access" value={l.job.access_instructions} /> : null}
             {l.job.scheduled_for ? <Row label="Scheduled" value={l.job.scheduled_for} /> : null}
             {l.job.customer_mobile ? <Button small variant="secondary" icon="phone" title="Call customer" onPress={() => Linking.openURL(`tel:${l.job.customer_mobile}`)} style={{ alignSelf: "flex-start" }} /> : null}
+            {l.job.map_url ? <Button small variant="secondary" icon="navigation" title="Navigate to the home" onPress={() => Linking.openURL(l.job.map_url)} style={{ alignSelf: "flex-start" }} testID="vendor-navigate-button" /> : null}
+            {l.job.contact_hidden ? <T v="caption" color={colors.muted}>The customer's phone number and address are removed once the job is completed.</T> : null}
+            {l.job.breakup ? (
+              <View style={{ gap: 4, marginTop: space.sm }} testID="vendor-job-breakup">
+                <T v="h3">Your amount</T>
+                {l.job.breakup.lines.map((x: any, i: number) => <Row key={i} label={x.name} value={`₹${Number(x.amount).toLocaleString("en-IN")}`} />)}
+                <Row label="Excl. GST" value={`₹${Number(l.job.breakup.excl_gst).toLocaleString("en-IN")}`} />
+                <Row label={`GST included (${l.job.breakup.gst_rate}%)`} value={`₹${Number(l.job.breakup.gst_included).toLocaleString("en-IN")}`} />
+                <Row label="Total" value={`₹${Number(l.job.breakup.total).toLocaleString("en-IN")}`} />
+              </View>
+            ) : null}
           </Card>
         ) : null}
 

@@ -10,12 +10,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 try:
+    from backend import contact as C
     from backend.core import *  # noqa
     from backend.partners import admin_only, partner_only
     from backend.uploads import store_image
     from backend.vendors import vendor_only
     import backend.vendors as V
 except ModuleNotFoundError:
+    import contact as C
     from core import *  # noqa
     from partners import admin_only, partner_only
     from uploads import store_image
@@ -59,15 +61,14 @@ async def job_view(l: dict) -> dict:
         progress = "started"        # a warranty visit needs no new code once they are at the door
     ack = (l.get("crew_ack") or {}).get("status") or "accepted"
     fb = l.get("feedback")
-    return {"id": l["id"], "kind": "lead", "code": l.get("booking_code") or l["id"][:8].upper(),
+    done = l["status"] in ("work_done", "confirmed")
+    return {**C.customer_block(cust.get("name"), cust.get("mobile"), home, done), "id": l["id"], "kind": "lead", "code": l.get("booking_code") or l["id"][:8].upper(),
             "service_name": " · ".join(x for x in [(r.get("category") or "Job").replace("_", " ").title(), (r.get("subcategory") or "").replace("_", " ").title()] if x),
             "date": st.date().isoformat() if st else today_ist().isoformat(), "slot": st.strftime("%H:%M") if st else "09:00",
             "time_label": f"{st.strftime('%a %-d %b, %H:%M')}–{en.strftime('%H:%M')}" if st and en else "Time to be agreed with the customer",
             "duration_mins": int((en - st).total_seconds() // 60) if st and en else 0, "status": STATUS_MAP.get(l["status"], "confirmed"), "progress": progress,
-            "customer_name": cust.get("name") or "Customer", "customer_mobile": cust.get("mobile") or "", "notes": r.get("description", ""), "lines": [],
+            "notes": r.get("description", ""), "lines": [],
             "photos": l.get("photos") or [],
-            "address": ", ".join(x for x in (home.get("flat"), home.get("society"), home.get("address"), home.get("locality"), home.get("city"), home.get("pincode")) if x),
-            "access_instructions": home.get("access_instructions", ""), "preferences": "",
             "ack": ack, "can_decline": l["status"] == "won" and progress in ("assigned",), "otp_locked": int((l.get("otp") or {}).get("attempts", 0)) >= V.OTP_MAX_TRIES,
             "otp_len": 6, "review": {"rating": fb["rating"], "comment": fb.get("comment", "")} if fb else None}
 

@@ -13,40 +13,119 @@ type P = { tick: number };
 
 const monthLabel = (k: string) => new Date(`${k}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 
+const SRC: Record<string, { label: string; hint: string }> = {
+  membership: { label: "Memberships", hint: "Plans, renewals and add-ons" },
+  visit: { label: "Home visits", hint: "Our own services, done by our partners" },
+  vendor: { label: "Vendor jobs", hint: "Customer pays the vendor's price plus our margin" },
+};
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "sage" }) {
+  const { colors } = useTheme();
+  return (
+    <Card tone={tone} style={{ flex: 1, minWidth: 150, gap: 2 }}>
+      <T v="caption" color={colors.muted}>{label}</T>
+      <T v="h2">{value}</T>
+      {sub ? <T v="caption" color={colors.muted}>{sub}</T> : null}
+    </Card>
+  );
+}
+
+function JobRow({ j }: { j: any }) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <Card testID={`revenue-job-${j.id}`} onPress={() => setOpen(!open)} style={{ gap: space.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T weight="semibold" numberOfLines={1}>{j.title}</T>
+          <T v="caption" color={colors.muted}>{SRC[j.source]?.label} · {j.customer_name || "Customer"}{j.partner ? ` · ${j.partner}` : ""} · {new Date(j.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</T>
+        </View>
+        <View style={{ alignItems: "flex-end" }}>
+          <T weight="bold">{money(j.gross)}</T>
+          <T v="caption" color={colors.muted}>{j.source === "vendor" ? `margin ${money(j.gross - j.partner_cost)}` : `GST ${money(j.gst)}`}</T>
+        </View>
+        <Icon name={open ? "chevron-up" : "chevron-down"} size={16} color={colors.muted} />
+      </View>
+      {open ? (
+        <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
+          {(j.breakup || []).map((b: any, i: number) => <Row key={i} label={b.name} value={money(b.amount) + (b.gst ? `  +GST ${money(b.gst)}` : "")} />)}
+          <Row label="Collected (incl. GST)" value={money(j.gross)} />
+          <Row label="GST" value={money(j.gst)} />
+          <Row label="Revenue excl. GST" value={money(j.net)} />
+          {j.partner_cost ? <Row label="Paid to vendor" value={money(j.partner_cost)} /> : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 export function RevenueSection({ tick }: P) {
   const { colors } = useTheme();
-  const { data, error, load } = useLoad<any>("/admin/revenue?months=6", [tick]);
+  const [month, setMonth] = useState("");
+  const [src, setSrc] = useState("");
+  const { data, error, load } = useLoad<any>(`/admin/revenue/overview?months=6${month ? `&month=${month}` : ""}`, [tick, month]);
   if (error) return <ErrorView message={error} onRetry={load} />;
   if (!data) return <Loading />;
-  const max = Math.max(1, ...data.months.map((m: any) => m.membership_income + m.booking_income));
+  const { summary: s, sources, trend } = data;
+  const max = Math.max(1, ...trend.map((m: any) => m.gross));
+  const jobs = (data.jobs as any[]).filter((j) => !src || j.source === src);
   return (
-    <View style={{ gap: space.md }}>
-      <View style={{ flexDirection: "row", gap: space.md }}>
-        <Card tone="sage" style={{ flex: 1, gap: 2 }} testID="revenue-active-members"><T v="caption" color={colors.muted}>Active members</T><T v="h1">{data.active_members}</T><T v="caption" color={colors.muted}>{data.autopay_members} on autopay</T></Card>
-        <Card tone="sage" style={{ flex: 1, gap: 2 }} testID="revenue-total"><T v="caption" color={colors.muted}>6-month income</T><T v="h2">{money(data.total.membership_income + data.total.booking_income)}</T></Card>
+    <View style={{ gap: space.lg }} testID="revenue-dashboard">
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+        {data.months.map((m: string) => <Chip key={m} label={monthLabel(m)} selected={m === data.month} onPress={() => setMonth(m)} testID={`revenue-pick-${m}`} />)}
       </View>
-      <Card style={{ gap: space.sm }} testID="revenue-totals">
+
+      <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+        <Stat tone="sage" label="Collected" value={money(s.gross)} sub={`${s.count} payments and jobs`} />
+        <Stat label="GST in it" value={money(s.gst)} />
+        <Stat label="Revenue excl. GST" value={money(s.net)} />
+        <Stat label="Paid to vendors" value={money(sources.vendor.partner_cost)} sub={`${data.active_members} active members`} />
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <T v="h3">Where it came from</T>
+        {(["membership", "visit", "vendor"] as const).map((k) => {
+          const x = sources[k];
+          return (
+            <Card key={k} testID={`revenue-source-${k}`} onPress={() => setSrc(src === k ? "" : k)} style={{ gap: space.sm, borderColor: src === k ? colors.brandPrimary : colors.border }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View style={{ flex: 1 }}><T v="h3">{SRC[k].label}</T><T v="caption" color={colors.muted}>{SRC[k].hint}</T></View>
+                <T v="h3" color={colors.brandPrimary}>{money(x.gross)}</T>
+              </View>
+              <Row label={k === "membership" ? "Payments" : "Jobs"} value={String(x.count)} />
+              <Row label="GST" value={money(x.gst)} />
+              <Row label="Revenue excl. GST" value={money(x.net)} />
+              {k === "visit" ? <><Row label="of which platform fees" value={money(x.platform_fees)} /><Row label="of which extra work on site" value={money(x.extras)} /></> : null}
+              {k === "vendor" ? <><Row label="Paid out to vendors" value={money(x.partner_cost)} /><Row label="Our margin (excl. GST)" value={money(x.tez_net)} /></> : null}
+            </Card>
+          );
+        })}
+      </View>
+
+      <Card style={{ gap: space.sm }} testID="revenue-trend">
         <T v="h3">Last 6 months</T>
-        <Row label="Membership income" value={money(data.total.membership_income)} />
-        <Row label="Booking income" value={money(data.total.booking_income)} />
-        <Row label="Platform fees (excl. GST)" value={money(data.total.platform_fees)} />
-        <Row label="Bookings" value={String(data.total.bookings)} />
+        {trend.map((m: any) => (
+          <View key={m.month} style={{ gap: 4 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T v="small">{monthLabel(m.month)}</T><T v="small" weight="semibold">{money(m.gross)}</T></View>
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.surfaceTertiary, flexDirection: "row", overflow: "hidden" }}>
+              <View style={{ width: `${(m.membership / max) * 100}%`, backgroundColor: colors.brandPrimary }} />
+              <View style={{ width: `${(m.visit / max) * 100}%`, backgroundColor: colors.warning }} />
+              <View style={{ width: `${(m.vendor / max) * 100}%`, backgroundColor: colors.success }} />
+            </View>
+          </View>
+        ))}
+        <T v="caption" color={colors.muted}>Blue: memberships · Orange: home visits · Green: vendor jobs</T>
       </Card>
-      {data.months.map((m: any) => (
-        <Card key={m.month} testID={`revenue-month-${m.month}`} style={{ gap: space.sm }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <T v="h3">{monthLabel(m.month)}</T>
-            <T v="h3" color={colors.brandPrimary}>{money(m.membership_income + m.booking_income)}</T>
-          </View>
-          <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.surfaceTertiary, flexDirection: "row", overflow: "hidden" }}>
-            <View style={{ width: `${(m.membership_income / max) * 100}%`, backgroundColor: colors.brandPrimary }} />
-            <View style={{ width: `${(m.booking_income / max) * 100}%`, backgroundColor: colors.warning }} />
-          </View>
-          <Row label={`Memberships (${m.membership_payments} payments)`} value={money(m.membership_income)} />
-          <Row label={`Bookings (${m.bookings})`} value={money(m.booking_income)} />
-          <Row label="Platform fees" value={money(m.platform_fees)} />
-        </Card>
-      ))}
+
+      <View style={{ gap: space.sm }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+          <T v="h3" style={{ flex: 1 }}>Every payment and job</T>
+          <Chip label="All" selected={!src} onPress={() => setSrc("")} />
+          {Object.keys(SRC).map((k) => <Chip key={k} label={SRC[k].label} selected={src === k} onPress={() => setSrc(src === k ? "" : k)} />)}
+        </View>
+        {jobs.length ? jobs.map((j) => <JobRow key={`${j.source}-${j.id}`} j={j} />) : <Empty icon="receipt" title="Nothing this month" text="Payments and jobs show here with their full breakup." />}
+        {(data.notes as string[]).map((n, i) => <T key={i} v="caption" color={colors.muted}>{n}</T>)}
+      </View>
     </View>
   );
 }
