@@ -1,17 +1,19 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { api, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
+import PlanCard from "@/src/components/PlanCard";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 // Premium / Gold selection and checkout. Prices, benefits, visits and terms all come from the plan the admin published.
 export default function ChooseMembership() {
   const { colors } = useTheme();
   const router = useRouter();
+  const { plan: planParam } = useLocalSearchParams<{ plan?: string }>();
   const { user, ready, isMember, refresh } = useAuth();
   const { pay, element } = usePayment();
   const [plans, setPlans] = useState<any[] | null>(null);
@@ -32,12 +34,18 @@ export default function ChooseMembership() {
   }, [user]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  useEffect(() => {
+    const p = plans?.find((x: any) => x.id === planParam);
+    if (p && p.home?.tier && !isMember) { idem.current = newKey(); setPick(p); }
+  }, [plans, planParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!ready) return <Loading />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/membership/choose" } }} />;
   if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Choose your membership" /><ErrorView message={error} onRetry={load} /></View>;
   if (!plans) return <Loading />;
   if (!plans.length) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Choose your membership" /><Empty icon="sparkles" title="Memberships are coming soon" text="Check back shortly." /></View>;
 
+  const best = [...plans].sort((x: any, y: any) => (y.quote?.due_today || 0) - (x.quote?.due_today || 0))[0];
   const hasHome = homes.length > 0;
   const needsAddress = !hasHome;
   const addressOk = !needsAddress || (a.flat.trim() && a.society.trim() && a.locality.trim() && a.pincode.trim().length >= 4);
@@ -140,44 +148,9 @@ export default function ChooseMembership() {
           </View>
         ) : null}
 
-        {view === "plans" ? plans.map((p: any) => {
-          const ents = p.quote?.entitlements || [];
-          const key = p.home?.tier || p.id;
-          return (
-            <Card key={p.id} style={{ gap: space.md }} testID={`plan-${key}`}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-                <T v="h2" style={{ flex: 1 }}>{p.name}</T>
-                {tierLabel(p) ? <Badge label={tierLabel(p)} /> : null}
-              </View>
-              {p.headline ? <T v="small" color={colors.muted}>{p.headline}</T> : null}
-              <View>
-                <T v="display" color={colors.brandPrimary}>{money(p.quote.due_today)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
-                <T v="caption" color={colors.muted}>{p.quote.billing === "monthly" ? "Billed monthly, cancel as per terms" : `Billed every ${p.quote.commitment_months || 1} month(s)`} · incl. GST</T>
-              </View>
-              {ents.length ? (
-                <View style={{ gap: 6 }}>
-                  <T v="label" color={colors.onSurfaceTertiary}>INCLUDED VISITS · {perMonth(p)} per month</T>
-                  {ents.map((e: any) => (
-                    <View key={e.service_id} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                      <T v="small" style={{ flex: 1 }}>{e.name}</T>
-                      <T v="small" weight="semibold">{e.visits_total} visit{e.visits_total === 1 ? "" : "s"}</T>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-              {(p.benefits || []).length || hasInspection(p) || p.home?.tier ? (
-                <View style={{ gap: 6 }}>
-                  <T v="label" color={colors.onSurfaceTertiary}>WHAT YOU GET</T>
-                  {hasInspection(p) ? <View style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>One-time home inspection by a TezHelp Home Specialist</T></View> : null}
-                  {p.home?.tier ? <View style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>{p.home.setup_method === "assisted" ? "A TezHelp specialist helps set up your home profile" : "Guided self-setup of your home profile"}</T></View> : null}
-                  {(p.benefits || []).map((b: string) => <View key={b} style={{ flexDirection: "row", gap: space.sm }}><Icon name="check" size={16} color={colors.brandPrimary} /><T v="small" style={{ flex: 1 }}>{b}</T></View>)}
-                </View>
-              ) : null}
-              {p.description && !/^draft:/i.test(p.description) ? <T v="small" color={colors.muted}>{p.description}</T> : null}
-              <Button title={isMember ? "Already a member" : `Choose ${p.name}`} disabled={isMember} onPress={() => choose(p)} testID={`join-${key}`} />
-            </Card>
-          );
-        }) : (
+        {view === "plans" ? plans.map((p: any) => (
+          <PlanCard key={p.id} plan={p} isMember={isMember} featured={plans.length > 1 && p.id === best?.id} onChoose={() => choose(p)} />
+        )) : (
           <Card style={{ padding: 0, overflow: "hidden" }} testID="choose-compare">
             <ScrollView horizontal showsHorizontalScrollIndicator>
               <View>

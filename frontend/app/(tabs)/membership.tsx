@@ -9,6 +9,7 @@ import { BENEFIT_ICONS, parseBenefit, planPrice, useMembershipPlan } from "@/src
 import { useTabBarSpace } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
 import CoverHomeCard from "@/src/components/CoverHomeCard";
+import PlanCard from "@/src/components/PlanCard";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 
 function confirmAction(title: string, body: string, onYes: () => void) {
@@ -140,27 +141,33 @@ export default function Membership() {
           </>
         ) : all.length > 1 ? (
           <>
-            <CoverHomeCard />
             <View style={{ gap: space.xs }} testID="membership-plans">
-              <T v="h1">Pick the care your home needs</T>
-              <T color={colors.muted}>{all.length} plans, each with a clear list of what you get. Compare them side by side before you decide.</T>
+              <T v="h1">Become a TezHelp member</T>
+              <T color={colors.muted}>Pick a plan, see everything you get, and join in a minute. Cancel anytime.</T>
             </View>
-            {all.map((p: any) => (
-              <Card key={p.id} onPress={() => router.push(user ? "/membership/choose" : { pathname: "/auth/login", params: { next: "/membership/choose" } } as any)} style={{ gap: space.sm }} testID={`membership-plan-${p.home?.tier || p.id}`}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                  <T v="h2" style={{ flex: 1 }}>{p.name}</T>
-                  {p.home?.tier ? <Badge label={p.home.tier[0].toUpperCase() + p.home.tier.slice(1)} /> : null}
-                </View>
-                <T v="display" color={colors.brandPrimary}>{money(p.quote?.due_today ?? p.price)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
-                {(p.benefits || []).slice(0, 3).map((b: string) => (
-                  <View key={b} style={{ flexDirection: "row", gap: space.sm }}>
-                    <Icon name="check" size={16} color={colors.brandPrimary} style={{ marginTop: 2 }} />
-                    <T v="small" style={{ flex: 1 }}>{parseBenefit(b).title}</T>
+            <Card tone="sage" style={{ gap: space.sm }} testID="membership-why">
+              <T v="label" color={colors.brandPrimary}>WHY JOIN</T>
+              {[
+                ["tag", "Member prices on every booking", "Lower rates on every service, every time."],
+                ["badge-check", "No platform fee", "What you see is what you pay."],
+                ...(all.some((p: any) => Number(p.free_addons_per_month) > 0) ? [["sparkles", "Free add-ons every month", "Pick an add-on on us with your bookings."]] : []),
+                ["message-circle", "Tez, your home assistant", "Ask about bookings, plans and your home any time."],
+              ].map(([icon, title, text]) => (
+                <View key={title} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start" }}>
+                  <Icon name={icon as any} size={20} color={colors.brandPrimary} style={{ marginTop: 2 }} />
+                  <View style={{ flex: 1 }}>
+                    <T v="h3">{title}</T>
+                    <T v="small" color={colors.muted}>{text}</T>
                   </View>
-                ))}
-                <T v="small" weight="bold" color={colors.brandPrimary}>View details →</T>
-              </Card>
+                </View>
+              ))}
+            </Card>
+            {[...all].sort((x: any, y: any) => (x.quote?.due_today ?? x.price) - (y.quote?.due_today ?? y.price)).map((p: any, i: number, arr: any[]) => (
+              <PlanCard key={p.id} plan={p} isMember={false} featured={arr.length > 1 && i === arr.length - 1}
+                onChoose={() => router.push(user ? ({ pathname: "/membership/choose", params: { plan: p.id } } as any) : ({ pathname: "/auth/login", params: { next: `/membership/choose?plan=${p.id}` } } as any))}
+                testID={`membership-plan-${p.home?.tier || p.id}`} />
             ))}
+            <CoverHomeCard />
             <Button title="Compare plans side by side" variant="secondary" onPress={() => router.push(user ? "/membership/choose" : { pathname: "/auth/login", params: { next: "/membership/choose" } } as any)} testID="membership-compare-button" />
           </>
         ) : plan ? (
