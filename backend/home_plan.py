@@ -46,7 +46,8 @@ async def rate_card() -> dict:
     freqs = custom.get("frequencies") or DEFAULT_FREQUENCIES
     return {"frequencies": {f["key"]: {"visits_per_month": float(f["visits_per_month"]), "label": f.get("label") or f["key"],
                                        "discount_pct": float(f.get("discount_pct", 0))} for f in freqs},
-            "member_discount_pct": float(custom.get("member_discount_pct", 10))}
+            "member_discount_pct": float(custom.get("member_discount_pct", 10)),
+            "min_unit_price": float(custom.get("min_unit_price", 285))}
 
 
 def unit_kind(service: dict) -> Optional[str]:
@@ -82,7 +83,9 @@ def unit_price(service: dict, card: dict, freq_key: str) -> float:
     base = service.get("member_price")
     if base in (None, "", 0):
         base = float(service["price"]) * (1 - card["member_discount_pct"] / 100)
-    return float(base) * (1 - card["frequencies"][freq_key]["discount_pct"] / 100)
+    price = float(base) * (1 - card["frequencies"][freq_key]["discount_pct"] / 100)
+    floor = float(card.get("min_unit_price") or 0)
+    return max(price, min(floor, float(service["price"]))) if floor else price
 
 
 async def quote_adjustment(m: dict, items: List[AdjItem], when: str = "renewal") -> dict:
@@ -257,7 +260,52 @@ def money_str(x: float) -> str:
     return f"₹{x:,.0f}" if float(x).is_integer() else f"₹{x:,.2f}"
 
 
+# ------------------------------------------------------------------ "cover my whole home" suggestion
+async def suggestion(user_id: str) -> dict:
+    """For the customer's home: what it costs to keep ALL their bathrooms/kitchens looked after, per frequency, priced by the membership engine
+    (so the price floor and member rates apply). Works before and after buying a plan."""
+    try:
+        from backend.membership_engine import ConfigIn, ItemIn, custom_rules, quote_membership
+    except ModuleNotFoundError:
+        from membership_engine import ConfigIn, ItemIn, custom_rules, quote_membership
+    rules = await custom_rules()
+    hh = await db.households.find_one({"user_id": user_id, "archived": {"$ne": True}}, {"_id": 0}, sort=[("created_at", -1)])
+    if not hh or not rules.get("enabled"):
+        return {"suggestions": [], "default_frequency": None}
+    units = await home_units(hh["id"])
+    covered = {}
+    m = await active_membership(user_id)
+    for e in ((m or {}).get("entitlements") or []):
+        covered[e["service_id"]] = int(e.get("units_per_visit", 1))
+    default = rules.get("suggest_frequency") or "fortnightly"
+    out = []
+    async for s in db.services.find({"active": True}, {"_id": 0}).sort("sort", 1):
+        kind = unit_kind(s)
+        n = units.get(kind) if kind in ("bathrooms", "kitchens") else None
+        if not n or (rules["service_ids"] and s["id"] not in rules["service_ids"]):
+            continue
+        n = min(int(n), int(s.get("max_units") or rules["max_units"]))
+        options = []
+        for f in rules["frequencies"]:
+            try:
+                q = await quote_membership(None, ConfigIn(items=[ItemIn(service_id=s["id"], units=n, frequency=f["key"])], commitment_months=1, billing="monthly"))
+            except HTTPException:
+                continue
+            visits = float(f["visits_per_month"])
+            options.append({"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": q["subtotal"], "gst": q["gst"],
+                            "monthly_total": q["due_today"], "per_unit_visit_ex_gst": r2(q["subtotal"] / max(1.0, n * visits))})
+        if options:
+            out.append({"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "home_units": n,
+                        "covered_units": covered.get(s["id"], 0), "gap": max(0, n - covered.get(s["id"], 0)), "options": options})
+    return {"household_id": hh["id"], "has_membership": bool(m), "default_frequency": default, "suggestions": out}
+
+
 # ------------------------------------------------------------------ routes
+@home_plan_router.get("/suggestion")
+async def get_suggestion(user: dict = Depends(current_user)):
+    return await suggestion(user["id"])
+
+
 @home_plan_router.get("")
 async def get_overview(user: dict = Depends(current_user)):
     return await overview(user["id"])

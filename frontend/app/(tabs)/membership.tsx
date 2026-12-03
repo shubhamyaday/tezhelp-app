@@ -8,6 +8,7 @@ import { useAuth } from "@/src/auth";
 import { BENEFIT_ICONS, parseBenefit, planPrice, useMembershipPlan } from "@/src/membershipPlan";
 import { useTabBarSpace } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
+import CoverHomeCard from "@/src/components/CoverHomeCard";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 
 function confirmAction(title: string, body: string, onYes: () => void) {
@@ -134,10 +135,12 @@ export default function Membership() {
                 <T v="caption" color={colors.muted}>Match units and visits to your home</T>
               </Card>
             </View>
+            <CoverHomeCard />
             {plan ? <Section title="Your benefits"><Benefits plan={plan} /></Section> : null}
           </>
         ) : all.length > 1 ? (
           <>
+            <CoverHomeCard />
             <View style={{ gap: space.xs }} testID="membership-plans">
               <T v="h1">Pick the care your home needs</T>
               <T color={colors.muted}>{all.length} plans, each with a clear list of what you get. Compare them side by side before you decide.</T>

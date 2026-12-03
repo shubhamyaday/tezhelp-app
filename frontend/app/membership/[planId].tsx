@@ -16,7 +16,7 @@ type Item = { service_id: string; units: number; frequency: string };
 export default function MembershipCheckout() {
   const { colors } = useTheme();
   const router = useRouter();
-  const { planId } = useLocalSearchParams<{ planId: string }>();
+  const { planId, svc, units: unitsParam, freq } = useLocalSearchParams<{ planId: string; svc?: string; units?: string; freq?: string }>();
   const custom = planId === "custom";
   const { user, ready, membership, refresh } = useAuth();
   const { pay, element } = usePayment();
@@ -54,7 +54,11 @@ export default function MembershipCheckout() {
           setCommit(p.commitment_months || 1);
           setBilling(p.billing || "monthly");
         } else if (b.services[0]) {
-          setItems([{ service_id: b.services[0].id, units: 1, frequency: b.frequencies[0].key }]);
+          // "Cover my whole home" links here with the service, number of units and frequency already chosen
+          const pick = b.services.find((x: any) => x.id === svc) || b.services[0];
+          const n = Math.max(1, Math.min(Number(unitsParam) || 1, Number(pick.max_units) || b.max_units || 6));
+          const f = b.frequencies.find((x: any) => x.key === freq) || b.frequencies[0];
+          setItems([{ service_id: pick.id, units: n, frequency: f.key }]);
           setCommit(b.commitments[0].months);
           setBilling(b.billing[0]);
         }
