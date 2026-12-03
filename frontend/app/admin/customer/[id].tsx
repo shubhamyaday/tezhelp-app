@@ -164,6 +164,7 @@ export function CustomerDetail({ id, embedded }: { id: string; embedded?: boolea
         </KeyboardAwareScrollView>
       </Sheet>
       <Sheet visible={mOpen} onClose={() => setMOpen(false)} title="Activate membership" testID="admin-membership-sheet">
+        <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
         <T v="label">Plan</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
           {plans.map((p) => <Chip key={p.id} label={p.name} selected={mf.plan_id === p.id} onPress={() => setMf({ ...mf, plan_id: p.id })} testID={`admin-membership-plan-${p.id}`} />)}
@@ -175,6 +176,7 @@ export function CustomerDetail({ id, embedded }: { id: string; embedded?: boolea
         <Input label="Start date (YYYY-MM-DD, blank = today)" value={mf.start_date} onChangeText={(v) => setMf({ ...mf, start_date: v })} testID="admin-membership-start-input" />
         <Input label="Visits already used this period" value={mf.visits_used} onChangeText={(v) => setMf({ ...mf, visits_used: v })} keyboardType="number-pad" />
         <Button title="Activate" disabled={!mf.plan_id || !mf.household_id} loading={busy} onPress={createMembership} testID="admin-membership-save-button" />
+        </KeyboardAwareScrollView>
       </Sheet>
     </View>
   );

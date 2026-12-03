@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from "react";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Switch, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -51,6 +52,7 @@ export default function CrewTab({ verified }: { verified: boolean }) {
       )) : <Empty icon="users" title="No crew yet" text="Add the people who work for you. You can then give each booked job to one of them." />}
       <Sheet visible={!!f} onClose={() => setF(null)} title={f?.id ? "Edit crew member" : "Add crew member"} testID="vendor-crew-sheet">
         {f ? (
+          <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
           <View style={{ gap: space.md }}>
             <ImageField label="Photo (customers see this)" shape="square" value={f.photo_url} onChange={set("photo_url")} testID="vendor-crew-photo" />
             <Input label="Full name" value={f.name} onChangeText={set("name")} maxLength={80} testID="vendor-crew-name" />
@@ -65,6 +67,7 @@ export default function CrewTab({ verified }: { verified: boolean }) {
             </View>
             <Button title={f.id ? "Save" : "Add crew member"} disabled={bad} loading={busy} onPress={save} testID="vendor-crew-save" />
           </View>
+          </KeyboardAwareScrollView>
         ) : null}
       </Sheet>
     </View>

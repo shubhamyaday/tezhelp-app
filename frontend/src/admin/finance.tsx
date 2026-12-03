@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Switch, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 import { api, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
@@ -290,6 +291,7 @@ export function ExpensesManager({ tick }: { tick: number }) {
       )}
       <Sheet visible={!!f} onClose={() => setF(null)} title={f?.id ? "Edit expense" : "Add expense"} testID="expense-sheet">
         {f ? (
+          <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
           <View style={{ gap: space.md }}>
             <Input label="Date (YYYY-MM-DD)" value={f.date} onChangeText={set("date")} maxLength={10} testID="expense-date" />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{(d?.categories || []).map((c: any) => <Chip key={c.id} label={c.label} selected={f.category === c.id} onPress={() => set("category")(c.id)} />)}</View>
@@ -307,6 +309,7 @@ export function ExpensesManager({ tick }: { tick: number }) {
             <Button title={f.id ? "Save changes" : "Add expense"} disabled={bad} loading={busy} onPress={save} testID="expense-save" />
             {f.id ? <Button variant="danger" title={f.repeat === "monthly" ? "Remove this recurring expense" : "Delete"} onPress={remove} testID="expense-delete" /> : null}
           </View>
+          </KeyboardAwareScrollView>
         ) : null}
       </Sheet>
     </View>
