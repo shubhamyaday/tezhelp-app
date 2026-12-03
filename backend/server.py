@@ -508,7 +508,12 @@ async def booking_detail(bid: str, user: dict = Depends(current_user)):
     if not b:
         raise HTTPException(404, "Booking not found")
     order = await db.orders.find_one({"id": b.get("order_id")}, {"_id": 0, "status": 1, "razorpay_payment_id": 1, "amount": 1}) if b.get("order_id") else None
-    return {**b, "payment": order, "policy": await booking_policy(b)}
+    try:
+        from backend.site_otp import customer_code_view
+    except ModuleNotFoundError:
+        from site_otp import customer_code_view
+    extras = await db.booking_extras.find({"booking_id": bid, "status": {"$ne": "pending_admin"}}, {"_id": 0}).sort("created_at", 1).to_list(50)
+    return {**{k: v for k, v in b.items() if k != "site_otp"}, "payment": order, "policy": await booking_policy(b), "start_code": customer_code_view(b), "extras": extras}
 
 
 class RescheduleIn(BaseModel):
@@ -600,6 +605,12 @@ async def fulfil_order(order: dict) -> dict:
     if order["kind"] == "membership_addon":
         m = await apply_addon_order(order)
         return {"kind": "membership_addon", "membership": m}
+    if order["kind"] == "booking_extra":
+        try:
+            from backend.job_site import apply_extra_order
+        except ModuleNotFoundError:
+            from job_site import apply_extra_order
+        return {"kind": "booking_extra", **(await apply_extra_order(order))}
     if order["kind"] == "vendor_quote":
         try:
             from backend.vendors import apply_quote_order
@@ -756,6 +767,11 @@ except ModuleNotFoundError:
     from reports import reports_router
     from data_export import export_router
 app.include_router(partners_router)
+try:
+    from backend.job_site import site_router
+except ModuleNotFoundError:
+    from job_site import site_router
+app.include_router(site_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

@@ -9,9 +9,11 @@ from pydantic import BaseModel, Field
 try:
     from backend.core import *  # noqa
     from backend.uploads import store_image
+    from backend.site_otp import verify_start_code
 except ModuleNotFoundError:
     from core import *  # noqa
     from uploads import store_image
+    from site_otp import verify_start_code
 
 partners_router = APIRouter(prefix="/api")
 
@@ -295,7 +297,8 @@ def job_view(b: dict) -> dict:
         "address": ", ".join(x for x in (h.get("flat"), h.get("society"), h.get("address"), h.get("locality"), h.get("city"), h.get("pincode")) if x),
         "access_instructions": h.get("access_instructions", ""), "preferences": h.get("preferences", ""),
         "ack": ((b.get("partner_ack") or {}).get("status") or "accepted") if b.get("assigned_to") else None,       # jobs assigned before acceptance existed count as accepted
-        "can_decline": b.get("status") == "confirmed" and (b.get("progress") or "assigned") == "assigned"}
+        "can_decline": b.get("status") == "confirmed" and (b.get("progress") or "assigned") == "assigned",
+        "otp_locked": int((b.get("site_otp") or {}).get("attempts", 0)) >= 5}
 
 
 @partners_router.get("/partner/jobs")
@@ -303,7 +306,12 @@ async def partner_jobs(user: dict = Depends(partner_only)):
     today = today_ist().isoformat()
     jobs = await db.bookings.find({"assigned_to": user["id"], "status": {"$in": ["confirmed", "in_progress", "completed"]},
                                    "date": {"$gte": (today_ist() - timedelta(days=7)).isoformat()}}, {"_id": 0}).sort([("date", 1), ("slot", 1)]).to_list(200)
-    v = [job_view(b) for b in jobs]
+    ids = [b["id"] for b in jobs]
+    xs: dict = {}
+    async for x in db.booking_extras.find({"booking_id": {"$in": ids}}, {"_id": 0}).sort("created_at", 1):
+        xs.setdefault(x["booking_id"], []).append(x)
+    rv = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": ids}}, {"_id": 0, "booking_id": 1, "rating": 1, "comment": 1})}
+    v = [job_view(b) | {"extras": xs.get(b["id"], []), "review": rv.get(b["id"])} for b in jobs]
     return {"today": [j for j in v if j["date"] == today], "upcoming": [j for j in v if j["date"] > today],
             "recent": [j for j in reversed(v) if j["date"] < today][:20]}
 
@@ -316,11 +324,13 @@ async def my_job(bid: str, user: dict) -> dict:
 
 
 class ProgressIn(BaseModel):
-    step: Literal["on_the_way", "started", "completed"]
+    step: Literal["on_the_way", "arrived", "started", "completed"]
+    otp: Optional[str] = Field(default=None, max_length=8)      # the customer's start code, needed to start
 
 
-STEP_ORDER = ["assigned", "on_the_way", "started", "completed"]
+STEP_ORDER = ["assigned", "on_the_way", "arrived", "started", "completed"]
 STEP_MSG = {"on_the_way": ("Your TezHelp partner is on the way", "{name} is heading to your home for {svc}."),
+            "arrived": ("Your TezHelp partner has arrived", "{name} is at your door for {svc}. Share your start code to begin."),
             "started": ("Your visit has started", "{name} has started {svc}."),
             "completed": ("Your visit is complete", "{svc} is done. Thank you for choosing TezHelp — rate your visit in the app.")}
 
@@ -336,6 +346,16 @@ async def job_progress(bid: str, body: ProgressIn, user: dict = Depends(partner_
         raise HTTPException(400, "This step is already done" if STEP_ORDER.index(body.step) <= STEP_ORDER.index(cur) else "Please complete the previous step first")
     if b["date"] > today_ist().isoformat():
         raise HTTPException(400, "You can update this job only on its day")
+    photos = b.get("photos") or []
+    if body.step == "started":
+        if not any(p.get("kind") == "before" for p in photos):
+            raise HTTPException(400, "Add a before photo first")
+        await verify_start_code(b, body.otp, user["name"])
+    if body.step == "completed":
+        if not any(p.get("kind") == "after" for p in photos):
+            raise HTTPException(400, "Add an after photo first")
+        if await db.booking_extras.count_documents({"booking_id": bid, "status": {"$in": ["pending_admin", "pending_customer"]}}):
+            raise HTTPException(400, "Extra work is still waiting for approval. Cancel it or wait for the customer before you finish.")
     upd = {"progress": body.step, f"{body.step}_at": now_iso()}
     if body.step == "started":
         upd["status"] = "in_progress"

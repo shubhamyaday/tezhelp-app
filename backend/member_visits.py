@@ -14,7 +14,7 @@ except ModuleNotFoundError:
     from admin import mark_members
 
 visits_router = APIRouter(prefix="/api/admin")
-STEPS = ("assigned", "on_the_way", "started", "completed")
+STEPS = ("assigned", "on_the_way", "arrived", "started", "completed")
 OPEN = ("confirmed", "in_progress")
 
 
@@ -25,8 +25,14 @@ def visit_kind(b: dict) -> str:
     return "paid"
 
 
-def flags_for(b: dict, review: Optional[dict], today: str, tomorrow: str) -> list[str]:
+def flags_for(b: dict, review: Optional[dict], today: str, tomorrow: str, extras: Optional[list] = None) -> list[str]:
     out = []
+    if any(x["status"] == "pending_admin" for x in extras or []):
+        out.append("Extra work awaiting your OK")
+    if any(x["status"] == "pending_customer" for x in extras or []):
+        out.append("Extra work awaiting customer")
+    if int((b.get("site_otp") or {}).get("attempts", 0)) >= 5:
+        out.append("Start code locked")
     if b.get("needs_admin"):
         out.append("Needs admin")
     if b["status"] == "confirmed" and not b.get("assigned_to") and b["date"] <= tomorrow:
@@ -70,6 +76,9 @@ async def board(view: str, q: str, who: str) -> dict:
         async for u in db.bookings.aggregate([{"$match": {"status": "completed", "user_id": {"$in": list({b["user_id"] for b in rows})}}}, {"$group": {"_id": "$user_id", "n": {"$sum": 1}}}]):
             past[u["_id"]] = u["n"]
     reviews = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": [b["id"] for b in rows]}}, {"_id": 0})}
+    extras_by: dict[str, list] = {}
+    async for x in db.booking_extras.find({"booking_id": {"$in": [b["id"] for b in rows]}}, {"_id": 0}).sort("created_at", 1):
+        extras_by.setdefault(x["booking_id"], []).append(x)
     members: dict[str, dict] = {}
     out = []
     for b in rows:
@@ -96,16 +105,20 @@ async def board(view: str, q: str, who: str) -> dict:
             "paid_lines": [{"name": l["name"], "amount": l["amount"]} for l in lines if not l.get("covered") and l["kind"] != "platform_fee" and l["amount"] > 0],
             "partner": {"id": b.get("assigned_to"), "name": b.get("assigned_name"), "ack": (b.get("partner_ack") or {}).get("status") or ("accepted" if b.get("assigned_to") else None),
                         "step": step, "step_no": STEPS.index(step) + 1 if step in STEPS else 0,
-                        "on_the_way_at": b.get("on_the_way_at"), "started_at": b.get("started_at"), "completed_at": b.get("completed_at")} if b.get("assigned_to") else None,
+                        "on_the_way_at": b.get("on_the_way_at"), "arrived_at": b.get("arrived_at"), "start_code_used": bool((b.get("site_otp") or {}).get("used")), "started_at": b.get("started_at"), "completed_at": b.get("completed_at")} if b.get("assigned_to") else None,
             "last_event": {"at": hist[0].get("at"), "event": hist[0].get("event")},
             "review": {"rating": r["rating"], "comment": r.get("comment", ""), "status": r.get("status")} if r else None,
-            "membership": members[b["user_id"]], "past_completed": past.get(b["user_id"], 0), "flags": flags_for(b, r, today, tomorrow)})
+            "membership": members[b["user_id"]], "past_completed": past.get(b["user_id"], 0),
+            "photos": {"before": sum(1 for p in b.get("photos") or [] if p.get("kind") == "before"), "after": sum(1 for p in b.get("photos") or [] if p.get("kind") == "after")},
+            "extras": [{"id": x["id"], "status": x["status"], "total": x["total"], "custom": x.get("custom"), "names": [l["name"] for l in x["lines"]]} for x in extras_by.get(b["id"], [])],
+            "extras_total": float(b.get("extras_total") or 0), "flags": flags_for(b, r, today, tomorrow, extras_by.get(b["id"]))})
     counts = {
         "today": sum(1 for v in out if v["date"] == today and v["status"] in OPEN + ("completed",)),
         "in_progress": sum(1 for v in out if v["status"] == "in_progress"),
         "unassigned": sum(1 for v in out if "No partner yet" in v["flags"]),
         "awaiting_accept": sum(1 for v in out if "Partner has not accepted" in v["flags"]),
         "attention": sum(1 for v in out if v["flags"] and v["status"] != "cancelled"),
+        "extras_waiting_admin": sum(1 for v in out if any(x["status"] == "pending_admin" for x in v["extras"])),
         "payment_due": sum(1 for v in out if "Payment pending" in v["flags"]),
         "cancelled": sum(1 for v in out if v["status"] == "cancelled"),
         "completed_today": sum(1 for v in out if v["date"] == today and v["status"] == "completed"),

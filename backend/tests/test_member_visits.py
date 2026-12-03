@@ -50,7 +50,7 @@ async def test_only_members_and_kinds(db):
 
 async def test_live_partner_step_and_feedback(db):
     by = {v["code"]: v for v in (await MV.member_visits(view="today", q="", admin={}))["visits"]}
-    assert by["TH2"]["partner"]["name"] == "Ravi" and by["TH2"]["partner"]["step"] == "started" and by["TH2"]["partner"]["step_no"] == 3
+    assert by["TH2"]["partner"]["name"] == "Ravi" and by["TH2"]["partner"]["step"] == "started" and by["TH2"]["partner"]["step_no"] == 4
     assert by["TH3"]["review"]["rating"] == 2
     assert by["TH1"]["membership"]["plan"] == "Home Care" and by["TH1"]["membership"]["addon_credits_left"] == 1
 
