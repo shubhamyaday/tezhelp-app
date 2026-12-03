@@ -813,6 +813,11 @@ try:
 except ModuleNotFoundError:
     from finance import finance_router
 app.include_router(finance_router)
+try:
+    from backend.payout_hub import hub_router
+except ModuleNotFoundError:
+    from payout_hub import hub_router
+app.include_router(hub_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

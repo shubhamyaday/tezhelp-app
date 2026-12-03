@@ -45,21 +45,28 @@ async def record_job_pay(b: dict, partner: dict) -> None:
     await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_pay": {"amount": amount, "source": source, "partner_id": partner["id"], "at": now_iso(), "paid": False}}})
 
 
-def _row(b: dict) -> dict:
+def _row(b: dict, processing: set) -> dict:
     p = b["partner_pay"]
-    return {"booking_id": b["id"], "code": b.get("code"), "service_name": b.get("service_name"), "date": b.get("date"), "amount": p["amount"], "paid": bool(p.get("paid")),
+    claimed = bool(p.get("paid"))              # claimed into a payout, which may still be processing
+    state = ("processing" if p.get("payout_id") in processing else "paid") if claimed else "due"
+    return {"booking_id": b["id"], "code": b.get("code"), "service_name": b.get("service_name"), "date": b.get("date"), "amount": p["amount"], "paid": state == "paid", "state": state,
             "paid_at": p.get("paid_at"), "payout_id": p.get("payout_id"), "adjusted": bool(p.get("note"))}
 
 
 async def ledger(pid: str) -> dict:
     jobs = [b async for b in db.bookings.find({"partner_pay.partner_id": pid}, {"_id": 0, "id": 1, "code": 1, "service_name": 1, "date": 1, "partner_pay": 1}).sort("date", -1)]
-    rows = [_row(b) for b in jobs]
+    payouts = await db.partner_payouts.find({"partner_id": pid, "status": {"$ne": "failed"}}, {"_id": 0}).sort("started_at", -1).to_list(50)
+    for x in payouts:
+        x["status"] = x.get("status") or "paid"
+    processing = {x["id"] for x in payouts if x["status"] == "processing"}
+    rows = [_row(b, processing) for b in jobs]
     adj = await db.partner_adjustments.find({"partner_id": pid, "status": "open"}, {"_id": 0}).sort("created_at", 1).to_list(50)
-    due = round(sum(r["amount"] for r in rows if not r["paid"]) + sum(a["amount"] for a in adj), 2)
+    due = round(sum(r["amount"] for r in rows if r["state"] == "due") + sum(a["amount"] for a in adj), 2)
+    hold = (((await db.users.find_one({"id": pid}, {"partner.payout_hold": 1})) or {}).get("partner") or {}).get("payout_hold")
     month = today_ist().strftime("%Y-%m")
     return {"jobs": rows, "adjustments": adj, "due": due, "earned_total": round(sum(r["amount"] for r in rows), 2),
-            "earned_month": round(sum(r["amount"] for r in rows if (r["date"] or "").startswith(month)), 2), "paid_total": round(sum(r["amount"] for r in rows if r["paid"]), 2),
-            "payouts": await db.partner_payouts.find({"partner_id": pid}, {"_id": 0}).sort("paid_at", -1).to_list(50)}
+            "earned_month": round(sum(r["amount"] for r in rows if (r["date"] or "").startswith(month)), 2), "paid_total": round(sum(r["amount"] for r in rows if r["state"] == "paid"), 2),
+            "processing": round(sum(r["amount"] for r in rows if r["state"] == "processing"), 2), "on_hold": (hold or {}).get("reason"), "payouts": payouts}
 
 
 @pay_router.get("/partner/earnings")
@@ -83,14 +90,15 @@ async def overview(admin: dict = Depends(admin_only)):
     out = []
     async for u in db.users.find({"role": "partner", "partner.engagement": "part_time", "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0, "pin_hash": 0}):
         lg = await ledger(u["id"])
-        out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "due": lg["due"], "jobs_unpaid": sum(1 for j in lg["jobs"] if not j["paid"]), "earned_month": lg["earned_month"], "paid_total": lg["paid_total"]})
+        out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "due": lg["due"], "jobs_unpaid": sum(1 for j in lg["jobs"] if j["state"] == "due"), "earned_month": lg["earned_month"], "paid_total": lg["paid_total"]})
     out.sort(key=lambda x: -x["due"])
     return {"partners": out, "due_total": round(sum(x["due"] for x in out), 2)}
 
 
 class PayoutIn(BaseModel):
     method: str = Field(pattern="^(upi|bank|cash)$")
-    reference: str = Field(min_length=3, max_length=60)
+    reference: str = Field(default="", max_length=60)
+    status: str = Field(default="paid", pattern="^(paid|processing)$")
     note: str = Field(default="", max_length=200)
 
 
@@ -100,6 +108,10 @@ async def pay_out(pid: str, body: PayoutIn, admin: dict = Depends(admin_only)):
     u = await db.users.find_one({"id": pid, "role": "partner"})
     if not u or not is_part_time(u):
         raise HTTPException(404, "Not a part-time partner")
+    if body.status == "paid" and len(body.reference.strip()) < 3:
+        raise HTTPException(400, "Enter the payment reference (UTR or receipt number)")
+    if (u.get("partner") or {}).get("payout_hold"):
+        raise HTTPException(409, "Payouts to this partner are on hold: " + u["partner"]["payout_hold"].get("reason", ""))
     pid_ = uid()
     jobs = [b async for b in db.bookings.find({"partner_pay.partner_id": pid, "partner_pay.paid": False}, {"_id": 0, "id": 1, "partner_pay": 1})]
     claimed, total = [], 0.0
@@ -118,10 +130,13 @@ async def pay_out(pid: str, body: PayoutIn, admin: dict = Depends(admin_only)):
         raise HTTPException(409, "Nothing is due to this partner")
     total = round(total, 2)
     await db.partner_payouts.insert_one({"id": pid_, "partner_id": pid, "amount": total, "method": body.method, "reference": body.reference.strip(), "note": body.note.strip(), "jobs": claimed,
-                                         "adjustments": adj_ids, "paid_at": now_iso(), "by": admin["id"]})
-    await notify(pid, "payment", "Payment sent", f"₹{total:,.0f} for {len(claimed)} job(s) via {body.method.upper()}, ref {body.reference.strip()}.", "/partner")
+                                         "adjustments": adj_ids, "status": body.status, "started_at": now_iso(), "paid_at": now_iso() if body.status == "paid" else None, "by": admin["id"]})
+    if body.status == "paid":
+        await notify(pid, "payment", "Payment sent", f"₹{total:,.0f} for {len(claimed)} job(s) via {body.method.upper()}, ref {body.reference.strip()}.", "/partner")
+    else:
+        await notify(pid, "payment", "Payment being processed", f"₹{total:,.0f} for {len(claimed)} job(s) is being sent by {body.method.upper()}. You'll be told when it's done.", "/partner")
     await audit(admin, "partner_payout", "user", pid, {"amount": total, "jobs": len(claimed)})
-    return {"ok": True, "amount": total, "jobs": len(claimed), "payout_id": pid_}
+    return {"ok": True, "amount": total, "jobs": len(claimed), "payout_id": pid_, "status": body.status}
 
 
 class AdjustIn(BaseModel):

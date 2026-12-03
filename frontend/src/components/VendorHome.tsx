@@ -85,7 +85,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   );
 }
 
-const STATE_LABEL: Record<string, string> = { upcoming: "Booked", in_progress: "In progress", awaiting_customer: "Waiting for customer to confirm", hold_refund: "On hold: refund being reviewed", hold_redo: "Payable after the re-do window", due: "Ready to be paid", paid: "Paid" };
+const STATE_LABEL: Record<string, string> = { upcoming: "Booked", in_progress: "In progress", awaiting_customer: "Waiting for customer to confirm", hold_refund: "On hold: refund being reviewed", hold_redo: "Payable after the re-do window", due: "Ready to be paid", processing: "Being sent to you", paid: "Paid" };
 const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN")}`;
 
 /** What TezHelp owes this vendor and has paid them. Their own price only. */
@@ -104,6 +104,8 @@ function Earnings() {
           <Card key={l} tone={l === "Ready to be paid" ? "sage" : undefined} style={{ flex: 1, gap: 2 }}><T v="caption" color={colors.muted}>{l}</T><T v="h3">{rs(v)}</T></Card>
         ))}
       </View>
+      {d.on_hold ? <Card style={{ gap: 2 }} testID="vendor-payout-hold"><T weight="semibold">Your payouts are on hold</T><T v="small">{d.on_hold}. Please contact TezHelp.</T></Card> : null}
+      {d.processing_inr > 0 ? <Card tone="sage" style={{ gap: 2 }}><T weight="semibold">{rs(d.processing_inr)} is being sent to you</T><T v="small" color={colors.muted}>We'll tell you as soon as it's paid.</T></Card> : null}
       <T v="caption" color={colors.muted}>Jobs become payable 24 hours after the work is done, once the customer's re-do window has passed. TezHelp pays you by bank or UPI and records the reference here.</T>
       {d.adjustments?.length ? <Card style={{ gap: 4 }}><T v="h3">Adjustments</T>{d.adjustments.map((a: any, i: number) => <T key={i} v="small">{rs(a.amount_inr)} · {a.reason}</T>)}</Card> : null}
       <T v="h3">Jobs</T>
@@ -113,9 +115,9 @@ function Earnings() {
           <T v="caption" color={colors.muted}>{STATE_LABEL[j.state] || j.state}{j.ready_at ? ` · ${fmtDateTime(j.ready_at)}` : ""}{j.paid_on ? ` · ${fmtDate(j.paid_on.slice(0, 10))}` : ""}</T>
         </Card>
       )) : <Empty icon="wallet" title="No earnings yet" text="Jobs you win and finish appear here." />}
-      {d.payouts.length ? <><T v="h3">Payments received</T>{d.payouts.map((p: any) => (
-        <Card key={p.id} style={{ gap: 2 }}><View style={{ flexDirection: "row" }}><T weight="semibold" style={{ flex: 1 }}>{rs(p.amount_inr)}</T><T v="caption" color={colors.muted}>{fmtDate(p.paid_at.slice(0, 10))}</T></View>
-          <T v="caption" color={colors.muted}>{p.method.toUpperCase()} · ref {p.reference} · {p.jobs.length} job(s)</T></Card>
+      {d.payouts.length ? <><T v="h3">Payments</T>{d.payouts.map((p: any) => (
+        <Card key={p.id} style={{ gap: 2 }}><View style={{ flexDirection: "row" }}><T weight="semibold" style={{ flex: 1 }}>{rs(p.amount_inr)}</T><T v="caption" color={colors.muted}>{p.status === "processing" ? "Processing" : fmtDate((p.paid_at || p.started_at).slice(0, 10))}</T></View>
+          <T v="caption" color={colors.muted}>{p.method.toUpperCase()}{p.status === "processing" ? " · on its way" : ` · ref ${p.reference}`} · {p.jobs.length} job(s)</T></Card>
       ))}</> : null}
     </View>
   );

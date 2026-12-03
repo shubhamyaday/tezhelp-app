@@ -146,7 +146,8 @@ async def payouts_for_vendor(vid: str, admin: dict = Depends(admin_only)):
 
 class PayoutIn(BaseModel):
     vendor_id: str
-    reference: str = Field(min_length=3, max_length=60)
+    reference: str = Field(default="", max_length=60)         # needed to mark it paid; a payout can start without one and be completed later
+    status: str = Field(default="paid", pattern="^(paid|processing)$")
     method: str
     note: str = Field(default="", max_length=200)
     idempotency_key: str = Field(min_length=8, max_length=64)
@@ -164,9 +165,13 @@ async def mark_paid(body: PayoutIn, admin: dict = Depends(admin_only)):
     """Record that the admin paid a vendor outside the app. Covers everything due right now plus open adjustments."""
     if body.method not in METHODS:
         raise HTTPException(400, "Choose how you paid: UPI, bank, cash or other")
+    if body.status == "paid" and len(body.reference.strip()) < 3:
+        raise HTTPException(400, "Enter the payment reference (UTR or receipt number)")
     u = await db.users.find_one({"id": body.vendor_id, "role": "partner", "partner.type": "vendor"})
     if not u:
         raise HTTPException(404, "Vendor not found")
+    if (u.get("partner") or {}).get("payout_hold"):
+        raise HTTPException(409, "Payouts to this vendor are on hold: " + u["partner"]["payout_hold"].get("reason", ""))
     same = await db.vendor_payouts.find_one({"vendor_id": body.vendor_id, "idempotency_key": body.idempotency_key}, {"_id": 0})
     if same:
         return {**same, "repeat": True}
@@ -191,7 +196,7 @@ async def mark_paid(body: PayoutIn, admin: dict = Depends(admin_only)):
         raise HTTPException(409, "Nothing is due to pay this vendor right now" if not claimed_jobs else "The adjustments outweigh what's due, so there's nothing to pay yet")
     doc = {"id": pid, "vendor_id": body.vendor_id, "business_name": await _vendor_name(u), "amount_inr": _r(total), "jobs": [{"lead_id": j["lead_id"], "title": j["title"], "amount_inr": j["amount_inr"]} for j in claimed_jobs],
            "adjustments": [{"id": a["id"], "amount_inr": a["amount_inr"], "reason": a["reason"]} for a in claimed_adj], "method": body.method, "reference": body.reference.strip(),
-           "note": body.note.strip(), "idempotency_key": body.idempotency_key, "paid_at": now, "paid_by": admin.get("name") or "admin"}
+           "note": body.note.strip(), "idempotency_key": body.idempotency_key, "status": body.status, "started_at": now, "paid_at": now if body.status == "paid" else None, "paid_by": admin.get("name") or "admin"}
     try:
         await db.vendor_payouts.insert_one(dict(doc))
     except Exception:  # noqa: BLE001  (a unique index caught a double click)
@@ -200,7 +205,10 @@ async def mark_paid(body: PayoutIn, admin: dict = Depends(admin_only)):
         if again:
             return {**again, "repeat": True}
         raise
-    await notify(body.vendor_id, "payment", "Payment sent", f"₹{doc['amount_inr']:,.0f} for {len(claimed_jobs)} job(s). Reference {doc['reference']}.", "/partner")
+    if body.status == "paid":
+        await notify(body.vendor_id, "payment", "Payment sent", f"₹{doc['amount_inr']:,.0f} for {len(claimed_jobs)} job(s). Reference {doc['reference']}.", "/partner")
+    else:
+        await notify(body.vendor_id, "payment", "Payment being processed", f"₹{doc['amount_inr']:,.0f} for {len(claimed_jobs)} job(s) is being sent by {body.method.upper()}. You'll be told when it's done.", "/partner")
     await audit(admin, "vendor_payout", "vendor", body.vendor_id, {"amount": doc["amount_inr"], "reference": doc["reference"], "jobs": len(claimed_jobs)})
     return doc
 
@@ -239,8 +247,12 @@ async def remove_adjustment(aid: str, admin: dict = Depends(admin_only)):
 async def my_earnings(user: dict = Depends(V.vendor_only)):
     """The vendor sees their own price and payments. Never the customer's price or TezHelp's margin."""
     lg = await ledger(user["id"])
-    history = await db.vendor_payouts.find({"vendor_id": user["id"]}, {"_id": 0, "id": 1, "amount_inr": 1, "method": 1, "reference": 1, "paid_at": 1, "jobs": 1}).sort("paid_at", -1).to_list(50)
-    jobs = [{k: j[k] for k in ("lead_id", "title", "state", "ready_at", "amount_inr", "paid_on", "booking_code")} for j in lg["jobs"]]
+    history = await db.vendor_payouts.find({"vendor_id": user["id"], "status": {"$ne": "failed"}}, {"_id": 0, "id": 1, "amount_inr": 1, "method": 1, "reference": 1, "paid_at": 1, "started_at": 1, "status": 1, "jobs": 1}).sort("started_at", -1).to_list(50)
+    for h in history:
+        h["status"] = h.get("status") or "paid"
+    processing = {h["id"] for h in history if h["status"] == "processing"}
+    jobs = [{k: j[k] for k in ("lead_id", "title", "state", "ready_at", "amount_inr", "paid_on", "booking_code")} | ({"state": "processing"} if j.get("payout_id") in processing else {}) for j in lg["jobs"]]
     s = lg["sums"]
-    return {"due_inr": lg["net_due_inr"], "coming_inr": _r(s["upcoming"] + s["in_progress"] + s["awaiting_customer"] + s["hold_refund"] + s["hold_redo"]), "paid_inr": s["paid"], "jobs": jobs, "payouts": history,
-            "adjustments": [{"amount_inr": a["amount_inr"], "reason": a["reason"]} for a in lg["adjustments"]]}
+    return {"due_inr": lg["net_due_inr"], "coming_inr": _r(s["upcoming"] + s["in_progress"] + s["awaiting_customer"] + s["hold_refund"] + s["hold_redo"]), "paid_inr": _r(s["paid"] - sum(h["amount_inr"] for h in history if h["status"] == "processing")), "jobs": jobs, "payouts": history,
+            "adjustments": [{"amount_inr": a["amount_inr"], "reason": a["reason"]} for a in lg["adjustments"]],
+            "processing_inr": _r(sum(h["amount_inr"] for h in history if h["status"] == "processing")), "on_hold": ((user.get("partner") or {}).get("payout_hold") or {}).get("reason")}

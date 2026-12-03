@@ -10,7 +10,8 @@ import { HomesSection } from "@/src/admin/homes";
 import { TeSection } from "@/src/admin/te";
 import { CasesSection } from "@/src/admin/cases";
 import { MemberVisitsSection, RegularBookingsSection } from "@/src/admin/visits";
-import { PayoutsSection, ReportsSection } from "@/src/admin/money";
+import { ReportsSection } from "@/src/admin/money";
+import { PayoutHub } from "@/src/admin/payouts";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { radius, space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
@@ -24,7 +25,7 @@ const DESK_GROUPS: [string, string[]][] = [
 
 const SECTIONS = [
   ["overview", "Overview"], ["visits", "Member visits"], ["revenue", "Revenue"], ["bookings", "Regular bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["cases", "Vendor jobs"], ["payouts", "Vendor payouts"], ["reports", "Service reports"], ["tez", "Settings"],
+  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["cases", "Vendor jobs"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
 export default function Admin() {
@@ -63,7 +64,7 @@ export default function Admin() {
       {section === "import" ? <ImportSection {...props} /> : null}
       {section === "homes" ? <HomesSection {...props} /> : null}
       {section === "cases" ? <CasesSection {...props} /> : null}
-      {section === "payouts" ? <PayoutsSection {...props} /> : null}
+      {section === "payouts" ? <PayoutHub {...props} /> : null}
       {section === "reports" ? <ReportsSection {...props} /> : null}
       {section === "te" ? <TeSection {...props} /> : null}
       {section === "tez" ? <TezSection {...props} /> : null}

@@ -28,12 +28,14 @@ export default function PartnerEarnings() {
         <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>To be paid</T><T v="h2">{money(d.due)}</T></View>
         <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>Paid so far</T><T v="h2">{money(d.paid_total)}</T></View>
       </View>
+      {d.on_hold ? <T v="small" color={colors.error}>Payouts on hold: {d.on_hold}. Please contact TezHelp.</T> : null}
+      {d.processing > 0 ? <T v="small" weight="semibold">{money(d.processing)} is being sent to you now.</T> : null}
       {open ? (
         <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
           {d.adjustments.map((a: any) => <Row key={a.id} label={a.reason} value={money(a.amount)} />)}
-          {d.jobs.length ? d.jobs.slice(0, 30).map((j: any) => <Row key={j.booking_id} label={`${j.service_name} · ${fmtDate(j.date)}${j.paid ? " · paid" : ""}`} value={money(j.amount)} />) : <T v="small" color={colors.muted}>Completed jobs will show here with your pay for each.</T>}
-          {d.payouts.length ? <T v="h3" style={{ marginTop: space.sm }}>Payments received</T> : null}
-          {d.payouts.map((p: any) => <Row key={p.id} label={`${fmtDate(p.paid_at.slice(0, 10))} · ${p.method.toUpperCase()} · ${p.reference}`} value={money(p.amount)} />)}
+          {d.jobs.length ? d.jobs.slice(0, 30).map((j: any) => <Row key={j.booking_id} label={`${j.service_name} · ${fmtDate(j.date)}${j.state === "paid" ? " · paid" : j.state === "processing" ? " · processing" : ""}`} value={money(j.amount)} />) : <T v="small" color={colors.muted}>Completed jobs will show here with your pay for each.</T>}
+          {d.payouts.length ? <T v="h3" style={{ marginTop: space.sm }}>Payments</T> : null}
+          {d.payouts.map((p: any) => <Row key={p.id} label={p.status === "processing" ? `${fmtDate(p.started_at.slice(0, 10))} · ${p.method.toUpperCase()} · processing` : `${fmtDate(p.paid_at.slice(0, 10))} · ${p.method.toUpperCase()} · ${p.reference}`} value={money(p.amount)} />)}
         </View>
       ) : <T v="caption" color={colors.muted}>Tap to see each job. You're paid per completed job.</T>}
     </Card>

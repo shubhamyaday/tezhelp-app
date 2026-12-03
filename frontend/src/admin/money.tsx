@@ -13,7 +13,7 @@ const rs = (n: any) => (n == null ? "—" : `${n < 0 ? "-" : ""}₹${Math.abs(Nu
 const STATE: Record<string, string> = { upcoming: "Booked", in_progress: "In progress", awaiting_customer: "Awaiting customer", hold_refund: "On hold: refund", hold_redo: "Re-do window", due: "Due", paid: "Paid" };
 const newKey = () => `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-function VendorLedger({ id, onChanged }: { id: string; onChanged: () => void }) {
+export function VendorLedger({ id, onChanged }: { id: string; onChanged: () => void }) {
   const { colors } = useTheme();
   const d = useLoad<any>(`/admin/vendor-payouts/vendor/${id}`, [id]);
   const key = useRef(newKey());

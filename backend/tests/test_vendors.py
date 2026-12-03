@@ -57,7 +57,7 @@ async def test_vendor_creation_and_verification_rules(db):
 
 async def test_type_cannot_change_and_list_filters(db):
     v = await make_vendor(db)
-    h = await PT.create_partner(PT.PartnerIn(name="Ravi Kumar", mobile="9844444444", pin="1234", categories=["Bathroom"], engagement="part_time"), ADMIN)
+    h = await PT.create_partner(PT.PartnerIn(name="Ravi Kumar", mobile="9844444444", pin="1234", categories=["Bathroom"], engagement="part_time", pay_per_job=300), ADMIN)
     assert h["type"] == "human" and h["engagement"] == "part_time"
     assert [p["id"] for p in await PT.list_partners(type="vendor", admin=ADMIN)] == [v["id"]]
     assert [p["id"] for p in await PT.list_partners(type="human", admin=ADMIN)] == [h["id"]]
