@@ -1,6 +1,5 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 
 import { radius, space, useTheme } from "@/src/theme";
@@ -8,9 +7,14 @@ import { Icon, T } from "@/src/ui";
 
 export const GOLD = "#E9C44D";
 
-/** The gold TH badge used for Tez AI everywhere (tab bar, banner, Home card). */
+/** The Tez AI mark: a gold flash on brand green. Used in the tab bar, the banner and the Home card. */
 export function TezBadge({ size = 44 }: { size?: number }) {
-  return <Image source={require("../../assets/images/tab-tez-ai.png")} style={{ width: size, height: size }} contentFit="contain" />;
+  const { colors } = useTheme();
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.brandPrimary, borderWidth: Math.max(1.5, size / 22), borderColor: GOLD, alignItems: "center", justifyContent: "center" }}>
+      <Icon name="zap" size={Math.round(size * 0.54)} color={GOLD} />
+    </View>
+  );
 }
 
 /** Introduces Tez AI: what it does for the customer, and that it comes with membership. */
