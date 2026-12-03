@@ -238,7 +238,7 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
         from backend.partner_pay import ledger as pledger
     except ModuleNotFoundError:
         from partner_pay import ledger as pledger
-    async for u in db.users.find({"role": "partner", "partner.engagement": "part_time", "partner.type": {"$nin": ["vendor", "crew"]}}, {"id": 1}):
+    async for u in db.users.find({"role": "partner", "partner.engagement": {"$in": ["part_time", "full_time"]}, "partner.type": {"$nin": ["vendor", "crew"]}}, {"id": 1}):
         partner_due += max(0.0, (await pledger(u["id"]))["due"])
 
     # --- bookings, customers, members

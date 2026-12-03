@@ -1,4 +1,5 @@
-"""Pay for human partners. Full-time partners are on a monthly salary, so nothing here applies to them.
+"""Pay for human partners. Full-time partners are on a monthly salary and, on top of it, earn an incentive per unit on each completed job
+(for example 3 bathrooms at ₹50 a unit = ₹150): the admin sets the rate on the service, it is copied onto the booking, and it is paid out here like job pay.
 Part-time partners are paid per completed job: a default rate, with an optional rate per service category. The rate is copied onto the job when it is
 completed, so changing a rate later never changes what was already earned. Admin records each payout with a reference, like vendor payouts."""
 from typing import Optional
@@ -21,6 +22,22 @@ def is_part_time(u: dict) -> bool:
     return pp.get("type", "human") == "human" and pp.get("engagement") == "part_time"
 
 
+def is_human(u: dict) -> bool:
+    """Part-time and full-time human partners: the ones who can have money due to them here. Vendors and crew are paid elsewhere."""
+    pp = u.get("partner") or {}
+    return pp.get("type", "human") == "human" and pp.get("engagement") in ("part_time", "full_time")
+
+
+def is_full_time(u: dict) -> bool:
+    pp = u.get("partner") or {}
+    return pp.get("type", "human") == "human" and pp.get("engagement", "full_time") == "full_time"
+
+
+def job_units(b: dict) -> int:
+    """Units actually worked: the service line and any extra units, not add-ons or fees. A membership-covered visit counts too."""
+    return sum(int(l.get("qty") or 0) for l in (b.get("lines") or []) if l.get("kind") in ("service", "extra_units"))
+
+
 def rate_for(u: dict, category: Optional[str]) -> tuple[float, str]:
     pay = (u.get("partner") or {}).get("pay") or {}
     by = pay.get("by_category") or {}
@@ -35,14 +52,25 @@ def clean_pay(per_job: float, by_category: dict, categories: list) -> dict:
 
 
 async def record_job_pay(b: dict, partner: dict) -> None:
-    """Called when a partner completes a job. Part-time only, once per job."""
-    if not is_part_time(partner) or b.get("partner_pay"):
+    """Called when a partner completes a job, once per job. Part-time: the per-job rate. Full-time: the per-unit incentive, if the service has one."""
+    if b.get("partner_pay"):
         return
-    svc = await db.services.find_one({"id": b.get("service_id")}, {"category": 1}) or {}
-    amount, source = rate_for(partner, svc.get("category"))
+    if is_part_time(partner):
+        svc = await db.services.find_one({"id": b.get("service_id")}, {"category": 1}) or {}
+        amount, source = rate_for(partner, svc.get("category"))
+        extra = {}
+    elif is_full_time(partner):
+        per_unit = b.get("incentive_per_unit")
+        if per_unit is None:                                  # booked before the rate was copied onto bookings
+            per_unit = ((await db.services.find_one({"id": b.get("service_id")}, {"incentive_per_unit": 1})) or {}).get("incentive_per_unit")
+        units = job_units(b)
+        per_unit = float(per_unit or 0)
+        amount, source, extra = round(per_unit * units, 2), "incentive", {"units": units, "per_unit": per_unit}
+    else:
+        return
     if amount <= 0:
         return
-    await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_pay": {"amount": amount, "source": source, "partner_id": partner["id"], "at": now_iso(), "paid": False}}})
+    await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_pay": {"amount": amount, "source": source, "partner_id": partner["id"], "at": now_iso(), "paid": False, **extra}}})
 
 
 def _row(b: dict, processing: set) -> dict:
@@ -50,7 +78,8 @@ def _row(b: dict, processing: set) -> dict:
     claimed = bool(p.get("paid"))              # claimed into a payout, which may still be processing
     state = ("processing" if p.get("payout_id") in processing else "paid") if claimed else "due"
     return {"booking_id": b["id"], "code": b.get("code"), "service_name": b.get("service_name"), "date": b.get("date"), "amount": p["amount"], "paid": state == "paid", "state": state,
-            "paid_at": p.get("paid_at"), "payout_id": p.get("payout_id"), "adjusted": bool(p.get("note"))}
+            "paid_at": p.get("paid_at"), "payout_id": p.get("payout_id"), "adjusted": bool(p.get("note")),
+            "source": p.get("source"), "units": p.get("units"), "per_unit": p.get("per_unit")}
 
 
 async def ledger(pid: str) -> dict:
@@ -71,16 +100,16 @@ async def ledger(pid: str) -> dict:
 
 @pay_router.get("/partner/earnings")
 async def my_earnings(user: dict = Depends(partner_only)):
-    if not is_part_time(user):
-        raise HTTPException(404, "Earnings are only shown to part-time partners")
+    if not is_human(user):
+        raise HTTPException(404, "No earnings to show")
     return await ledger(user["id"])
 
 
 @pay_router.get("/admin/partners/{pid}/earnings")
 async def admin_earnings(pid: str, admin: dict = Depends(admin_only)):
     u = await db.users.find_one({"id": pid, "role": "partner"})
-    if not u or not is_part_time(u):
-        raise HTTPException(404, "Not a part-time partner")
+    if not u or not is_human(u):
+        raise HTTPException(404, "Not a TezHelp partner")
     return await ledger(pid)
 
 
@@ -88,8 +117,10 @@ async def admin_earnings(pid: str, admin: dict = Depends(admin_only)):
 async def overview(admin: dict = Depends(admin_only)):
     """Everyone part-time with what's due to them right now."""
     out = []
-    async for u in db.users.find({"role": "partner", "partner.engagement": "part_time", "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0, "pin_hash": 0}):
+    async for u in db.users.find({"role": "partner", "partner.engagement": {"$in": ["part_time", "full_time"]}, "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0, "pin_hash": 0}):
         lg = await ledger(u["id"])
+        if is_full_time(u) and not (lg["jobs"] or lg["adjustments"] or lg["payouts"]):       # salaried, and no incentive yet: nothing to list
+            continue
         out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "due": lg["due"], "jobs_unpaid": sum(1 for j in lg["jobs"] if j["state"] == "due"), "earned_month": lg["earned_month"], "paid_total": lg["paid_total"]})
     out.sort(key=lambda x: -x["due"])
     return {"partners": out, "due_total": round(sum(x["due"] for x in out), 2)}
@@ -106,8 +137,8 @@ class PayoutIn(BaseModel):
 async def pay_out(pid: str, body: PayoutIn, admin: dict = Depends(admin_only)):
     """Pays everything due: all completed unpaid jobs plus open adjustments. The job flip claims each job once, so repeating the call pays nothing twice."""
     u = await db.users.find_one({"id": pid, "role": "partner"})
-    if not u or not is_part_time(u):
-        raise HTTPException(404, "Not a part-time partner")
+    if not u or not is_human(u):
+        raise HTTPException(404, "Not a TezHelp partner")
     if body.status == "paid" and len(body.reference.strip()) < 3:
         raise HTTPException(400, "Enter the payment reference (UTR or receipt number)")
     if (u.get("partner") or {}).get("payout_hold"):
@@ -148,8 +179,8 @@ class AdjustIn(BaseModel):
 async def add_adjustment(pid: str, body: AdjustIn, admin: dict = Depends(admin_only)):
     """A bonus (positive) or deduction (negative) added to the next payout."""
     u = await db.users.find_one({"id": pid, "role": "partner"})
-    if not u or not is_part_time(u) or body.amount == 0:
-        raise HTTPException(400, "Choose a part-time partner and a non-zero amount")
+    if not u or not is_human(u) or body.amount == 0:
+        raise HTTPException(400, "Choose a partner and a non-zero amount")
     await db.partner_adjustments.insert_one({"id": uid(), "partner_id": pid, "amount": round(body.amount, 2), "reason": body.reason.strip(), "status": "open", "created_at": now_iso(), "created_by": admin["id"]})
     await audit(admin, "partner_adjustment", "user", pid, {"amount": body.amount})
     return {"ok": True}

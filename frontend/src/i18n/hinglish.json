@@ -242,5 +242,11 @@
  "New PIN (leave empty to keep)": "Naya PIN (wahi rakhne ke liye khaali chhodein)",
  "Login PIN (4 digits)": "Login PIN (4 digit)",
  "Active (can sign in and get jobs)": "Active (sign in kar sakta hai aur kaam pa sakta hai)",
- "Save": "Save karein"
+ "Save": "Save karein",
+ "Your incentives": "Aapke incentives",
+ "Tap to see each job. Incentives are paid on top of your salary.": "Har kaam dekhne ke liye dabayein. Incentives aapki salary ke upar se milte hain.",
+ "Incentive on this job": "Is kaam par incentive",
+ "{n} × {rate} = {amount}": "{n} × {rate} = {amount}",
+ "Incentive earned": "Kamaya hua incentive",
+ "Earn {amount} incentive on this job": "Is kaam par {amount} incentive kamayein"
 }

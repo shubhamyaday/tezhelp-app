@@ -55,7 +55,7 @@ async def accept_job(bid: str, user: dict = Depends(partner_only)):
                      dedupe=f"ack:{bid}:{user['id']}")
     elif (b.get("partner_ack") or {}).get("status") not in (None, "accepted"):
         raise HTTPException(409, "This job can't be accepted any more")
-    return job_view(await db.bookings.find_one({"id": bid}, {"_id": 0}))
+    return job_view(await db.bookings.find_one({"id": bid}, {"_id": 0}), user)
 
 
 class DeclineIn(BaseModel):

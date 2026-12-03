@@ -188,6 +188,8 @@ export default function PartnerJob() {
           <T v="h3">{t("Job")}</T>
           <Row label={t("Booking")} value={j.code} />
           <Row label={t("Duration")} value={t("{n} min", { n: j.duration_mins })} />
+          {j.incentive?.amount > 0 && !j.pay ? <Row label={t("Incentive on this job")} value={t("{n} × {rate} = {amount}", { n: j.incentive.units, rate: money(j.incentive.per_unit), amount: money(j.incentive.amount) })} color={colors.success} testID="partner-incentive" /> : null}
+          {j.pay > 0 && j.incentive ? <Row label={t("Incentive earned")} value={money(j.pay)} color={colors.success} testID="partner-incentive-earned" /> : null}
           {(j.lines || []).filter((l: any) => l.kind !== "platform_fee").map((l: any) => <Row key={l.name} label={l.name} value={l.qty > 1 ? `× ${l.qty}` : ""} />)}
         </Card>
         <Card style={{ gap: space.md }} testID="partner-job-photos">

@@ -24,6 +24,7 @@ export function JobCard({ j }: { j: any }) {
         {j.ack === "pending" ? <Badge label={t("Needs your reply")} status="paused" /> : <Badge label={progressLabel(t, j.progress, j.status)} status={j.status === "completed" ? "completed" : "active"} />}
       </View>
       <T v="small" color={colors.muted} numberOfLines={1}>{j.customer_name} · {j.address}</T>
+      {j.incentive?.amount > 0 && !j.pay ? <T v="small" weight="semibold" color={colors.success}>{t("Earn {amount} incentive on this job", { amount: `₹${Number(j.incentive.amount).toLocaleString("en-IN")}` })}</T> : null}
       <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}{j.pay && j.status === "completed" ? ` · ${t("You earned ₹{amount}", { amount: Number(j.pay).toLocaleString("en-IN") })}` : ""}</T>
     </Card>
   );
@@ -89,7 +90,7 @@ export default function PartnerHome() {
         <LanguageSwitch />
         {!jobs ? <Loading /> : (
           <>
-            {me?.shows_earnings ? <PartnerEarnings /> : null}
+            {me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
             <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>
               {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title={t("No jobs today")} text={t("Enjoy your day — new jobs show here.")} />}
             </Section>

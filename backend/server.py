@@ -432,7 +432,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
          "household_id": q["household"]["id"], "household_snapshot": q["household"], "service_id": body.service_id,
          "service_name": q["service"]["name"], "type": "membership" if q["covered"] else "one_time",
          "membership_id": q["membership_id"], "covered": q["covered"], "date": body.date, "slot": body.slot,
-         "duration_mins": q["duration_mins"], "lines": q["lines"], "breakup": q["breakup"], "subtotal": q["subtotal"], "gst": q["gst"],
+         "duration_mins": q["duration_mins"], "lines": q["lines"], "breakup": q["breakup"], "incentive_per_unit": float(svc.get("incentive_per_unit") or 0), "subtotal": q["subtotal"], "gst": q["gst"],
          "total": q["total"], "amount_paid": 0, "status": "pending_payment" if paid_needed else "confirmed",
          "payment_status": "pending" if paid_needed else "not_required", "notes": body.notes,
          "idempotency_key": body.idempotency_key, "assigned_to": "", "history": [{"at": now_iso(), "event": "created"}],

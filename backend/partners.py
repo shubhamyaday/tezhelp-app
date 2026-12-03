@@ -160,7 +160,7 @@ def partner_card(u: dict) -> dict:
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
             "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}}, "salary": pp.get("salary"),
             "language": pp.get("language") if pp.get("language") in LANGUAGES else None,        # None until they choose one
-            "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement") == "part_time", "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
+            "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement", "full_time") in ("part_time", "full_time"), "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
 
 # ------------------------------------------------------------------ admin
@@ -415,7 +415,7 @@ async def set_language(body: LanguageIn, user: dict = Depends(partner_only)):
     return {"language": body.language}
 
 
-def job_view(b: dict) -> dict:
+def job_view(b: dict, partner: dict | None = None) -> dict:
     h = b.get("household_snapshot") or {}
     done = b.get("status") == "completed"
     out = {k: b.get(k) for k in ("id", "code", "service_name", "date", "slot", "duration_mins", "status", "progress", "notes", "lines", "photos")}
@@ -425,8 +425,13 @@ def job_view(b: dict) -> dict:
             "otp_locked": int((b.get("site_otp") or {}).get("attempts", 0)) >= 5}
     if done:
         out["breakup"] = C.booking_breakup(b.get("lines"))
-    if (b.get("partner_pay") or {}).get("amount"):        # only recorded for part-time partners
+    if (b.get("partner_pay") or {}).get("amount"):        # job pay (part-time) or the per-unit incentive (full-time)
         out["pay"] = b["partner_pay"]["amount"]
+    pp = (partner or {}).get("partner") or {}
+    per_unit = float(b.get("incentive_per_unit") or 0) if partner and pp.get("type", "human") == "human" and pp.get("engagement", "full_time") == "full_time" else 0
+    if per_unit > 0:                                      # what this job earns a full-time partner on top of salary, shown before and after the job
+        n = sum(int(l.get("qty") or 0) for l in (b.get("lines") or []) if l.get("kind") in ("service", "extra_units"))
+        out["incentive"] = {"per_unit": per_unit, "units": n, "amount": round(per_unit * n, 2)}
     return out
 
 
@@ -446,7 +451,7 @@ async def partner_jobs(user: dict = Depends(partner_only)):
     async for x in db.booking_extras.find({"booking_id": {"$in": ids}}, {"_id": 0}).sort("created_at", 1):
         xs.setdefault(x["booking_id"], []).append(x)
     rv = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": ids}}, {"_id": 0, "booking_id": 1, "rating": 1, "comment": 1})}
-    v = [job_view(b) | {"extras": xs.get(b["id"], []), "review": rv.get(b["id"])} for b in jobs]
+    v = [job_view(b, user) | {"extras": xs.get(b["id"], []), "review": rv.get(b["id"])} for b in jobs]
     return {"today": [j for j in v if j["date"] == today], "upcoming": [j for j in v if j["date"] > today],
             "recent": [j for j in reversed(v) if j["date"] < today][:20]}
 
@@ -502,7 +507,7 @@ async def job_progress(bid: str, body: ProgressIn, user: dict = Depends(partner_
     title, msg = STEP_MSG[body.step]
     await notify(b["user_id"], "booking_update", title, msg.format(name=user["name"].split(" ")[0], svc=b["service_name"]), f"/bookings/{bid}",
                  dedupe=f"progress:{bid}:{body.step}")
-    return job_view(await db.bookings.find_one({"id": bid}, {"_id": 0}))
+    return job_view(await db.bookings.find_one({"id": bid}, {"_id": 0}), user)
 
 
 @partners_router.post("/partner/jobs/{bid}/photos")

@@ -242,5 +242,11 @@
  "New PIN (leave empty to keep)": "नया पिन (वही रखने के लिए खाली छोड़ें)",
  "Login PIN (4 digits)": "लॉगिन पिन (4 अंक)",
  "Active (can sign in and get jobs)": "सक्रिय (साइन इन कर सकता है और काम पा सकता है)",
- "Save": "सहेजें"
+ "Save": "सहेजें",
+ "Your incentives": "आपके इंसेंटिव",
+ "Tap to see each job. Incentives are paid on top of your salary.": "हर काम देखने के लिए दबाएँ। इंसेंटिव आपकी सैलरी के ऊपर से मिलते हैं।",
+ "Incentive on this job": "इस काम पर इंसेंटिव",
+ "{n} × {rate} = {amount}": "{n} × {rate} = {amount}",
+ "Incentive earned": "कमाया हुआ इंसेंटिव",
+ "Earn {amount} incentive on this job": "इस काम पर {amount} इंसेंटिव कमाएँ"
 }

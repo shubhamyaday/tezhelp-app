@@ -49,14 +49,13 @@ async def test_rate_change_does_not_alter_earned_pay(d):
     assert (await d.bookings.find_one({"id": "b0"}))["partner_pay"]["amount"] == 300
 
 
-async def test_only_part_time_sees_earnings(d):
-    with pytest.raises(HTTPException) as e:
-        await PP.my_earnings(await d.users.find_one({"id": "ft"}))
-    assert e.value.status_code == 404
+async def test_earnings_page_for_part_time_and_full_time(d):
+    r0 = await PP.my_earnings(await d.users.find_one({"id": "ft"}))                     # salaried: the page exists but is empty until an incentive is earned
+    assert r0["due"] == 0 and r0["jobs"] == []
     await PP.record_job_pay(await d.bookings.find_one({"id": "b1"}), await d.users.find_one({"id": "pt"}))
     r = await PP.my_earnings(await d.users.find_one({"id": "pt"}))
     assert r["due"] == 450 and r["jobs"][0]["paid"] is False
-    assert P.partner_card(await d.users.find_one({"id": "ft"}))["shows_earnings"] is False and P.partner_card(await d.users.find_one({"id": "pt"}))["shows_earnings"] is True
+    assert P.partner_card(await d.users.find_one({"id": "ft"}))["shows_earnings"] is True and P.partner_card(await d.users.find_one({"id": "pt"}))["shows_earnings"] is True
 
 
 async def test_payout_pays_everything_once_and_includes_adjustments(d):
@@ -79,4 +78,46 @@ async def test_admin_saves_pay_for_part_time_only(d):
     c = await P.create_partner(P.PartnerIn(name="New Part", mobile="9000000077", pin="1234", categories=["bathroom"], engagement="part_time", pay_per_job=250, pay_by_category={"bathroom": 300, "other": 99}), ADMIN)
     assert c["pay"] == {"per_job": 250.0, "by_category": {"bathroom": 300.0}}
     f = await P.create_partner(P.PartnerIn(name="Full One", mobile="9000000078", pin="1234", categories=["bathroom"], engagement="full_time", pay_per_job=500, salary_monthly=30000), ADMIN)
-    assert f["pay"] == {"per_job": 0, "by_category": {}} and f["shows_earnings"] is False
+    assert f["pay"] == {"per_job": 0, "by_category": {}}
+
+
+# ---------------------------------------------------------------- per-unit incentive for full-time partners
+def lines(*qtys):
+    return [{"kind": "service", "qty": qtys[0]}, {"kind": "extra_units", "qty": qtys[1] if len(qtys) > 1 else 0}, {"kind": "addon", "qty": 5}, {"kind": "platform_fee", "qty": 1}]
+
+
+async def test_full_time_partner_earns_the_incentive_per_unit(d):
+    await d.bookings.update_one({"id": "b2"}, {"$set": {"lines": lines(3), "incentive_per_unit": 50}})
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b2"}), await d.users.find_one({"id": "ft"}))
+    p = (await d.bookings.find_one({"id": "b2"}))["partner_pay"]
+    assert p["amount"] == 150 and p["source"] == "incentive" and p["units"] == 3 and p["per_unit"] == 50      # 3 bathrooms x ₹50, add-ons and fees don't count
+    r = await PP.my_earnings(await d.users.find_one({"id": "ft"}))
+    assert r["due"] == 150 and r["jobs"][0]["source"] == "incentive"
+    out = await PP.pay_out("ft", PP.PayoutIn(method="upi", reference="UTR900"), ADMIN)
+    assert out["amount"] == 150
+
+
+async def test_extra_units_count_and_no_rate_means_no_incentive(d):
+    await d.bookings.update_one({"id": "b2"}, {"$set": {"lines": lines(1, 2), "incentive_per_unit": 40}})
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b2"}), await d.users.find_one({"id": "ft"}))
+    assert (await d.bookings.find_one({"id": "b2"}))["partner_pay"]["amount"] == 120
+    await d.bookings.update_one({"id": "b0"}, {"$set": {"lines": lines(2)}})
+    await d.users.update_one({"id": "pt"}, {"$set": {"partner.engagement": "full_time"}})
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b0"}), await d.users.find_one({"id": "pt"}))
+    assert "partner_pay" not in await d.bookings.find_one({"id": "b0"})          # the service has no incentive
+
+
+async def test_old_bookings_use_the_service_rate_and_a_later_change_does_not_alter_earned_incentive(d):
+    await d.services.update_one({"id": "s1"}, {"$set": {"incentive_per_unit": 30}})
+    await d.bookings.update_one({"id": "b2"}, {"$set": {"lines": lines(2)}})
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b2"}), await d.users.find_one({"id": "ft"}))
+    await d.services.update_one({"id": "s1"}, {"$set": {"incentive_per_unit": 999}})
+    assert (await d.bookings.find_one({"id": "b2"}))["partner_pay"]["amount"] == 60
+
+
+async def test_job_view_shows_the_incentive_before_and_after(d):
+    ft, pt = await d.users.find_one({"id": "ft"}), await d.users.find_one({"id": "pt"})
+    v = P.job_view({"id": "b", "lines": lines(3), "incentive_per_unit": 50}, ft)
+    assert v["incentive"] == {"per_unit": 50.0, "units": 3, "amount": 150.0}
+    assert "incentive" not in P.job_view({"id": "b", "lines": lines(3)}, ft)                                  # no rate on the service
+    assert "incentive" not in P.job_view({"id": "b", "lines": lines(3), "incentive_per_unit": 50}, pt)       # part-time partners are paid per job instead

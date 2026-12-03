@@ -24,7 +24,7 @@ Kind = Literal["vendor", "partner"]
 async def _payee(kind: str, pid: str) -> dict:
     q = {"id": pid, "role": "partner"}
     u = await db.users.find_one(q)
-    ok = u and ((kind == "vendor" and (u.get("partner") or {}).get("type") == "vendor") or (kind == "partner" and PP.is_part_time(u)))
+    ok = u and ((kind == "vendor" and (u.get("partner") or {}).get("type") == "vendor") or (kind == "partner" and PP.is_human(u)))
     if not ok:
         raise HTTPException(404, "Payee not found")
     return u
@@ -48,8 +48,10 @@ async def hub(admin: dict = Depends(admin_only)):
         rows.append({"kind": "vendor", "id": u["id"], "name": _name(u), "mobile": u["mobile"], "due": max(0.0, lg["net_due_inr"]), "jobs_due": lg["due_jobs"], "coming": VM._r(s["upcoming"] + s["in_progress"] + s["awaiting_customer"] + s["hold_redo"] + s["hold_refund"]),
                      "processing": VM._r(proc), "processing_ids": [p["id"] for p in pend], "paid_total": VM._r(s["paid"] - proc), "hold": ((u.get("partner") or {}).get("payout_hold") or {}).get("reason"),
                      "last_paid_at": next((x["paid_at"] for x in last if x.get("paid_at")), None)})
-    async for u in db.users.find({"role": "partner", "partner.engagement": "part_time", "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0, "pin_hash": 0}):
+    async for u in db.users.find({"role": "partner", "partner.engagement": {"$in": ["part_time", "full_time"]}, "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0, "pin_hash": 0}):
         lg = await PP.ledger(u["id"])
+        if PP.is_full_time(u) and not (lg["jobs"] or lg["adjustments"] or lg["payouts"]):
+            continue
         pend = [p for p in lg["payouts"] if p["status"] == "processing"]
         last = next((p["paid_at"] for p in lg["payouts"] if p.get("paid_at")), None)
         rows.append({"kind": "partner", "id": u["id"], "name": u["name"], "mobile": u["mobile"], "due": max(0.0, lg["due"]), "jobs_due": sum(1 for j in lg["jobs"] if j["state"] == "due"), "coming": 0.0,
