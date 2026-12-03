@@ -3,9 +3,12 @@ import { View } from "react-native";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { TeBookingProposal } from "@/src/te/types";
-import { space, useTheme } from "@/src/theme";
+import { softShadow } from "@/src/components/TezChatUI";
+import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
-import { Badge, Button, Card, Icon, T, toast } from "@/src/ui";
+import { Button, Icon, T, toast } from "@/src/ui";
+
+const GOLD_DARK = "#8A6A12";
 
 const DONE: Record<string, string> = { approved: "Done", awaiting_payment: "Waiting for your payment", declined: "Declined", expired: "Expired" };
 
@@ -50,42 +53,89 @@ export function TeProposalCard({ proposal, onChange }: { proposal: TeBookingProp
   };
 
   const open = p.status === "pending";
+  const awaiting = p.status === "awaiting_payment";
+  const tone = open ? GOLD_DARK : awaiting ? colors.warning : p.status === "approved" ? colors.success : colors.muted;
+  const stateLabel = open ? "Needs your approval" : awaiting ? "Waiting for your payment" : p.status === "approved" ? (payNow || p.amount_inr > 0 ? "Paid and confirmed" : "Confirmed") : DONE[p.status] || p.status;
+  const stateIcon = open ? "hand" : awaiting ? "clock" : p.status === "approved" ? "circle-check" : "circle-x";
+  const d = s.date ? new Date(s.date + "T12:00:00") : null;
+  const lines = (s.lines || []).filter((l) => l && l.name);
   return (
-    <Card style={{ gap: space.sm, borderWidth: 2, borderColor: open ? colors.brandPrimary : colors.border }} testID={`te-proposal-${p.proposal_id}`}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-        <T weight="bold" style={{ flex: 1 }}>{isBooking ? s.title : "Change your home plan"}</T>
-        <Badge label={open ? "Needs your approval" : DONE[p.status] || p.status} status={p.status === "approved" ? "active" : undefined} />
+    <View testID={`te-proposal-${p.proposal_id}`} style={[{ borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: open || awaiting ? tone : colors.border, overflow: "hidden" }, softShadow]}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: space.lg, paddingVertical: 10, backgroundColor: open ? "#FBF3E0" : awaiting ? "#FBF3E0" : p.status === "approved" ? colors.brandTertiary : colors.surfaceTertiary }}>
+        <Icon name={stateIcon as any} size={16} color={tone} />
+        <T v="small" weight="bold" color={tone} style={{ flex: 1 }} numberOfLines={1}>{stateLabel}</T>
+        {covered && isBooking ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
+            <Icon name="badge-check" size={12} color={colors.brandPrimary} /><T v="caption" weight="bold" color={colors.brandPrimary}>In your plan</T>
+          </View>
+        ) : null}
       </View>
-      {isBooking ? (
-        <>
-          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
-            <Icon name="calendar" size={16} color={colors.muted} />
-            <T>{s.date ? fmtDate(s.date) : ""}{s.slot ? ` · ${fmtSlot(s.slot)}` : ""}</T>
+
+      <View style={{ padding: space.lg, gap: space.md }}>
+        {isBooking ? (
+          <View style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+            {d ? (
+              <View style={{ width: 58, borderRadius: radius.md, backgroundColor: colors.brandTertiary, alignItems: "center", paddingVertical: 8 }}>
+                <T v="caption" weight="bold" color={colors.brandPrimary} style={{ textTransform: "uppercase", letterSpacing: 0.6 }}>{d.toLocaleDateString("en-IN", { weekday: "short" })}</T>
+                <T v="h2" color={colors.brandPrimary} style={{ lineHeight: 28 }}>{d.getDate()}</T>
+                <T v="caption" weight="semibold" color={colors.brandPrimary} style={{ textTransform: "uppercase" }}>{d.toLocaleDateString("en-IN", { month: "short" })}</T>
+              </View>
+            ) : null}
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="h3" numberOfLines={2}>{s.title}</T>
+              {s.slot ? <T color={colors.muted}>{fmtSlot(s.slot)}</T> : null}
+              <T v="small" color={colors.muted}>{s.units} {String(s.unit_label || "unit").replace(/^per\s+/i, "")}{s.units === 1 ? "" : "s"}{s.home ? ` · ${s.home}` : ""}</T>
+            </View>
           </View>
-          <T v="small" color={colors.muted}>{s.units} {s.unit_label || "unit"}(s){s.home ? ` · ${s.home}` : ""}</T>
-          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
-            <Icon name={covered ? "badge-check" : "indian-rupee"} size={16} color={covered ? colors.brandPrimary : colors.muted} />
-            <T weight="semibold">{covered ? (p.amount_inr > 0 ? "Visit covered by your membership" : "Covered by your membership") : `${money(p.amount_inr)} to pay (incl. GST)`}</T>
+        ) : (
+          <View style={{ gap: 4 }}>
+            <T v="h3">Change your home plan</T>
+            {lines.map((l, i) => <T key={i} v="small" color={colors.muted}>{l.name}</T>)}
           </View>
-          {covered && p.amount_inr > 0 ? <T v="small">+ {money(p.amount_inr)} for units beyond your plan (incl. GST)</T> : null}
-          {covered && s.coverage_note ? <T v="caption" color={colors.muted}>{s.coverage_note}</T> : null}
-        </>
-      ) : (
-        <>
-          {s.lines.map((l, i) => <T key={i} v="small">{l.name}</T>)}
-          <T weight="semibold">{money(s.monthly_total_inr || 0)} extra per cycle (incl. GST)</T>
-          <T v="caption" color={colors.muted}>{s.note}</T>
-        </>
-      )}
-      {open ? (
-        <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
-          <Button small variant="secondary" title="Not now" disabled={busy} onPress={decline} testID={`te-proposal-decline-${p.proposal_id}`} />
-          <Button small style={{ flex: 1 }} loading={busy} title={payNow ? `Approve & pay ${money(p.amount_inr)}` : "Approve"} onPress={approve} testID={`te-proposal-approve-${p.proposal_id}`} />
-        </View>
-      ) : p.status === "awaiting_payment" ? (
-        <Button small loading={busy} title="Pay now" onPress={retryPay} testID={`te-proposal-pay-${p.proposal_id}`} />
-      ) : null}
+        )}
+
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, borderStyle: "dashed" }} />
+
+        {isBooking ? (
+          <View style={{ gap: 6 }}>
+            {!covered ? lines.map((l, i) => (
+              <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}>
+                <T v="small" color={colors.muted} style={{ flex: 1 }}>{l.name}</T>
+                <T v="small" color={colors.muted}>{money(l.amount)}</T>
+              </View>
+            )) : null}
+            <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
+              <T weight="semibold">{covered && p.amount_inr <= 0 ? "To pay" : "Total (incl. GST)"}</T>
+              <T v="h2" color={covered && p.amount_inr <= 0 ? colors.success : colors.onSurface}>{covered && p.amount_inr <= 0 ? "₹0" : money(p.amount_inr)}</T>
+            </View>
+            {covered && p.amount_inr > 0 ? <T v="small" color={colors.muted}>Includes {money(p.amount_inr)} for units beyond your plan.</T> : null}
+            {covered && s.coverage_note ? <T v="caption" color={colors.muted}>{s.coverage_note}</T> : null}
+          </View>
+        ) : (
+          <View style={{ gap: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
+              <T weight="semibold">Extra per cycle (incl. GST)</T>
+              <T v="h2">{money(s.monthly_total_inr || 0)}</T>
+            </View>
+            {s.when === "now" && (s.due_today_inr || 0) > 0 ? <T v="small" color={colors.muted}>Due today: {money(s.due_today_inr || 0)}</T> : null}
+            {s.note ? <T v="caption" color={colors.muted}>{s.note}</T> : null}
+          </View>
+        )}
+
+        {open ? (
+          <View style={{ gap: space.sm }}>
+            <Button loading={busy} title={payNow ? `Approve & pay ${money(p.amount_inr)}` : "Approve"} onPress={approve} testID={`te-proposal-approve-${p.proposal_id}`} />
+            <Button small variant="ghost" title="Not now" disabled={busy} onPress={decline} testID={`te-proposal-decline-${p.proposal_id}`} />
+            {payNow ? <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>You'll pay securely in the next step. Nothing is charged until then.</T> : null}
+          </View>
+        ) : awaiting ? (
+          <View style={{ gap: space.sm }}>
+            <Button loading={busy} title={`Pay ${money(p.amount_inr)} now`} onPress={retryPay} testID={`te-proposal-pay-${p.proposal_id}`} />
+            <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Your slot is confirmed once the payment goes through.</T>
+          </View>
+        ) : null}
+      </View>
       {element}
-    </Card>
+    </View>
   );
 }
