@@ -11,6 +11,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { AuthProvider } from "@/src/auth";
 import { ErrorBoundary } from "@/src/components/error-boundary";
+import { LangProvider } from "@/src/i18n";
 import { queryClient } from "@/src/query-client";
 import { colors } from "@/src/theme";
 import { Button, Sheet, T, ToastHost } from "@/src/ui";
@@ -92,11 +93,13 @@ export default function RootLayout() {
           <QueryClientProvider client={queryClient}>
             <KeyboardProvider>
               <AuthProvider>
-                <WebFrame>
-                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }} />
-                </WebFrame>
-                <PushHandlers />
-                <ToastHost />
+                <LangProvider>
+                  <WebFrame>
+                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }} />
+                  </WebFrame>
+                  <PushHandlers />
+                  <ToastHost />
+                </LangProvider>
               </AuthProvider>
             </KeyboardProvider>
           </QueryClientProvider>

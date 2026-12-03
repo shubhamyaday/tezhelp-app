@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtDateTime } from "@/src/api";
 import SchedulePicker from "@/src/components/SchedulePicker";
 import { LEAD_LABEL } from "@/src/components/VendorHome";
+import { useT } from "@/src/i18n";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
 
@@ -18,6 +19,7 @@ const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) =
 
 export default function VendorLead() {
   const { colors } = useTheme();
+  const { t } = useT();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [l, setL] = useState<any>(null);
@@ -51,12 +53,12 @@ export default function VendorLead() {
 
   const post = async (key: string, path: string, body: any, ok: string) => {
     setBusy(key);
-    try { setL(await api(`/vendor/leads/${id}/${path}`, { method: "POST", body })); toast(ok); setMsg(""); setPicking(false); setCx(false); }
+    try { setL(await api(`/vendor/leads/${id}/${path}`, { method: "POST", body })); toast(t(ok)); setMsg(""); setPicking(false); setCx(false); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
-  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Request" /><ErrorView message={error} onRetry={load} /></View>;
-  if (!l) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Request" /><Loading /></View>;
+  if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title={t("Request")} /><ErrorView message={error} onRetry={load} /></View>;
+  if (!l) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title={t("Request")} /><Loading /></View>;
   const canQuote = ["open", "quoted"].includes(l.status) && !l.request_closed;
   const won = ["won", "started", "redo_requested"].includes(l.status);
 
@@ -66,137 +68,137 @@ export default function VendorLead() {
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
         <Card style={{ gap: space.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-            <T v="h3" style={{ flex: 1 }}>What the customer needs</T>
+            <T v="h3" style={{ flex: 1 }}>{t("What the customer needs")}</T>
             <Badge label={LEAD_LABEL[l.status] || l.status} />
           </View>
           <T>{l.description}</T>
-          {l.preferred_time ? <Row label="Preferred time" value={l.preferred_time} /> : null}
-          {l.urgency === "urgent" ? <Row label="Urgency" value="Urgent" color={colors.error} /> : null}
-          <Row label="Area" value={l.area || "—"} />
-          {!l.job ? <T v="caption" color={colors.muted}>The customer's name, phone number and exact address are shared once you're selected.</T> : null}
+          {l.preferred_time ? <Row label={t("Preferred time")} value={l.preferred_time} /> : null}
+          {l.urgency === "urgent" ? <Row label={t("Urgency")} value={t("Urgent")} color={colors.error} /> : null}
+          <Row label={t("Area")} value={l.area || "—"} />
+          {!l.job ? <T v="caption" color={colors.muted}>{t("The customer's name, phone number and exact address are shared once you're selected.")}</T> : null}
         </Card>
 
         {l.job ? (
           <Card tone="sage" style={{ gap: space.sm }} testID="vendor-job-details">
-            <T v="h3">Job details</T>
-            <Row label="Customer" value={l.job.customer_name} />
-            <Row label="Phone" value={l.job.customer_mobile} />
-            {l.job.address ? <Row label="Address" value={l.job.address} /> : null}
-            {l.job.access_instructions ? <Row label="Access" value={l.job.access_instructions} /> : null}
-            {l.job.scheduled_for ? <Row label="Scheduled" value={l.job.scheduled_for} /> : null}
-            {l.job.customer_mobile ? <Button small variant="secondary" icon="phone" title="Call customer" onPress={() => Linking.openURL(`tel:${l.job.customer_mobile}`)} style={{ alignSelf: "flex-start" }} /> : null}
-            {l.job.map_url ? <Button small variant="secondary" icon="navigation" title="Navigate to the home" onPress={() => Linking.openURL(l.job.map_url)} style={{ alignSelf: "flex-start" }} testID="vendor-navigate-button" /> : null}
-            {l.job.contact_hidden ? <T v="caption" color={colors.muted}>The customer's phone number and address are removed once the job is completed.</T> : null}
+            <T v="h3">{t("Job details")}</T>
+            <Row label={t("Customer")} value={l.job.customer_name} />
+            <Row label={t("Phone")} value={l.job.customer_mobile} />
+            {l.job.address ? <Row label={t("Address")} value={l.job.address} /> : null}
+            {l.job.access_instructions ? <Row label={t("Access")} value={l.job.access_instructions} /> : null}
+            {l.job.scheduled_for ? <Row label={t("Scheduled")} value={l.job.scheduled_for} /> : null}
+            {l.job.customer_mobile ? <Button small variant="secondary" icon="phone" title={t("Call customer")} onPress={() => Linking.openURL(`tel:${l.job.customer_mobile}`)} style={{ alignSelf: "flex-start" }} /> : null}
+            {l.job.map_url ? <Button small variant="secondary" icon="navigation" title={t("Navigate to the home")} onPress={() => Linking.openURL(l.job.map_url)} style={{ alignSelf: "flex-start" }} testID="vendor-navigate-button" /> : null}
+            {l.job.contact_hidden ? <T v="caption" color={colors.muted}>{t("The customer's phone number and address are removed once the job is completed.")}</T> : null}
             {l.job.breakup ? (
               <View style={{ gap: 4, marginTop: space.sm }} testID="vendor-job-breakup">
-                <T v="h3">Your amount</T>
+                <T v="h3">{t("Your amount")}</T>
                 {l.job.breakup.lines.map((x: any, i: number) => <Row key={i} label={x.name} value={`₹${Number(x.amount).toLocaleString("en-IN")}`} />)}
-                <Row label="Excl. GST" value={`₹${Number(l.job.breakup.excl_gst).toLocaleString("en-IN")}`} />
+                <Row label={t("Excl. GST")} value={`₹${Number(l.job.breakup.excl_gst).toLocaleString("en-IN")}`} />
                 <Row label={`GST included (${l.job.breakup.gst_rate}%)`} value={`₹${Number(l.job.breakup.gst_included).toLocaleString("en-IN")}`} />
-                <Row label="Total" value={`₹${Number(l.job.breakup.total).toLocaleString("en-IN")}`} />
+                <Row label={t("Total")} value={`₹${Number(l.job.breakup.total).toLocaleString("en-IN")}`} />
               </View>
             ) : null}
           </Card>
         ) : null}
 
-        {l.request_closed ? <Card><T color={colors.muted}>TezHelp has closed this request. Thanks for your time.</T></Card> : null}
+        {l.request_closed ? <Card><T color={colors.muted}>{t("TezHelp has closed this request. Thanks for your time.")}</T></Card> : null}
 
         {canQuote ? (
           <Card style={{ gap: space.md }} testID="vendor-quote-form">
             <T v="h3">{l.quote ? "Your quote" : "Send your quote"}</T>
-            <T v="caption" color={colors.muted}>Quote your price for the whole job, inclusive of materials and any GST. TezHelp adds its own margin before the customer sees a price.</T>
-            <Input label="Your price (₹)" value={amount} onChangeText={(v: string) => setAmount(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" testID="vendor-quote-amount" />
-            <Input label="What's included" value={note} onChangeText={setNote} multiline placeholder="e.g. Gas top-up, filter cleaning, 30-day warranty" testID="vendor-quote-note" />
-            <Input label="What's not included (optional)" value={excl} onChangeText={setExcl} multiline placeholder="e.g. Compressor or part replacement" testID="vendor-quote-excluded" />
-            <Input label="Earliest you can start (optional)" value={from} onChangeText={setFrom} placeholder="e.g. Tomorrow morning" />
-            <T v="label" color={colors.muted}>QUOTE VALID FOR</T>
-            <View style={{ flexDirection: "row", gap: space.sm }}>{[24, 48, 72].map((h) => <Chip key={h} label={`${h} hours`} selected={valid === h} onPress={() => setValid(h)} />)}</View>
-            <Button title={l.quote ? "Update quote" : "Send quote"} disabled={!(Number(amount) > 0) || note.trim().length < 5} loading={busy === "q"} testID="vendor-quote-send"
+            <T v="caption" color={colors.muted}>{t("Quote your price for the whole job, inclusive of materials and any GST. TezHelp adds its own margin before the customer sees a price.")}</T>
+            <Input label={t("Your price (₹)")} value={amount} onChangeText={(v: string) => setAmount(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" testID="vendor-quote-amount" />
+            <Input label={t("What's included")} value={note} onChangeText={setNote} multiline placeholder={t("e.g. Gas top-up, filter cleaning, 30-day warranty")} testID="vendor-quote-note" />
+            <Input label={t("What's not included (optional)")} value={excl} onChangeText={setExcl} multiline placeholder={t("e.g. Compressor or part replacement")} testID="vendor-quote-excluded" />
+            <Input label={t("Earliest you can start (optional)")} value={from} onChangeText={setFrom} placeholder={t("e.g. Tomorrow morning")} />
+            <T v="label" color={colors.muted}>{t("QUOTE VALID FOR")}</T>
+            <View style={{ flexDirection: "row", gap: space.sm }}>{[24, 48, 72].map((h) => <Chip key={h} label={t("{h} hours", { h })} selected={valid === h} onPress={() => setValid(h)} />)}</View>
+            <Button title={l.quote ? t("Update quote") : t("Send quote")} disabled={!(Number(amount) > 0) || note.trim().length < 5} loading={busy === "q"} testID="vendor-quote-send"
               onPress={() => post("q", "quote", { amount_inr: Number(amount), note: note.trim(), excluded: excl.trim(), available_from: from.trim(), valid_hours: valid }, "Quote sent to TezHelp")} />
-            <Button variant="ghost" title="Can't do this one" loading={busy === "d"} onPress={() => post("d", "decline", { reason: "" }, "Marked as declined")} testID="vendor-decline" />
+            <Button variant="ghost" title={t("Can't do this one")} loading={busy === "d"} onPress={() => post("d", "decline", { reason: "" }, "Marked as declined")} testID="vendor-decline" />
           </Card>
         ) : null}
 
         {l.status === "started" || xs.length ? (
           <Card style={{ gap: space.sm }} testID="vendor-extras">
-            <T v="h3">Extra work</T>
-            {xs.map((x: any) => <View key={x.id} style={{ gap: 2 }}><T v="small">{x.title} · ₹{Number(x.amount_inr).toLocaleString("en-IN")} · {String(x.status).replace(/_/g, " ")}</T>{["pending_admin", "pending_customer"].includes(x.status) ? <Button small variant="ghost" title="Cancel request" onPress={async () => { try { await api(`/partner/leads/${id}/extras/${x.id}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); } }} style={{ alignSelf: "flex-start" }} /> : null}</View>)}
+            <T v="h3">{t("Extra work")}</T>
+            {xs.map((x: any) => <View key={x.id} style={{ gap: 2 }}><T v="small">{x.title} · ₹{Number(x.amount_inr).toLocaleString("en-IN")} · {String(x.status).replace(/_/g, " ")}</T>{["pending_admin", "pending_customer"].includes(x.status) ? <Button small variant="ghost" title={t("Cancel request")} onPress={async () => { try { await api(`/partner/leads/${id}/extras/${x.id}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); } }} style={{ alignSelf: "flex-start" }} /> : null}</View>)}
             {l.status === "started" ? (xf.open ? (
               <View style={{ gap: space.sm }}>
-                <Input label="What needs doing?" value={xf.title} onChangeText={(v) => setXf({ ...xf, title: v })} maxLength={80} testID="vendor-extra-title" />
-                <Input label="Your price in ₹ (same basis as your quote)" value={xf.amount} onChangeText={(v) => setXf({ ...xf, amount: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" testID="vendor-extra-amount" />
-                <Input label="Why is it needed?" value={xf.note} onChangeText={(v) => setXf({ ...xf, note: v })} maxLength={300} />
-                <Button small title="Send for approval" disabled={xf.title.trim().length < 3 || !(Number(xf.amount) > 0)} testID="vendor-extra-send" onPress={async () => { try { await api(`/partner/leads/${id}/extras`, { body: { title: xf.title.trim(), amount_inr: Number(xf.amount), note: xf.note.trim() } }); toast("Sent for approval"); setXf({ title: "", amount: "", note: "", open: false }); load(); } catch (e: any) { toast(e.message, "error"); } }} />
+                <Input label={t("What needs doing?")} value={xf.title} onChangeText={(v) => setXf({ ...xf, title: v })} maxLength={80} testID="vendor-extra-title" />
+                <Input label={t("Your price in ₹ (same basis as your quote)")} value={xf.amount} onChangeText={(v) => setXf({ ...xf, amount: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" testID="vendor-extra-amount" />
+                <Input label={t("Why is it needed?")} value={xf.note} onChangeText={(v) => setXf({ ...xf, note: v })} maxLength={300} />
+                <Button small title={t("Send for approval")} disabled={xf.title.trim().length < 3 || !(Number(xf.amount) > 0)} testID="vendor-extra-send" onPress={async () => { try { await api(`/partner/leads/${id}/extras`, { body: { title: xf.title.trim(), amount_inr: Number(xf.amount), note: xf.note.trim() } }); toast(t("Sent for approval")); setXf({ title: "", amount: "", note: "", open: false }); load(); } catch (e: any) { toast(e.message, "error"); } }} />
               </View>
-            ) : <Button small variant="secondary" icon="plus" title="Ask for extra work" onPress={() => setXf({ ...xf, open: true })} testID="vendor-extra-open" style={{ alignSelf: "flex-start" }} />) : null}
-            <T v="caption" color={colors.muted}>The customer sees your price next to the original job price and approves and pays in their app first. You get your quoted amount.</T>
+            ) : <Button small variant="secondary" icon="plus" title={t("Ask for extra work")} onPress={() => setXf({ ...xf, open: true })} testID="vendor-extra-open" style={{ alignSelf: "flex-start" }} />) : null}
+            <T v="caption" color={colors.muted}>{t("The customer sees your price next to the original job price and approves and pays in their app first. You get your quoted amount.")}</T>
           </Card>
         ) : null}
         {["won", "redo_requested"].includes(l.status) ? (
           <Card style={{ gap: space.sm }} testID="vendor-crew-assign">
-            <T v="h3">Who is doing this job?</T>
-            {l.job?.crew_name ? <T>{l.job.crew_name} · {l.job.crew_ack === "pending" ? "has not accepted yet" : l.job.progress && l.job.progress !== "assigned" ? `status: ${String(l.job.progress).replace(/_/g, " ")}` : "accepted"}</T> : <T color={colors.muted}>Not assigned. You can do it yourself with the customer's code, or give it to one of your crew.</T>}
-            {crew.length ? <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{crew.filter((c) => c.status === "active").map((c) => <Chip key={c.id} label={c.name} selected={l.job?.crew_id === c.id} onPress={() => post("crew", "assign", { crew_id: c.id }, `Sent to ${c.name}`)} testID={`vendor-assign-${c.id}`} />)}</View> : <T v="caption" color={colors.muted}>Add crew from the My crew tab on your home screen.</T>}
+            <T v="h3">{t("Who is doing this job?")}</T>
+            {l.job?.crew_name ? <T>{l.job.crew_name} · {l.job.crew_ack === "pending" ? t("has not accepted yet") : l.job.progress && l.job.progress !== "assigned" ? t("status: {s}", { s: t(pretty(l.job.progress)).toLowerCase() }) : t("accepted")}</T> : <T color={colors.muted}>{t("Not assigned. You can do it yourself with the customer's code, or give it to one of your crew.")}</T>}
+            {crew.length ? <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{crew.filter((c) => c.status === "active").map((c) => <Chip key={c.id} label={c.name} selected={l.job?.crew_id === c.id} onPress={() => post("crew", "assign", { crew_id: c.id }, t("Sent to {name}", { name: c.name }))} testID={`vendor-assign-${c.id}`} />)}</View> : <T v="caption" color={colors.muted}>{t("Add crew from the My crew tab on your home screen.")}</T>}
           </Card>
         ) : null}
 
         {["won", "redo_requested"].includes(l.status) ? (
           <Card style={{ gap: space.sm }} testID="vendor-schedule">
-            <T v="h3">Visit time</T>
-            {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Propose one.</T>}
+            <T v="h3">{t("Visit time")}</T>
+            {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning}>{t("No time agreed yet. Propose one.")}</T>}
             {l.job?.proposal ? (
               l.job.proposal.by === "customer" ? (
                 <View style={{ gap: space.sm }} testID="vendor-proposal">
-                  <T>The customer proposed {fmtWindow(l.job.proposal)}.</T>
+                  <T>{t("The customer proposed {when}.", { when: fmtWindow(l.job.proposal) })}</T>
                   <View style={{ flexDirection: "row", gap: space.sm }}>
-                    <Button small title="Accept" loading={busy === "ok"} onPress={() => post("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="vendor-proposal-accept" />
-                    <Button small variant="outline" title="Can't do it" loading={busy === "no"} onPress={() => post("no", "schedule/respond", { accept: false }, "Declined. Propose another time.")} />
+                    <Button small title={t("Accept")} loading={busy === "ok"} onPress={() => post("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="vendor-proposal-accept" />
+                    <Button small variant="outline" title={t("Can't do it")} loading={busy === "no"} onPress={() => post("no", "schedule/respond", { accept: false }, "Declined. Propose another time.")} />
                   </View>
                 </View>
-              ) : <T color={colors.muted}>You proposed {fmtWindow(l.job.proposal)}. Waiting for the customer.</T>
+              ) : <T color={colors.muted}>{t("You proposed {when}. Waiting for the customer.", { when: fmtWindow(l.job.proposal) })}</T>
             ) : null}
             {picking ? <SchedulePicker busy={busy === "sch"} onPick={(date, time) => post("sch", "schedule", { date, time }, "Sent to the customer")} /> : <Button small variant="secondary" title={l.job?.schedule ? "Ask to reschedule" : "Propose a time"} onPress={() => setPicking(true)} testID="vendor-schedule-open" style={{ alignSelf: "flex-start" }} />}
           </Card>
         ) : null}
         {won && l.job?.needs_otp ? (
           <Card style={{ gap: space.md }} testID="vendor-otp-card">
-            <T v="h3">Start the job</T>
-            <T v="small" color={colors.muted}>When you reach the customer's home, ask them for their 6-digit start code and enter it here. You can't mark the work done before this.</T>
-            {l.job.otp_locked ? <T color={colors.error}>Locked after too many wrong tries. Ask the customer to generate a new code, or contact TezHelp.</T> : null}
-            <Input label="Customer's code" value={otp} onChangeText={(v: string) => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" maxLength={6} testID="vendor-otp-input" />
-            <Button title="Start work" disabled={otp.length !== 6} loading={busy === "st"} onPress={() => post("st", "start", { otp }, "Job started")} testID="vendor-otp-start" />
+            <T v="h3">{t("Start the job")}</T>
+            <T v="small" color={colors.muted}>{t("When you reach the customer's home, ask them for their 6-digit start code and enter it here. You can't mark the work done before this.")}</T>
+            {l.job.otp_locked ? <T color={colors.error}>{t(t("Locked after too many wrong tries. Ask the customer to generate a new code, or contact TezHelp."))}</T> : null}
+            <Input label={t("Customer's code")} value={otp} onChangeText={(v: string) => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" maxLength={6} testID="vendor-otp-input" />
+            <Button title={t("Start work")} disabled={otp.length !== 6} loading={busy === "st"} onPress={() => post("st", "start", { otp }, "Job started")} testID="vendor-otp-start" />
           </Card>
         ) : null}
         {l.status === "won" ? (
           cx ? (
             <Card style={{ gap: space.sm }} testID="vendor-cancel-card">
-              <T v="h3">Cancel this job?</T>
-              <T v="small" color={colors.muted}>The customer is refunded in full and gets other providers' quotes. A cancellation counts against your completion rate.</T>
-              <Input label="Reason" value={why} onChangeText={setWhy} multiline testID="vendor-cancel-reason" />
+              <T v="h3">{t("Cancel this job?")}</T>
+              <T v="small" color={colors.muted}>{t("The customer is refunded in full and gets other providers' quotes. A cancellation counts against your completion rate.")}</T>
+              <Input label={t("Reason")} value={why} onChangeText={setWhy} multiline testID="vendor-cancel-reason" />
               <View style={{ flexDirection: "row", gap: space.sm }}>
-                <Button small variant="danger" title="Cancel job" disabled={why.trim().length < 5} loading={busy === "cx"} onPress={() => post("cx", "cancel", { reason: why.trim() }, "Job cancelled")} testID="vendor-cancel-confirm" />
-                <Button small variant="ghost" title="Keep it" onPress={() => setCx(false)} />
+                <Button small variant="danger" title={t("Cancel job")} disabled={why.trim().length < 5} loading={busy === "cx"} onPress={() => post("cx", "cancel", { reason: why.trim() }, "Job cancelled")} testID="vendor-cancel-confirm" />
+                <Button small variant="ghost" title={t("Keep it")} onPress={() => setCx(false)} />
               </View>
             </Card>
-          ) : <Button small variant="ghost" title="Cancel this job" onPress={() => setCx(true)} testID="vendor-cancel" style={{ alignSelf: "flex-start" }} />
+          ) : <Button small variant="ghost" title={t("Cancel this job")} onPress={() => setCx(true)} testID="vendor-cancel" style={{ alignSelf: "flex-start" }} />
         ) : null}
-        {["cancelled", "vendor_cancelled", "no_show"].includes(l.status) ? <Card><T color={colors.muted}>{l.status === "cancelled" ? "The customer cancelled this booking." : l.status === "no_show" ? "This job was marked a no-show by TezHelp." : "You cancelled this job."}{l.cancel?.reason ? ` Reason: ${l.cancel.reason}` : ""}</T></Card> : null}
-        {l.status === "redo_requested" ? <Card tone="sage"><T v="h3">Re-do requested</T><T v="small">{l.job?.redo_reason}</T><T v="caption" color={colors.muted}>Fix the issue, then post an update and tap "Work is done" again.</T></Card> : null}
+        {["cancelled", "vendor_cancelled", "no_show"].includes(l.status) ? <Card><T color={colors.muted}>{l.status === "cancelled" ? t("The customer cancelled this booking.") : l.status === "no_show" ? t("This job was marked a no-show by TezHelp.") : t("You cancelled this job.")}{l.cancel?.reason ? ` ${t("Reason")}: ${l.cancel.reason}` : ""}</T></Card> : null}
+        {l.status === "redo_requested" ? <Card tone="sage"><T v="h3">{t("Re-do requested")}</T><T v="small">{l.job?.redo_reason}</T><T v="caption" color={colors.muted}>{t("Fix the issue, then post an update and tap “Work is done” again.")}</T></Card> : null}
 
         {["started", "redo_requested", "work_done", "confirmed"].includes(l.status) ? (
           <Card style={{ gap: space.md }}>
-            <T v="h3">Updates for TezHelp</T>
+            <T v="h3">{t("Updates for TezHelp")}</T>
             {(l.updates || []).map((u: any, i: number) => <T key={i} v="small" color={colors.muted}>{fmtDateTime(u.at)} · {u.text}</T>)}
             {["started", "redo_requested"].includes(l.status) ? (
               <>
-                <Input label="Progress note" value={msg} onChangeText={setMsg} multiline placeholder="e.g. Gas refilled, checking cooling" testID="vendor-update-input" />
+                <Input label={t(t("Progress note"))} value={msg} onChangeText={setMsg} multiline placeholder={t("e.g. Gas refilled, checking cooling")} testID="vendor-update-input" />
                 <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                  <Button small variant="secondary" title="Send update" disabled={msg.trim().length < 2} loading={busy === "u"} onPress={() => post("u", "update", { text: msg.trim() }, "Update sent")} testID="vendor-update-send" />
-                  <Button small title="Work is done" disabled={msg.trim().length < 2} loading={busy === "done"} onPress={() => post("done", "update", { text: msg.trim(), done: true }, "Marked as done. The customer will confirm.")} testID="vendor-done" />
+                  <Button small variant="secondary" title={t("Send update")} disabled={msg.trim().length < 2} loading={busy === "u"} onPress={() => post("u", "update", { text: msg.trim() }, "Update sent")} testID="vendor-update-send" />
+                  <Button small title={t("Work is done")} disabled={msg.trim().length < 2} loading={busy === "done"} onPress={() => post("done", "update", { text: msg.trim(), done: true }, "Marked as done. The customer will confirm.")} testID="vendor-done" />
                 </View>
-                <T v="caption" color={colors.muted}>To finish, add a short note about what was completed. The customer then confirms, and has 24 hours to ask for a re-do.</T>
+                <T v="caption" color={colors.muted}>{t(t("To finish, add a short note about what was completed. The customer then confirms, and has 24 hours to ask for a re-do."))}</T>
               </>
-            ) : <T v="small" color={colors.success}>{l.status === "confirmed" ? "The customer confirmed the work." : "Marked done. Waiting for the customer to confirm."}</T>}
+            ) : <T v="small" color={colors.success}>{l.status === "confirmed" ? t("The customer confirmed the work.") : t("Marked done. Waiting for the customer to confirm.")}</T>}
           </Card>
         ) : null}
       </KeyboardAwareScrollView>

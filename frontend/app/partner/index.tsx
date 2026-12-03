@@ -7,27 +7,31 @@ import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import PartnerEarnings from "@/src/components/PartnerEarnings";
 import VendorHome from "@/src/components/VendorHome";
-import { Avatar, PROGRESS_LABEL } from "@/src/components/Partner";
+import { Avatar, progressLabel } from "@/src/components/Partner";
+import LanguageSwitch, { useAccountLanguage } from "@/src/components/LanguageSwitch";
+import { useT } from "@/src/i18n";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Empty, ErrorView, Icon, Loading, Section, T, toast } from "@/src/ui";
 
 export function JobCard({ j }: { j: any }) {
   const { colors } = useTheme();
+  const { t } = useT();
   const router = useRouter();
   return (
     <Card testID={`partner-job-${j.id}`} onPress={() => router.push(`/partner/job/${j.id}`)} style={{ gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <T v="h3" style={{ flex: 1 }}>{fmtSlot(j.slot)} · {j.service_name}</T>
-        {j.ack === "pending" ? <Badge label="Needs your reply" status="paused" /> : <Badge label={PROGRESS_LABEL[j.progress] || j.status} status={j.status === "completed" ? "completed" : "active"} />}
+        {j.ack === "pending" ? <Badge label={t("Needs your reply")} status="paused" /> : <Badge label={progressLabel(t, j.progress, j.status)} status={j.status === "completed" ? "completed" : "active"} />}
       </View>
       <T v="small" color={colors.muted} numberOfLines={1}>{j.customer_name} · {j.address}</T>
-      <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}{j.pay && j.status === "completed" ? ` · You earned ₹${Number(j.pay).toLocaleString("en-IN")}` : ""}</T>
+      <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}{j.pay && j.status === "completed" ? ` · ${t("You earned ₹{amount}", { amount: Number(j.pay).toLocaleString("en-IN") })}` : ""}</T>
     </Card>
   );
 }
 
 export default function PartnerHome() {
   const { colors } = useTheme();
+  const { t } = useT();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, ready, signOut } = useAuth();
@@ -35,6 +39,7 @@ export default function PartnerHome() {
   const [jobs, setJobs] = useState<any>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  useAccountLanguage(me?.language);
 
   const load = useCallback(async () => {
     setError("");
@@ -48,13 +53,13 @@ export default function PartnerHome() {
 
   if (!ready) return <Loading />;
   if (user?.role !== "partner") {
-    return <View style={{ flex: 1, backgroundColor: colors.surface, justifyContent: "center", padding: space.lg }}><Empty icon="lock" title="Partners only" text="Sign in with your partner mobile number and PIN." action={<Button title="Sign in" onPress={() => router.replace("/auth/login")} />} /></View>;
+    return <View style={{ flex: 1, backgroundColor: colors.surface, justifyContent: "center", padding: space.lg }}><Empty icon="lock" title={t("Partners only")} text={t("Sign in with your partner mobile number and PIN.")} action={<Button title={t("Sign in")} onPress={() => router.replace("/auth/login")} />} /></View>;
   }
   if (!me && !error) return <Loading />;
   if (me?.type === "vendor") return <VendorHome me={me} user={user} signOut={async () => { await signOut(); router.replace("/auth/login"); }} />;
   const toggle = async (online: boolean) => {
     setMe((m: any) => ({ ...m, online }));
-    try { await api("/partner/online", { method: "PUT", body: { online } }); toast(online ? "You're online for new jobs" : "You're offline — no new jobs will be assigned"); }
+    try { await api("/partner/online", { method: "PUT", body: { online } }); toast(online ? t("You're online for new jobs") : t("You're offline — no new jobs will be assigned")); }
     catch (e: any) { toast(e.message, "error"); setMe((m: any) => ({ ...m, online: !online })); }
   };
 
@@ -64,9 +69,9 @@ export default function PartnerHome() {
         <Avatar url={me?.photo_url} />
         <View style={{ flex: 1 }}>
           <T v="h2" testID="partner-name">{user.name}</T>
-          <T v="caption" color={colors.muted}>TezHelp partner{me?.engagement === "part_time" ? " · part-time" : ""}{me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
+          <T v="caption" color={colors.muted}>{t("TezHelp partner")}{me?.engagement === "part_time" ? ` · ${t("part-time")}` : ""}{me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
         </View>
-        <Button small variant="ghost" title="Sign out" onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="partner-signout" />
+        <Button small variant="ghost" title={t("Sign out")} onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="partner-signout" />
       </View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
@@ -75,20 +80,21 @@ export default function PartnerHome() {
           <Card tone={me.online ? "sage" : undefined} testID="partner-online-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <Icon name={me.online ? "circle-check" : "circle-pause"} size={24} color={me.online ? colors.success : colors.muted} />
             <View style={{ flex: 1 }}>
-              <T v="h3">{me.online ? "Available for work" : "Offline"}</T>
-              <T v="small" color={colors.muted}>{me.online ? "New jobs can be assigned to you." : "You won't get new jobs. Assigned jobs stay."}</T>
+              <T v="h3">{me.online ? t("Available for work") : t("Offline")}</T>
+              <T v="small" color={colors.muted}>{me.online ? t("New jobs can be assigned to you.") : t("You won't get new jobs. Assigned jobs stay.")}</T>
             </View>
             <Switch testID="partner-online-switch" value={!!me.online} onValueChange={toggle} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
           </Card>
         ) : null}
+        <LanguageSwitch />
         {!jobs ? <Loading /> : (
           <>
             {me?.shows_earnings ? <PartnerEarnings /> : null}
-            <Section title={`Today · ${jobs.today.length} job${jobs.today.length === 1 ? "" : "s"}`}>
-              {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title="No jobs today" text="Enjoy your day — new jobs show here." />}
+            <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>
+              {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title={t("No jobs today")} text={t("Enjoy your day — new jobs show here.")} />}
             </Section>
-            {jobs.upcoming.length ? <Section title="Upcoming">{jobs.upcoming.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
-            {jobs.recent.length ? <Section title="Recent">{jobs.recent.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
+            {jobs.upcoming.length ? <Section title={t("Upcoming")}>{jobs.upcoming.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
+            {jobs.recent.length ? <Section title={t("Recent")}>{jobs.recent.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
           </>
         )}
       </ScrollView>

@@ -150,12 +150,16 @@ def _clean_areas(areas: List[str]) -> List[str]:
     return sorted({a.strip().lower()[:60] for a in areas if a and a.strip()})[:40]
 
 
+LANGUAGES = ("en", "hi", "hinglish")          # English, Hindi (Devanagari), Hinglish (Hindi in English letters): the languages the partner app is shown in
+
+
 def partner_card(u: dict) -> dict:
     pp = u.get("partner") or {}
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []), "areas": pp.get("areas", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
             "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}}, "salary": pp.get("salary"),
+            "language": pp.get("language") if pp.get("language") in LANGUAGES else None,        # None until they choose one
             "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement") == "part_time", "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
 
@@ -396,6 +400,19 @@ async def set_online(body: OnlineIn, user: dict = Depends(partner_only)):
     if not body.online:
         await _watch(user["id"])
     return {"online": body.online}
+
+
+class LanguageIn(BaseModel):
+    language: str
+
+
+@partners_router.put("/partner/language")
+async def set_language(body: LanguageIn, user: dict = Depends(partner_only)):
+    """The language this partner (or crew member) sees the app in. Saved on the account so it follows them to a new phone."""
+    if body.language not in LANGUAGES:
+        raise HTTPException(400, "Choose English, Hindi or Hinglish")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"partner.language": body.language}})
+    return {"language": body.language}
 
 
 def job_view(b: dict) -> dict:
