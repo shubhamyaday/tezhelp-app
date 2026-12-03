@@ -133,7 +133,9 @@ async def lead_view(lead: dict) -> dict:
                       "price_inr": (lead.get("payment") or {}).get("quote_inr"), "paid": bool(lead.get("payment")),
                       "needs_otp": lead["status"] == "won" and not otp.get("used"), "otp_locked": otp.get("attempts", 0) >= OTP_MAX_TRIES and not otp.get("used"),
                       "started_at": lead.get("started_at"), "done_at": lead.get("done_at"), "redo_reason": lead.get("redo_reason") if lead["status"] == "redo_requested" else None,
-                      "schedule": lead.get("schedule"), "proposal": lead.get("schedule_proposal"), "can_cancel": lead["status"] == "won"}
+                      "schedule": lead.get("schedule"), "proposal": lead.get("schedule_proposal"), "can_cancel": lead["status"] == "won",
+                      "crew_id": lead.get("crew_id"), "crew_name": lead.get("crew_name"), "crew_ack": (lead.get("crew_ack") or {}).get("status"), "progress": lead.get("progress"),
+                      "photos": lead.get("photos") or []}
     if lead["status"] in ("cancelled", "vendor_cancelled", "no_show"):
         out["cancel"] = lead.get("cancel")
     return out

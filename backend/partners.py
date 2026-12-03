@@ -307,6 +307,12 @@ def job_view(b: dict) -> dict:
 
 @partners_router.get("/partner/jobs")
 async def partner_jobs(user: dict = Depends(partner_only)):
+    if (user.get("partner") or {}).get("type") == "crew":      # crew run their vendor's jobs, shown in the same shape
+        try:
+            from backend.crew_jobs import jobs_for
+        except ModuleNotFoundError:
+            from crew_jobs import jobs_for
+        return await jobs_for(user)
     today = today_ist().isoformat()
     jobs = await db.bookings.find({"assigned_to": user["id"], "status": {"$in": ["confirmed", "in_progress", "completed"]},
                                    "date": {"$gte": (today_ist() - timedelta(days=7)).isoformat()}}, {"_id": 0}).sort([("date", 1), ("slot", 1)]).to_list(200)

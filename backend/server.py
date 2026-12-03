@@ -777,6 +777,11 @@ try:
 except ModuleNotFoundError:
     from crew import crew_router
 app.include_router(crew_router)
+try:
+    from backend.crew_jobs import crew_jobs_router
+except ModuleNotFoundError:
+    from crew_jobs import crew_jobs_router
+app.include_router(crew_jobs_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)
