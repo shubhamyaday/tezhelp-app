@@ -1,12 +1,13 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
+import { softShadow } from "@/src/components/TezChatUI";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { Avatar } from "@/src/components/Partner";
 import { mark, useT } from "@/src/i18n";
-import { space, useTheme } from "@/src/theme";
+import { radius, space, useTheme } from "@/src/theme";
 import VendorCalendar from "@/src/components/VendorCalendar";
 import CrewTab from "@/src/components/CrewTab";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
@@ -14,19 +15,38 @@ import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@
 export const LEAD_LABEL: Record<string, string> = { open: mark("Needs your quote"), quoted: mark("Quote sent"), declined: mark("Declined"), won: mark("Booked: start with code"), started: mark("In progress"), lost: mark("Not selected"), work_done: mark("Work done"), confirmed: mark("Completed"), redo_requested: mark("Re-do requested"), cancelled: mark("Cancelled"), vendor_cancelled: mark("You cancelled"), no_show: mark("No-show") };
 const pretty = (c?: string) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
 
+const TONE = (c: any, st: string): [string, string] =>
+  st === "open" ? [c.warningSoft, c.warning]
+  : ["won", "started", "work_done", "confirmed"].includes(st) ? [c.brandTertiary, c.brandPrimary]
+  : ["cancelled", "vendor_cancelled", "no_show", "declined", "lost"].includes(st) ? [c.surfaceTertiary, c.muted]
+  : [c.surfaceTertiary, c.onSurface];
+
 function LeadCard({ l }: { l: any }) {
   const { colors } = useTheme();
   const { t } = useT();
   const router = useRouter();
+  const [bg, fg] = TONE(colors, l.status);
   return (
-    <Card testID={`vendor-lead-${l.id}`} onPress={() => router.push(`/partner/lead/${l.id}`)} style={{ gap: 4, borderLeftWidth: 4, borderLeftColor: l.status === "open" ? colors.warning : l.status === "won" ? colors.success : colors.border }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <T v="h3" style={{ flex: 1 }}>{pretty(l.subcategory || l.category)}</T>
-        {l.urgency === "urgent" ? <Badge label={t("Urgent")} status="cancelled" /> : null}
-        <Badge label={t(LEAD_LABEL[l.status] || l.status)} status={["won", "started", "work_done", "confirmed"].includes(l.status) ? "completed" : l.status === "open" ? "paused" : "active"} />
+    <Card testID={`vendor-lead-${l.id}`} onPress={() => router.push(`/partner/lead/${l.id}`)} style={[{ gap: space.sm, borderRadius: radius.lg, padding: space.lg }, softShadow] as any}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+          <Icon name={l.status === "open" ? "inbox" : ["won", "started", "work_done", "confirmed"].includes(l.status) ? "briefcase" : "file-text"} size={20} color={fg} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="h3" numberOfLines={1}>{pretty(l.subcategory || l.category)}</T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: bg }}><T v="caption" weight="bold" color={fg}>{t(LEAD_LABEL[l.status] || l.status)}</T></View>
+            {l.urgency === "urgent" ? <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.errorSoft }}><T v="caption" weight="bold" color={colors.error}>{t("Urgent")}</T></View> : null}
+          </View>
+        </View>
+        <Icon name="chevron-right" size={18} color={colors.muted} />
       </View>
       <T v="small" numberOfLines={2}>{l.description}</T>
-      <T v="caption" color={colors.muted}>{l.area || t("Area not shared")}{l.quote ? ` · ${t("Your quote ₹{amount}", { amount: Number(l.quote.amount_inr).toLocaleString("en-IN") })}` : ""}</T>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
+        <Icon name="map-pin" size={13} color={colors.muted} />
+        <T v="caption" color={colors.muted} style={{ flex: 1 }} numberOfLines={1}>{l.area || t("Area not shared")}</T>
+        {l.quote ? <T v="caption" weight="bold" color={colors.brandPrimary}>{t("Your quote ₹{amount}", { amount: Number(l.quote.amount_inr).toLocaleString("en-IN") })}</T> : null}
+      </View>
     </Card>
   );
 }
@@ -73,14 +93,14 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
             </View>
           </Card>
         ) : null}
-        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginHorizontal: -space.lg }} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
           <Chip label={t("New ({n})", { n: groups.new.length })} selected={tab === "new"} onPress={() => setTab("new")} testID="vendor-tab-new" />
           <Chip label={t("Quoted ({n})", { n: groups.quoted.length })} selected={tab === "quoted"} onPress={() => setTab("quoted")} testID="vendor-tab-quoted" />
           <Chip label={t("My jobs ({n})", { n: groups.jobs.length })} selected={tab === "jobs"} onPress={() => setTab("jobs")} testID="vendor-tab-jobs" />
           <Chip label={t("Calendar")} selected={tab === "calendar"} onPress={() => setTab("calendar")} testID="vendor-tab-calendar" />
           <Chip label={t("My crew")} selected={tab === "crew"} onPress={() => setTab("crew")} testID="vendor-tab-crew" />
           <Chip label={t("Earnings")} selected={tab === "earn"} onPress={() => setTab("earn")} testID="vendor-tab-earn" />
-        </View>
+        </ScrollView>
         {tab === "earn" ? <Earnings /> : tab === "calendar" ? <VendorCalendar /> : tab === "crew" ? <CrewTab verified={!!data?.verified} /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
           <Empty icon={tab === "jobs" ? "briefcase" : "inbox"} title={tab === "new" ? t("No new requests") : tab === "quoted" ? t("No quotes yet") : t("No jobs yet")}
             text={tab === "new" ? "When TezHelp has a customer request that fits your services, it shows up here." : tab === "quoted" ? "Quotes you've sent show here until TezHelp picks a provider." : "Jobs you win show here with the customer's details."} />

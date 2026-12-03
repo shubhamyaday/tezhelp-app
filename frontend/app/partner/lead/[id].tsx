@@ -9,8 +9,9 @@ import MessageThread from "@/src/components/MessageThread";
 import SchedulePicker from "@/src/components/SchedulePicker";
 import { LEAD_LABEL } from "@/src/components/VendorHome";
 import { useT } from "@/src/i18n";
-import { space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
+import { softShadow } from "@/src/components/TezChatUI";
+import { radius, space, useTheme } from "@/src/theme";
+import { Badge, Button, Card, Chip, ErrorView, Header, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
 
 const fmtWindow = (s: any) => {
   const f = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
@@ -67,8 +68,9 @@ export default function VendorLead() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title={pretty(l.subcategory || l.category)} subtitle={l.area || undefined} />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
-        <Card style={{ gap: space.sm }}>
+        <Card style={[{ gap: space.sm, borderRadius: radius.lg, padding: space.lg }, softShadow] as any}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name="clipboard-list" size={18} color={colors.brandPrimary} /></View>
             <T v="h3" style={{ flex: 1 }}>{t("What the customer needs")}</T>
             <Badge label={LEAD_LABEL[l.status] || l.status} />
           </View>
@@ -80,8 +82,8 @@ export default function VendorLead() {
         </Card>
 
         {l.job ? (
-          <Card tone="sage" style={{ gap: space.sm }} testID="vendor-job-details">
-            <T v="h3">{t("Job details")}</T>
+          <Card tone="sage" style={[{ gap: space.sm, borderRadius: radius.lg, padding: space.lg }, softShadow] as any} testID="vendor-job-details">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Icon name="briefcase" size={18} color={colors.brandPrimary} /><T v="h3">{t("Job details")}</T></View>
             <Row label={t("Customer")} value={l.job.customer_name} />
             <Row label={t("Phone")} value={l.job.customer_mobile} />
             {l.job.address ? <Row label={t("Address")} value={l.job.address} /> : null}
@@ -144,9 +146,16 @@ export default function VendorLead() {
         ) : null}
 
         {["won", "redo_requested"].includes(l.status) ? (
-          <Card style={{ gap: space.sm }} testID="vendor-schedule">
-            <T v="h3">{t("Visit time")}</T>
-            {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning}>{t("No time agreed yet. Propose one.")}</T>}
+          <Card style={[{ gap: space.md, borderRadius: radius.lg, padding: space.lg, borderWidth: l.job?.schedule ? 1 : 1.5, borderColor: l.job?.schedule ? colors.border : colors.warning }, softShadow] as any} testID="vendor-schedule">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: l.job?.schedule ? colors.brandTertiary : colors.warningSoft, alignItems: "center", justifyContent: "center" }}>
+                <Icon name={l.job?.schedule ? "calendar-check" : "calendar-clock"} size={21} color={l.job?.schedule ? colors.brandPrimary : colors.warning} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 0.6 }}>{t("Visit time").toUpperCase()}</T>
+                {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning} weight="semibold">{t("No time agreed yet. Propose one.")}</T>}
+              </View>
+            </View>
             {l.job?.proposal ? (
               l.job.proposal.by === "customer" ? (
                 <View style={{ gap: space.sm }} testID="vendor-proposal">
@@ -163,8 +172,8 @@ export default function VendorLead() {
         ) : null}
         {!["declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status) ? <MessageThread path={`/vendor/leads/${l.id}/messages`} me="vendor" title={t("Messages")} hint={t("Tez and the customer can write to you here. You get a notification for every message.")} /> : null}
         {won && l.job?.needs_otp ? (
-          <Card style={{ gap: space.md }} testID="vendor-otp-card">
-            <T v="h3">{t("Start the job")}</T>
+          <Card style={[{ gap: space.md, borderRadius: radius.lg, padding: space.lg, borderWidth: 1.5, borderColor: "#E9C44D" }, softShadow] as any} testID="vendor-otp-card">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Icon name="key-round" size={18} color={colors.brandPrimary} /><T v="h3">{t("Start the job")}</T></View>
             <T v="small" color={colors.muted}>{t("When you reach the customer's home, ask them for their 6-digit start code and enter it here. You can't mark the work done before this.")}</T>
             {l.job.otp_locked ? <T color={colors.error}>{t(t("Locked after too many wrong tries. Ask the customer to generate a new code, or contact TezHelp."))}</T> : null}
             <Input label={t("Customer's code")} value={otp} onChangeText={(v: string) => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" maxLength={6} testID="vendor-otp-input" />
@@ -190,7 +199,18 @@ export default function VendorLead() {
         {["started", "redo_requested", "work_done", "confirmed"].includes(l.status) ? (
           <Card style={{ gap: space.md }}>
             <T v="h3">{t("Updates for TezHelp")}</T>
-            {(l.updates || []).map((u: any, i: number) => <T key={i} v="small" color={colors.muted}>{fmtDateTime(u.at)} · {u.text}</T>)}
+            {(l.updates || []).map((u: any, i: number, arr: any[]) => (
+              <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ alignItems: "center", width: 12 }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 5, backgroundColor: i === arr.length - 1 ? colors.brandPrimary : colors.borderStrong }} />
+                  {i < arr.length - 1 ? <View style={{ flex: 1, width: 2, backgroundColor: colors.border }} /> : null}
+                </View>
+                <View style={{ flex: 1, paddingBottom: 8 }}>
+                  <T v="small">{u.text}</T>
+                  <T v="caption" color={colors.muted} style={{ fontSize: 11 }}>{fmtDateTime(u.at)}</T>
+                </View>
+              </View>
+            ))}
             {["started", "redo_requested"].includes(l.status) ? (
               <>
                 <Input label={t(t("Progress note"))} value={msg} onChangeText={setMsg} multiline placeholder={t("e.g. Gas refilled, checking cooling")} testID="vendor-update-input" />
