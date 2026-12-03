@@ -65,10 +65,9 @@ def clean_pay(per_job: float, by_category: dict, categories: list, by_service: O
     return out
 
 
-async def record_job_pay(b: dict, partner: dict) -> None:
-    """Called when a partner completes a job, once per job. Part-time: the per-job rate. Full-time: the per-unit incentive, if the service has one."""
-    if b.get("partner_pay"):
-        return
+async def compute_pay(b: dict, partner: dict) -> Optional[dict]:
+    """What this partner earns for this booking under the admin's rates: part-time by service (per visit + per unit x units), category or default rate;
+    full-time by the service's per-unit incentive. None when they earn nothing here."""
     if is_part_time(partner):
         svc = await db.services.find_one({"id": b.get("service_id")}, {"category": 1}) or {}
         amount, source, extra = rate_for(partner, svc.get("category"), b.get("service_id"), job_units(b))
@@ -80,10 +79,30 @@ async def record_job_pay(b: dict, partner: dict) -> None:
         per_unit = float(per_unit or 0)
         amount, source, extra = round(per_unit * units, 2), "incentive", {"units": units, "per_unit": per_unit}
     else:
+        return None
+    return {"amount": amount, "source": source, "partner_id": partner["id"], **extra} if amount > 0 else None
+
+
+async def plan_cost(b: dict, partner: Optional[dict]) -> None:
+    """When a booking is given to a partner, record what their pay for it will be, so the booking shows its cost to TezHelp straight away.
+    It is replaced if the booking moves to another partner and cleared if it is unassigned. Completing the job turns it into real pay."""
+    if b.get("partner_pay"):                                   # already completed and earned: leave it alone
         return
-    if amount <= 0:
+    plan = await compute_pay(b, partner) if partner else None
+    if plan:
+        await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_cost_plan": {**plan, "planned_at": now_iso()}}})
+    else:
+        await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$unset": {"partner_cost_plan": ""}})
+
+
+async def record_job_pay(b: dict, partner: dict) -> None:
+    """Called when a partner completes a job, once per job. The rate is copied onto the job so a later change never alters what was earned."""
+    if b.get("partner_pay"):
         return
-    await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_pay": {"amount": amount, "source": source, "partner_id": partner["id"], "at": now_iso(), "paid": False, **extra}}})
+    p = await compute_pay(b, partner)
+    if not p:
+        return
+    await db.bookings.update_one({"id": b["id"], "partner_pay": {"$exists": False}}, {"$set": {"partner_pay": {**p, "at": now_iso(), "paid": False}}, "$unset": {"partner_cost_plan": ""}})
 
 
 def _row(b: dict, processing: set) -> dict:

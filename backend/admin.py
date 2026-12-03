@@ -550,6 +550,13 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
                     "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else "",
                     "partner_ack": {"status": "pending", "asked_at": now_iso()} if partner else None, "palerts": {}, "needs_admin": False})
         events.append(f"assigned to {partner['name'] if partner else 'nobody'}")
+        if not b.get("partner_pay"):               # show what this partner will cost TezHelp for this booking (None clears it)
+            try:
+                from backend.partner_pay import compute_pay
+            except ModuleNotFoundError:
+                from partner_pay import compute_pay
+            plan = await compute_pay(b, partner) if partner else None
+            upd["partner_cost_plan"] = {**plan, "planned_at": now_iso()} if plan else None
         if partner and body.accept_for_partner:
             upd["partner_ack"] = {"status": "accepted", "asked_at": now_iso(), "at": now_iso(), "by": "admin"}
             events.append(f"accepted on behalf of {partner['name']}")

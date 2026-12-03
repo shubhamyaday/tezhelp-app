@@ -150,3 +150,26 @@ async def test_admin_can_save_service_rates_without_a_default_and_bad_ones_are_d
     assert c["pay"]["per_job"] == 0 and c["pay"]["by_service"] == {"s1": {"per_visit": 100.0, "per_unit": 50.0}}      # s9 is not in their categories, zz does not exist
     with pytest.raises(HTTPException):
         await P.create_partner(P.PartnerIn(name="Nothing", mobile="9000000056", pin="1234", categories=["bathroom"], engagement="part_time"), ADMIN)
+
+
+# ---------------------------------------------------------------- the cost of a booking is known as soon as a partner is allocated
+async def test_allocating_a_partner_records_their_pay_as_the_booking_cost_and_completion_makes_it_real(d):
+    async def quiet(*a, **k):
+        return None
+    P.notify = quiet
+    await d.users.update_one({"id": "pt"}, {"$set": {"partner.pay.by_service": {"s1": {"per_visit": 100, "per_unit": 60}}}})
+    await d.services.update_one({"id": "s1"}, {"$set": {"incentive_per_unit": 50}})
+    await d.bookings.update_one({"id": "b0"}, {"$set": {"lines": lines(3), "status": "confirmed", "incentive_per_unit": 50, "service_name": "Svc", "slot": "10:00"}})
+    pt, ft = await d.users.find_one({"id": "pt"}), await d.users.find_one({"id": "ft"})
+    assert await P.assign(await d.bookings.find_one({"id": "b0"}), pt, "test")
+    plan = (await d.bookings.find_one({"id": "b0"}))["partner_cost_plan"]
+    assert plan["amount"] == 280 and plan["source"] == "service" and plan["partner_id"] == "pt"            # 100 + 3 x 60
+    assert await P.assign(await d.bookings.find_one({"id": "b0"}), ft, "test")                              # moved to a full-time partner: the incentive instead
+    plan = (await d.bookings.find_one({"id": "b0"}))["partner_cost_plan"]
+    assert plan["amount"] == 150 and plan["source"] == "incentive" and plan["partner_id"] == "ft"
+    assert await P.assign(await d.bookings.find_one({"id": "b0"}), None, "test")                            # unassigned: no cost
+    assert "partner_cost_plan" not in await d.bookings.find_one({"id": "b0"})
+    assert await P.assign(await d.bookings.find_one({"id": "b0"}), pt, "test")
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b0"}), pt)
+    done = await d.bookings.find_one({"id": "b0"})
+    assert done["partner_pay"]["amount"] == 280 and "partner_cost_plan" not in done

@@ -115,6 +115,14 @@ export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean
         <Card style={{ gap: space.md }}>
           <T v="h3">Operations</T>
           <T v="label" color={colors.muted}>SERVICE PARTNER{b.progress ? ` · ${PROGRESS_LABEL[b.progress] || b.progress}` : ""}{b.partner_ack?.status === "pending" ? " · AWAITING ACCEPTANCE" : b.partner_ack?.status === "accepted" ? " · ACCEPTED" : ""}</T>
+          {(() => {
+            const c = b.partner_pay || b.partner_cost_plan;
+            if (!c?.amount) return b.assigned_to ? <T v="caption" color={colors.muted} testID="admin-booking-partner-cost">No partner pay for this booking (no rate is set for this service).</T> : null;
+            const m = (n: number) => `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+            const how = c.source === "service" ? [c.per_visit > 0 ? `${m(c.per_visit)} per visit` : "", c.per_unit > 0 ? `${c.units} × ${m(c.per_unit)}` : ""].filter(Boolean).join(" + ")
+              : c.source === "incentive" ? `${c.units} × ${m(c.per_unit)} incentive (on top of salary)` : c.source === "category" ? "category rate" : "default rate per job";
+            return <Row label={b.partner_pay ? "Partner pay (earned)" : "Partner pay (planned)"} value={`${m(c.amount)} · ${how}`} testID="admin-booking-partner-cost" />;
+          })()}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="admin-booking-partners">
             {b.status !== "confirmed" ? <T v="caption" color={colors.muted}>{b.assigned_name ? `Assigned to ${b.assigned_name}. ` : ""}Partner can be changed only before the visit starts.</T> : null}
             {b.status === "confirmed" ? <Chip label="Unassigned" selected={!assign} onPress={() => setAssign("")} testID="admin-booking-partner-none" /> : null}
