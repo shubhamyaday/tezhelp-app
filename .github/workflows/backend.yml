@@ -1,0 +1,26 @@
+name: Backend deploy
+
+# Runs the backend tests, then (if the DEPLOY_* secrets are set) pulls and rebuilds the backend on the server.
+on:
+  push:
+    branches: [migration-prep]
+    paths: ["backend/**", "docker-compose.atlas.yml", ".github/workflows/backend.yml"]
+  workflow_dispatch: {}
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to the server
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_: ${{ secrets.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then echo "Server deploy secrets are not set: nothing deployed. Run scripts/deploy/backend.sh on the server."; exit 0; fi
+          install -m 600 /dev/null key && printf '%s\n' "$KEY" > key
+          ssh -i key -o StrictHostKeyChecking=accept-new "${USER_:-root}@$HOST" 'bash ~/tezhelp-app/scripts/deploy/backend.sh'

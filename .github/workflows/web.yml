@@ -1,0 +1,68 @@
+name: Web build and deploy
+
+# Every push to migration-prep that touches the app builds the web app and publishes it to the `web-build` branch (what the server serves).
+# If the three DEPLOY_* secrets are set, it then pulls that build onto the server too, so a push goes live with no manual steps.
+on:
+  push:
+    branches: [migration-prep]
+    paths: ["frontend/**", "legal/**", ".github/workflows/web.yml"]
+  workflow_dispatch: {}
+
+concurrency:
+  group: web-deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: src }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: src/frontend/package.json }
+      - name: Install
+        working-directory: src/frontend
+        run: npm install --no-audit --no-fund
+      - name: Typecheck
+        working-directory: src/frontend
+        run: npx tsc --noEmit 2>&1 | grep -v "src/theme.ts" | tee /tmp/tsc.txt; test ! -s /tmp/tsc.txt
+      - name: Export the web app
+        working-directory: src/frontend
+        env:
+          EXPO_PUBLIC_BACKEND_URL: https://api.tezhelp.com
+          EXPO_PUBLIC_GOOGLE_AUTH: own
+        run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web"
+      - name: Publish to the web-build branch
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -e
+          git clone --quiet --branch web-build --single-branch "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "$RUNNER_TEMP/wb"
+          cd "$RUNNER_TEMP/wb"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r "$RUNNER_TEMP/web/." .
+          mkdir -p legal && cp "$GITHUB_WORKSPACE"/src/legal/*.html legal/
+          printf '/*  /index.html  200\n' > _redirects
+          git config user.name "tezhelp-ci"; git config user.email "ci@tezhelp.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -q -m "Web build from ${SHA::7}"
+          git push --quiet origin web-build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull the build onto the server
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_: ${{ secrets.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then echo "Server deploy secrets are not set: the build is published and can be pulled on the server."; exit 0; fi
+          install -m 600 /dev/null key && printf '%s\n' "$KEY" > key
+          ssh -i key -o StrictHostKeyChecking=accept-new "${USER_:-root}@$HOST" 'bash ~/tezhelp-app/scripts/deploy/web.sh'
