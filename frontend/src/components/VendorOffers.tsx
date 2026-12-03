@@ -123,10 +123,15 @@ function JobExtras({ job, reload }: { job: any; reload: () => void }) {
         const c = x.comparison || {};
         const tone = c.verdict === "fair" ? colors.success : colors.warning;
         return (
-          <Card key={x.id} style={{ gap: space.sm, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border }} testID={`job-extra-${x.id}`}>
-            <T v="h3">{x.status === "pending_customer" ? "Extra work needs your approval" : "Extra work"}</T>
-            <T>{x.title}{x.note ? ` · “${x.note}”` : ""}</T>
-            <T v="h3">{inr(x.customer_price_inr)}</T>
+          <Card key={x.id} style={{ gap: space.sm, borderWidth: x.status === "pending_customer" ? 2 : 1, borderColor: x.status === "pending_customer" ? colors.warning : colors.border }} testID={`job-extra-${x.id}`}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Icon name={x.status === "pending_customer" ? "triangle-alert" : "plus"} size={15} color={x.status === "pending_customer" ? colors.warning : colors.muted} />
+              <T v="caption" weight="bold" color={x.status === "pending_customer" ? colors.warning : colors.muted} style={{ letterSpacing: 0.6 }}>{x.status === "pending_customer" ? "EXTRA WORK NEEDS YOUR APPROVAL" : "EXTRA WORK"}</T>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space.sm }}>
+              <T weight="semibold" style={{ flex: 1 }}>{x.title}{x.note ? ` · “${x.note}”` : ""}</T>
+              <T v="h2">{inr(x.customer_price_inr)}</T>
+            </View>
             {c.original_inr ? <T v="small" color={colors.muted}>Original job {inr(c.original_inr)}{c.ratio ? ` · this is ${Math.round(c.ratio * 100)}% more` : ""}{c.typical_inr ? ` · similar extras usually ${inr(c.typical_inr)}` : ""}</T> : null}
             {c.text ? <T v="small" color={tone}>Tez: {c.text}</T> : null}
             {c.ai_note ? <T v="small" color={colors.muted}>{c.ai_note}</T> : null}
@@ -216,55 +221,101 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
   const idx = job.status === "redo_requested" ? 1 : STEPS.findIndex(([k]) => k === job.status);
   return (
     <View style={{ gap: space.md }} testID="vendor-job">
-      <Card style={{ gap: space.sm }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-          <T v="h3" style={{ flex: 1 }}>{job.vendor_name}</T>
-          <Badge label={job.booking_code} />
-        </View>
-        <Trust s={job.stats} />
-        <View style={{ flexDirection: "row", gap: 4, marginTop: 4 }}>
-          {STEPS.map(([k, l], i) => (
-            <View key={k} style={{ flex: 1, gap: 4 }}>
-              <View style={{ height: 4, borderRadius: 2, backgroundColor: i <= idx ? colors.brandPrimary : colors.border }} />
-              <T v="caption" color={i <= idx ? colors.onSurface : colors.muted}>{l}</T>
+      <View style={[{ borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, overflow: "hidden" }, softShadow]}>
+        <View style={{ padding: space.lg, gap: space.md }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
+              <T weight="bold" color={colors.brandPrimary}>{initials(job.vendor_name)}</T>
             </View>
-          ))}
+            <View style={{ flex: 1, gap: 3 }}>
+              <T v="h3" numberOfLines={1}>{job.vendor_name}</T>
+              <Trust s={job.stats} />
+            </View>
+            <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary }}><T v="caption" weight="bold" color={colors.muted}>{job.booking_code}</T></View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+            {STEPS.map(([k, l], i) => {
+              const reached = i <= idx;
+              return (
+                <View key={k} style={{ flex: 1, alignItems: "center", gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
+                    <View style={{ flex: 1, height: 3, backgroundColor: i === 0 ? "transparent" : i <= idx ? colors.brandPrimary : colors.border }} />
+                    <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: reached ? colors.brandPrimary : colors.surfaceSecondary, borderWidth: reached ? 0 : 2, borderColor: colors.border }}>
+                      {reached ? <Icon name="check" size={13} color="#FFFFFF" /> : null}
+                    </View>
+                    <View style={{ flex: 1, height: 3, backgroundColor: i === STEPS.length - 1 ? "transparent" : i < idx ? colors.brandPrimary : colors.border }} />
+                  </View>
+                  <T v="caption" weight={i === idx ? "bold" : "regular"} color={reached ? colors.onSurface : colors.muted}>{l}</T>
+                </View>
+              );
+            })}
+          </View>
+
+          {job.status === "redo_requested" ? (
+            <View style={{ flexDirection: "row", gap: 8, padding: space.md, borderRadius: radius.md, backgroundColor: colors.warningSoft }}>
+              <Icon name="rotate-ccw" size={16} color={colors.warning} style={{ marginTop: 2 }} />
+              <T v="small" style={{ flex: 1 }}>Warranty visit arranged. {job.vendor_name} has been asked to come back{job.schedule ? `: ${fmtWindow(job.schedule)}` : ", TezHelp will confirm the time"}.</T>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Icon name={job.paid ? "circle-check" : "clock"} size={16} color={job.paid ? colors.success : colors.muted} style={{ marginTop: 2 }} />
+            <T v="small" style={{ flex: 1 }}><T v="small" weight="bold">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"}</T>{job.scope_included ? ` · ${job.scope_included}` : ""}</T>
+          </View>
+          {job.crew_name ? (
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }} testID="job-crew">
+              <Icon name="user-check" size={16} color={colors.brandPrimary} />
+              <T v="small" style={{ flex: 1 }}>{job.crew_name} from {job.vendor_name} is doing this job{job.progress && job.progress !== "assigned" ? ` · ${String(job.progress).replace(/_/g, " ")}` : ""}.</T>
+            </View>
+          ) : null}
         </View>
-        {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Warranty visit arranged. {job.vendor_name} has been asked to come back{job.schedule ? `: ${fmtWindow(job.schedule)}` : ", TezHelp will confirm the time"}.</T> : null}
-        <T v="small">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"} · {job.scope_included}</T>
-        {job.crew_name ? <T v="small" testID="job-crew">{job.crew_name} from {job.vendor_name} is doing this job{job.progress && job.progress !== "assigned" ? ` · ${String(job.progress).replace(/_/g, " ")}` : ""}.</T> : null}
-      </Card>
+      </View>
 
       <JobExtras job={job} reload={reload} />
       {(job.photos || []).length ? <PhotoStrip photos={job.photos} testID="job-photos" /> : null}
       {["won", "redo_requested"].includes(job.status) ? (
-        <Card style={{ gap: space.sm }} testID="job-schedule">
-          <T v="h3">Visit time</T>
-          {job.schedule ? <T testID="job-schedule-time" weight="bold">{fmtWindow(job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Pick one below.</T>}
+        <View style={[{ borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: job.schedule ? colors.border : colors.warning, padding: space.lg, gap: space.md }, softShadow]} testID="job-schedule">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: job.schedule ? colors.brandTertiary : colors.warningSoft, alignItems: "center", justifyContent: "center" }}>
+              <Icon name={job.schedule ? "calendar-check" : "calendar-clock"} size={21} color={job.schedule ? colors.brandPrimary : colors.warning} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 0.6 }}>VISIT TIME</T>
+              {job.schedule ? <T testID="job-schedule-time" weight="bold">{fmtWindow(job.schedule)}</T> : <T color={colors.warning} weight="semibold">Not set yet. Pick a time below.</T>}
+            </View>
+          </View>
           {job.proposal ? (
             job.proposal.by === "vendor" ? (
-              <View style={{ gap: space.sm }} testID="job-proposal">
-                <T>{job.vendor_name} proposed {fmtWindow(job.proposal)}.</T>
+              <View style={{ gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.brandTertiary }} testID="job-proposal">
+                <T><T weight="bold">{job.vendor_name}</T> proposed {fmtWindow(job.proposal)}.</T>
                 <View style={{ flexDirection: "row", gap: space.sm }}>
-                  <Button small title="Accept" loading={busy === "ok"} onPress={() => call("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="job-proposal-accept" />
-                  <Button small variant="outline" title="Can't do it" loading={busy === "no"} onPress={() => call("no", "schedule/respond", { accept: false }, "Declined. Suggest another time.")} testID="job-proposal-decline" />
+                  <Button small style={{ flex: 1 }} title="Accept" loading={busy === "ok"} onPress={() => call("ok", "schedule/respond", { accept: true }, "Time confirmed")} testID="job-proposal-accept" />
+                  <Button small style={{ flex: 1 }} variant="outline" title="Can't do it" loading={busy === "no"} onPress={() => call("no", "schedule/respond", { accept: false }, "Declined. Suggest another time.")} testID="job-proposal-decline" />
                 </View>
               </View>
-            ) : <T color={colors.muted}>You proposed {fmtWindow(job.proposal)}. Waiting for {job.vendor_name} to confirm.</T>
+            ) : <T v="small" color={colors.muted}>You proposed {fmtWindow(job.proposal)}. Waiting for {job.vendor_name} to confirm.</T>
           ) : null}
-          {picking ? <SchedulePicker slotsPath={`/te/jobs/${job.lead_id}/slots`} busy={busy === "sch"} onPick={(date, time) => call("sch", "schedule", { date, time }, "Sent to your provider")} /> : <Button small variant="secondary" title={job.schedule ? "Ask to reschedule" : "Suggest a time"} onPress={() => setPicking(true)} testID="job-schedule-open" style={{ alignSelf: "flex-start" }} />}
-        </Card>
+          {picking ? <SchedulePicker slotsPath={`/te/jobs/${job.lead_id}/slots`} busy={busy === "sch"} onPick={(date, time) => call("sch", "schedule", { date, time }, "Sent to your provider")} /> : <Button small variant={job.schedule ? "outline" : "primary"} title={job.schedule ? "Ask to reschedule" : "Suggest a time"} onPress={() => setPicking(true)} testID="job-schedule-open" style={{ alignSelf: "flex-start" }} />}
+        </View>
       ) : null}
 
       {["won", "started", "redo_requested", "work_done"].includes(job.status) ? <MessageThread path={`/te/leads/${job.lead_id}/messages`} me="customer" title="Message your provider" hint="Tez can also pass your details on for you. Replies show here." /> : null}
 
       {job.status === "won" ? (
-        <Card tone="sage" style={{ gap: space.sm, alignItems: "center" }} testID="job-otp-card">
-          <T v="label" color={colors.muted}>YOUR START CODE</T>
-          {job.otp ? <T v="h1" testID="job-otp" style={{ letterSpacing: 8, fontSize: 36 }}>{job.otp}</T> : <T color={colors.warning}>{job.otp_locked ? "Locked after too many wrong tries." : "This code has expired."}</T>}
-          <T v="small" color={colors.muted} style={{ textAlign: "center" }}>Give this code to {job.vendor_name} only when they arrive at your home. The work starts once they enter it.</T>
+        <View testID="job-otp-card" style={[{ borderRadius: radius.lg, backgroundColor: colors.brandPrimary, padding: space.lg, gap: space.md, alignItems: "center", borderWidth: 1.5, borderColor: "#E9C44D" }, softShadow]}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Icon name="key-round" size={15} color="#E9C44D" /><T v="caption" weight="bold" color="#E9C44D" style={{ letterSpacing: 1 }}>YOUR START CODE</T></View>
+          {job.otp ? (
+            <View style={{ flexDirection: "row", gap: 8 }} testID="job-otp" accessibilityLabel={`Start code ${job.otp}`}>
+              {String(job.otp).split("").map((ch, i) => (
+                <View key={i} style={{ width: 40, height: 52, borderRadius: radius.md, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  <T v="h1" color={colors.brandPrimary} style={{ fontSize: 26 }}>{ch}</T>
+                </View>
+              ))}
+            </View>
+          ) : <T color="#FFE9A8" weight="semibold">{job.otp_locked ? "Locked after too many wrong tries." : "This code has expired."}</T>}
+          <T v="small" color="rgba(255,255,255,0.85)" style={{ textAlign: "center" }}>Give this code to {job.vendor_name} only when they arrive at your home. The work starts once they enter it.</T>
           <Button small variant="secondary" title="Get a new code" loading={busy === "otp"} onPress={() => call("otp", "otp/regenerate", {}, "New code ready")} testID="job-otp-new" />
-        </Card>
+        </View>
       ) : null}
 
       {["work_done", "confirmed"].includes(job.status) ? (
@@ -302,10 +353,24 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
       ) : null}
 
       {job.events?.length ? (
-        <Card style={{ gap: 2 }}>
-          <T v="h3">Progress</T>
-          {job.events.map((e: any, i: number) => <T key={i} v="caption" color={colors.muted}>{fmtDateTime(e.at)} · {e.summary}</T>)}
-        </Card>
+        <View style={{ borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, padding: space.lg }}>
+          <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 0.6, marginBottom: 8 }}>PROGRESS</T>
+          {job.events.map((e: any, i: number) => {
+            const last = i === job.events.length - 1;
+            return (
+              <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ alignItems: "center", width: 12 }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 5, backgroundColor: last ? colors.brandPrimary : colors.borderStrong }} />
+                  {!last ? <View style={{ flex: 1, width: 2, backgroundColor: colors.border }} /> : null}
+                </View>
+                <View style={{ flex: 1, paddingBottom: last ? 0 : 10 }}>
+                  <T v="small" weight={last ? "semibold" : "regular"} color={last ? colors.onSurface : colors.muted}>{e.summary}</T>
+                  <T v="caption" color={colors.muted} style={{ fontSize: 11 }}>{fmtDateTime(e.at)}</T>
+                </View>
+              </View>
+            );
+          })}
+        </View>
       ) : null}
     </View>
   );
