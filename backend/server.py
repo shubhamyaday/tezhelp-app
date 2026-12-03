@@ -716,6 +716,11 @@ app.include_router(api)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 app.mount("/api/mascot", StaticFiles(directory=str(ROOT_DIR / "static" / "mascot")), name="mascot")
 app.include_router(admin_router)
+try:
+    from backend.member_visits import visits_router
+except ModuleNotFoundError:
+    from member_visits import visits_router
+app.include_router(visits_router)
 app.include_router(csv_router)
 app.include_router(tez_router)
 app.include_router(membership_router)

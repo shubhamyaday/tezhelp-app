@@ -1,0 +1,110 @@
+"""Admin: live board of member visits. Free vs paid, who is allocated, where the visit is right now, feedback and what needs attention.
+
+Read-only. Changing a visit (assign, reschedule, cancel, status) stays in the booking screen so there is one place with the rules."""
+from datetime import timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends
+
+try:
+    from backend.core import *  # noqa
+    from backend.admin import mark_members
+except ModuleNotFoundError:
+    from core import *  # noqa
+    from admin import mark_members
+
+visits_router = APIRouter(prefix="/api/admin")
+STEPS = ("assigned", "on_the_way", "started", "completed")
+OPEN = ("confirmed", "in_progress")
+
+
+def visit_kind(b: dict) -> str:
+    """free = fully covered by the plan; free_plus_paid = covered visit with extras to pay; paid = member rates, nothing covered."""
+    if b.get("covered"):
+        return "free_plus_paid" if float(b.get("total") or 0) > 0 else "free"
+    return "paid"
+
+
+def flags_for(b: dict, review: Optional[dict], today: str, tomorrow: str) -> list[str]:
+    out = []
+    if b.get("needs_admin"):
+        out.append("Needs admin")
+    if b["status"] == "confirmed" and not b.get("assigned_to") and b["date"] <= tomorrow:
+        out.append("No partner yet")
+    ack = (b.get("partner_ack") or {}).get("status")
+    if b["status"] == "confirmed" and b.get("assigned_to") and ack == "pending":
+        out.append("Partner has not accepted")
+    if b["status"] == "confirmed" and b["date"] < today:
+        out.append("Past its date, not started")
+    if b["status"] == "pending_payment":
+        out.append("Payment pending")
+    if b.get("refund_status") == "requested":
+        out.append("Refund requested")
+    if review and int(review.get("rating") or 5) <= 2:
+        out.append("Low rating")
+    return out
+
+
+@visits_router.get("/member-visits")
+async def member_visits(view: str = "today", q: str = "", admin: dict = Depends(admin_user)):
+    today = today_ist().isoformat()
+    tomorrow = (today_ist() + timedelta(days=1)).isoformat()
+    await expire_stale_pending()
+    f: dict = {"status": {"$nin": ["expired"]}}
+    if q:
+        f["$or"] = [{"code": {"$regex": q, "$options": "i"}}, {"customer_name": {"$regex": q, "$options": "i"}}, {"customer_mobile": {"$regex": q.replace("+", r"\+")}}]
+    rows = await mark_members(await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(400))
+    rows = [b for b in rows if b["member"]]
+    reviews = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": [b["id"] for b in rows]}}, {"_id": 0})}
+    members: dict[str, dict] = {}
+    out = []
+    for b in rows:
+        if b["user_id"] not in members:
+            m = await active_membership(b["user_id"])
+            if m:
+                mv = await membership_view(m)
+                cr = await addon_credits(m)
+                members[b["user_id"]] = {"plan": mv.get("plan_name"), "visits_remaining": mv["visits_remaining"], "visits_total": mv["visits_total"],
+                                         "ends": m["end_date"], "addon_credits_left": cr["remaining"], "addon_credits_per_month": cr["per_month"]}
+            else:
+                members[b["user_id"]] = None
+        r = reviews.get(b["id"])
+        lines = b.get("lines") or []
+        kind = visit_kind(b)
+        step = b.get("progress") or ("assigned" if b.get("assigned_to") else "")
+        hist = (b.get("history") or [])[-1:] or [{}]
+        out.append({
+            "id": b["id"], "code": b["code"], "service_name": b["service_name"], "customer_name": b["customer_name"], "customer_mobile": b["customer_mobile"],
+            "user_id": b["user_id"], "date": b["date"], "slot": b["slot"], "status": b["status"], "frequency": b.get("frequency"),
+            "kind": kind, "to_collect": float(b.get("total") or 0), "amount_paid": float(b.get("amount_paid") or 0), "payment_status": b.get("payment_status"),
+            "free_addons": int(b.get("free_addons") or 0),
+            "covered_lines": [l["name"] for l in lines if l.get("covered") and l["kind"] == "service"],
+            "paid_lines": [{"name": l["name"], "amount": l["amount"]} for l in lines if not l.get("covered") and l["kind"] != "platform_fee" and l["amount"] > 0],
+            "partner": {"id": b.get("assigned_to"), "name": b.get("assigned_name"), "ack": (b.get("partner_ack") or {}).get("status") or ("accepted" if b.get("assigned_to") else None),
+                        "step": step, "step_no": STEPS.index(step) + 1 if step in STEPS else 0,
+                        "on_the_way_at": b.get("on_the_way_at"), "started_at": b.get("started_at"), "completed_at": b.get("completed_at")} if b.get("assigned_to") else None,
+            "last_event": {"at": hist[0].get("at"), "event": hist[0].get("event")},
+            "review": {"rating": r["rating"], "comment": r.get("comment", ""), "status": r.get("status")} if r else None,
+            "membership": members[b["user_id"]], "flags": flags_for(b, r, today, tomorrow)})
+    counts = {
+        "today": sum(1 for v in out if v["date"] == today and v["status"] in OPEN + ("completed",)),
+        "in_progress": sum(1 for v in out if v["status"] == "in_progress"),
+        "unassigned": sum(1 for v in out if "No partner yet" in v["flags"]),
+        "awaiting_accept": sum(1 for v in out if "Partner has not accepted" in v["flags"]),
+        "attention": sum(1 for v in out if v["flags"] and v["status"] != "cancelled"),
+        "completed_today": sum(1 for v in out if v["date"] == today and v["status"] == "completed"),
+    }
+    rated = [v["review"]["rating"] for v in out if v["review"]]
+    counts["avg_rating"] = round(sum(rated) / len(rated), 1) if rated else None
+    if view == "today":
+        out = [v for v in out if v["date"] == today and v["status"] != "cancelled"]
+        out.sort(key=lambda v: (v["status"] == "completed", v["slot"]))
+    elif view == "upcoming":
+        out = [v for v in out if v["date"] > today and v["status"] in OPEN + ("pending_payment",)]
+        out.sort(key=lambda v: (v["date"], v["slot"]))
+    elif view == "attention":
+        out = [v for v in out if v["flags"] and v["status"] != "cancelled"]
+        out.sort(key=lambda v: (v["date"], v["slot"]))
+    elif view == "done":
+        out = [v for v in out if v["status"] == "completed"]
+    return {"counts": counts, "visits": out[:200], "as_of": now_iso()}
