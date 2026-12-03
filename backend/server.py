@@ -302,6 +302,13 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             raise HTTPException(400, f"Maximum quantity for {a['name']} is {a.get('max_qty') or 1}")
     settings = await get_settings()
     fee, fee_gst = float(settings.get("platform_fee") or 0), float(settings.get("platform_fee_gst_rate") or 0)
+    credits = await addon_credits(m if is_member else None, body.date)
+    left = credits["remaining"]
+    free_by_addon: dict[str, int] = {}
+    for sel in sorted(body.addons, key=lambda x: -float(eligible[x.id]["price"])):   # the most valuable add-on gets the free credit first
+        n = min(left, sel.qty)
+        if n:
+            free_by_addon[sel.id], left = n, left - n
 
     def price_lines(member: bool) -> list[dict]:
         price = float(service["member_price"]) if member and service.get("member_price") else float(service["price"])
@@ -311,7 +318,11 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             out.append(line(f"Extra {unit}(s) beyond membership", price, body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"]))
         for sel in body.addons:
             a = eligible[sel.id]
-            out.append(line(a["name"], a["price"], sel.qty, a.get("gst_rate", 0), "addon", False, a["id"]))
+            free = free_by_addon.get(sel.id, 0) if member and is_member else 0
+            if free:
+                out.append(line(f"{a['name']} (free with your plan)", a["price"], free, a.get("gst_rate", 0), "addon", True, a["id"]))
+            if sel.qty > free:
+                out.append(line(a["name"], a["price"], sel.qty - free, a.get("gst_rate", 0), "addon", False, a["id"]))
         if not member and fee > 0:
             out.append(line("Platform fee", fee, 1, fee_gst, "platform_fee", False, "platform_fee"))
         return out
@@ -324,6 +335,7 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     return {**q, "recurring": recurring_info(body.frequency), "service": public_service(service), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
             "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units, "is_member": is_member,
+            "free_addons": sum(free_by_addon.values()), "addon_credits": {**credits, "remaining_after": left},
             "member_total": member_total, "member_savings": r2(q["total"] - member_total) if member_total is not None else 0,
             "duration_mins": int(service.get("duration_mins") or 0)}
 
@@ -394,6 +406,9 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
          "payment_status": "pending" if paid_needed else "not_required", "notes": body.notes,
          "idempotency_key": body.idempotency_key, "assigned_to": "", "history": [{"at": now_iso(), "event": "created"}],
          "frequency": body.frequency, "is_member": q["is_member"], "created_at": now_iso()}
+    if q["free_addons"]:
+        b.update({"free_addons": q["free_addons"], "credit_membership_id": (await active_membership(user["id"]))["id"],
+                  "credit_cycle_start": q["addon_credits"]["cycle_start"]})
     if body.series_id:
         await link_occurrence(user, body.series_id, body.date)
         b["series_id"] = body.series_id

@@ -384,6 +384,25 @@ async def membership_view(m: dict) -> dict:
             "next_eligible_visit": "Available now" if remaining > 0 and m["status"] == "active" else f"From {m['end_date']}"}
 
 
+async def addon_credits(m: dict | None, on_date: str | None = None) -> dict:
+    """Free add-ons a plan gives per 30-day cycle (plan.free_addons_per_month, set by the admin). Used = free units on live bookings in that cycle."""
+    none = {"per_month": 0, "used": 0, "remaining": 0, "cycle_start": None}
+    if not m or m.get("status") != "active" or not m.get("plan_id"):
+        return none
+    plan = await db.plans.find_one({"id": m["plan_id"]}, {"_id": 0, "free_addons_per_month": 1}) or {}
+    per = int(plan.get("free_addons_per_month") or 0)
+    if per <= 0:
+        return none
+    start = date.fromisoformat(m["start_date"][:10])
+    day = date.fromisoformat(on_date) if on_date else today_ist()
+    idx = max(0, (day - start).days // 30)
+    cycle_start = (start + timedelta(days=30 * idx)).isoformat()
+    used = 0
+    async for b in db.bookings.find({"credit_membership_id": m["id"], "credit_cycle_start": cycle_start, **active_booking_filter()}, {"free_addons": 1}):
+        used += int(b.get("free_addons") or 0)
+    return {"per_month": per, "used": used, "remaining": max(0, per - used), "cycle_start": cycle_start}
+
+
 # ---------------------------------------------------------------- notifications
 async def notify(user_id: str, ntype: str, title: str, body: str, link: str = "", push: bool = True, dedupe: str | None = None):
     if dedupe and await db.notifications.find_one({"dedupe": dedupe}):

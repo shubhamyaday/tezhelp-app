@@ -125,6 +125,12 @@ class TezAskIn(BaseModel):
 async def tez_message(body: TezAskIn, request: Request, user: dict = Depends(current_user)):
     rate_limit(request, f"tez:{user['id']}", 40, 600)
     mv = await tez_member(user)
+    plan = await db.plans.find_one({"id": mv.get("plan_id")}, {"_id": 0, "tez_daily_limit": 1}) if mv.get("plan_id") else None
+    cap = int((plan or {}).get("tez_daily_limit") or 0)      # 0 = unlimited; the admin sets it per plan
+    if cap:
+        since = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+        if await db.tez_messages.count_documents({"user_id": user["id"], "role": "user", "created_at": {"$gte": since}}) >= cap:
+            raise HTTPException(429, f"You've used today's {cap} Tez message(s) on your plan. Tez is back tomorrow, or upgrade your plan for more.")
     s = await get_settings()
     if body.topic and body.topic in TEZ_TOPICS:
         q, ans, wa = TEZ_TOPICS[body.topic], await tez_answer(user, mv, body.topic), None

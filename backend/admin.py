@@ -234,7 +234,8 @@ FIELDS = {
               "renewal_rule": str, "renewal_window_days": int, "cancel_cutoff_hours": int, "reschedule_cutoff_hours": int,
               "household_bound": bool, "active": bool, "sort": int, "items": list, "commitment_months": int, "billing": str,
               "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list,
-              "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool, "home": dict, "addons_offered": list},
+              "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool, "home": dict, "addons_offered": list,
+              "free_addons_per_month": int, "tez_daily_limit": int},
 }
 REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans": ["name", "price", "duration_days", "visits_per_cycle"]}
 
