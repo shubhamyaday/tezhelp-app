@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +33,29 @@ export default function BookingDetail() {
     try { setB(await api(`/bookings/${id}`)); } catch (e: any) { setError(e.message); }
   }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  // while the visit is live, the partner's arrival, the start code and extra-work requests show up by themselves
+  useEffect(() => {
+    if (!b || !["confirmed", "in_progress"].includes(b.status)) return;
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [b?.status, load]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const approveExtra = async (xid: string) => {
+    setBusy(true);
+    try {
+      const r = await api(`/bookings/${id}/extras/${xid}/approve`, { method: "POST" });
+      const out = await pay(r.payment);
+      if (out.status === "paid") toast("Paid. Your partner can go ahead.");
+      else if (out.status === "failed") toast(out.reason, "error");
+      await load();
+    } catch (e: any) { toast(e.message, "error"); load(); } finally { setBusy(false); }
+  };
+  const declineExtra = async (xid: string) => {
+    try { await api(`/bookings/${id}/extras/${xid}/decline`, { body: { reason: "" } }); toast("Declined"); load(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const newCode = async () => {
+    try { await api(`/bookings/${id}/start-code/new`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); }
+  };
 
   const retryPay = async () => {
     setBusy(true);
@@ -93,7 +116,7 @@ export default function BookingDetail() {
           <Card tone="sage" testID="booking-status-illustration" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <Mascot pose={b.status === "completed" ? "serviceCompleted" : b.status === "in_progress" ? "serviceProgress" : "onTheWay"} size={96} />
             <View style={{ flex: 1, gap: 2 }}>
-              <T v="h3">{b.status === "completed" ? "Visit complete" : b.status === "in_progress" ? "Your home is being cared for" : b.progress === "on_the_way" ? "Your partner is on the way" : "Your visit is today"}</T>
+              <T v="h3">{b.status === "completed" ? "Visit complete" : b.status === "in_progress" ? "Your home is being cared for" : b.progress === "arrived" ? "Your partner has arrived" : b.progress === "on_the_way" ? "Your partner is on the way" : "Your visit is today"}</T>
               <T v="small" color={colors.muted}>{b.status === "completed" ? "Thank you for choosing TezHelp." : b.status === "in_progress" ? "Our professional is working on it now." : `See you at ${fmtSlot(b.slot)}.`}</T>
             </View>
           </Card>
@@ -107,6 +130,29 @@ export default function BookingDetail() {
             </View>
           </Card>
         ) : null}
+        {b.start_code ? (
+          <Card tone="brand" style={{ alignItems: "center", gap: space.sm }} testID="booking-start-code">
+            <T color={colors.onBrand}>{b.assigned_name?.split(" ")[0] || "Your partner"} is at your door. Share this code to start.</T>
+            <T v="display" color={colors.onBrand} style={{ letterSpacing: 8 }}>{b.start_code.locked ? "Locked" : b.start_code.code}</T>
+            <T v="caption" color={colors.onBrand} style={{ opacity: 0.85 }}>Only give it once you've seen their TezHelp ID.</T>
+            {b.start_code.locked ? <Button small variant="secondary" title="Make a new code" onPress={newCode} testID="booking-new-code" /> : null}
+          </Card>
+        ) : null}
+        {(b.extras || []).filter((x: any) => x.status !== "cancelled").map((x: any) => (
+          <Card key={x.id} style={{ gap: space.sm, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border }} testID={`booking-extra-${x.id}`}>
+            <T v="h3">{x.status === "pending_customer" ? "Extra work needs your approval" : "Extra work"}</T>
+            <T v="small" color={colors.muted}>{x.partner_name?.split(" ")[0]} suggests the following{x.note ? `: “${x.note}”` : "."}</T>
+            {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount)} />)}
+            <Row label="GST" value={money(x.gst)} />
+            <Row label="Total" value={money(x.total)} />
+            {x.status === "pending_customer" ? (
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button title={`Approve & pay ${money(x.total)}`} loading={busy} onPress={() => approveExtra(x.id)} style={{ flex: 2 }} testID={`extra-approve-${x.id}`} />
+                <Button variant="outline" title="Decline" onPress={() => declineExtra(x.id)} style={{ flex: 1 }} testID={`extra-decline-${x.id}`} />
+              </View>
+            ) : <T v="small" color={x.status === "paid" ? colors.success : colors.muted}>{x.status === "paid" ? "Approved and paid" : x.status === "declined" ? "You declined this" : x.status === "rejected" ? "Not offered" : x.status}</T>}
+          </Card>
+        ))}
         <PhotoStrip photos={b.photos} testID="booking-photos" />
         {b.status === "completed" ? <ReviewCard bookingId={b.id} /> : null}
         {b.status === "pending_payment" ? (

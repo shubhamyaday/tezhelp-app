@@ -1,20 +1,22 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Platform, ScrollView, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, BACKEND_URL, fmtDate, fmtSlot, loadToken } from "@/src/api";
+import { api, BACKEND_URL, fmtDate, fmtSlot, loadToken, money } from "@/src/api";
 import { PhotoStrip, PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
-import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, T, toast } from "@/src/ui";
+import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, Row, Sheet, T, toast } from "@/src/ui";
 import { uploadForm } from "@/src/utils/upload";
 
 const NEXT: Record<string, { step: string; title: string; icon: string }> = {
   assigned: { step: "on_the_way", title: "I'm on the way", icon: "navigation" },
-  on_the_way: { step: "started", title: "Start job", icon: "play" },
+  on_the_way: { step: "arrived", title: "I've reached the customer's home", icon: "map-pin" },
+  arrived: { step: "started", title: "Start job", icon: "play" },
   started: { step: "completed", title: "Mark job completed", icon: "check" },
 };
+const XSTATUS: Record<string, string> = { pending_admin: "Waiting for TezHelp to approve", pending_customer: "Waiting for the customer", paid: "Approved and paid", declined: "Customer declined", rejected: "Not approved", cancelled: "Cancelled" };
 
 function confirmDone(onYes: () => void) {
   const msg = "Make sure the job is finished and after photos are added.";
@@ -32,6 +34,12 @@ export default function PartnerJob() {
   const [blocked, setBlocked] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [why, setWhy] = useState("");
+  const [otp, setOtp] = useState("");
+  const [xOpen, setXOpen] = useState(false);
+  const [cat, setCat] = useState<any>(null);
+  const [picked, setPicked] = useState<{ kind: string; ref_id: string; qty: number; name: string }[]>([]);
+  const [custom, setCustom] = useState({ name: "", price: "" });
+  const [xNote, setXNote] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -43,10 +51,32 @@ export default function PartnerJob() {
     } catch (e: any) { setError(e.message); }
   }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);   // extras and the customer's reply show up without a refresh
 
   const step = async (s: string) => {
     setBusy(s);
-    try { setJ(await api(`/partner/jobs/${id}/progress`, { body: { step: s } })); toast("Customer updated"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+    try {
+      const out = await api(`/partner/jobs/${id}/progress`, { body: { step: s, otp: s === "started" ? otp.trim() : undefined } });
+      setJ((x: any) => ({ ...x, ...out })); setOtp(""); toast("Customer updated"); load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+
+  const openExtra = async () => {
+    setXOpen(true); setPicked([]); setCustom({ name: "", price: "" }); setXNote("");
+    if (!cat) { try { setCat(await api(`/partner/jobs/${id}/extras/catalogue`)); } catch (e: any) { toast(e.message, "error"); } }
+  };
+  const toggle = (kind: string, ref_id: string, name: string) =>
+    setPicked((p) => (p.some((x) => x.ref_id === ref_id) ? p.filter((x) => x.ref_id !== ref_id) : [...p, { kind, ref_id, qty: 1, name }]));
+  const sendExtra = async () => {
+    const items: any[] = picked.map((x) => ({ kind: x.kind, ref_id: x.ref_id, qty: x.qty }));
+    if (custom.name.trim() && Number(custom.price) > 0) items.push({ kind: "custom", name: custom.name.trim(), price: Number(custom.price), qty: 1 });
+    if (!items.length) { toast("Choose something to add", "error"); return; }
+    setBusy("extra");
+    try { await api(`/partner/jobs/${id}/extras`, { body: { items, note: xNote } }); toast(items.some((i) => i.kind === "custom") ? "Sent to TezHelp for approval" : "Sent to the customer"); setXOpen(false); load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const cancelExtra = async (xid: string) => {
+    try { await api(`/partner/jobs/${id}/extras/${xid}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); }
   };
 
   const accept = async () => {
@@ -89,6 +119,11 @@ export default function PartnerJob() {
   const next = j.status !== "completed" && j.ack !== "pending" ? NEXT[j.progress || "assigned"] : null;
   const tel = j.customer_mobile?.replace(/\s/g, "");
   const future = j.date > new Date().toLocaleDateString("en-CA");
+  const has = (k: string) => (j.photos || []).some((p: any) => p.kind === k);
+  const atDoor = ["arrived", "started"].includes(j.progress || "") && j.status !== "completed";
+  const waiting = (j.extras || []).some((x: any) => ["pending_admin", "pending_customer"].includes(x.status));
+  const blockedBy = next?.step === "started" ? (!has("before") ? "Add a before photo first." : otp.trim().length !== 4 ? "Ask the customer for their 4-digit start code." : j.otp_locked ? "Code locked. Ask the customer to make a new one." : "")
+    : next?.step === "completed" ? (!has("after") ? "Add an after photo first." : waiting ? "Extra work is still waiting for approval." : "") : "";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -140,12 +175,59 @@ export default function PartnerJob() {
           </View>
           {blocked ? <Button small variant="outline" title="Open Settings" onPress={() => Linking.openSettings()} testID="partner-photo-settings" /> : null}
         </Card>
+        {j.progress === "arrived" && j.status !== "completed" ? (
+          <Card style={{ gap: space.sm }} testID="partner-job-otp">
+            <T v="h3">Start code</T>
+            <T v="small" color={colors.muted}>Ask the customer for the 4-digit code shown in their TezHelp app. Take a before photo, then start.</T>
+            <Input label="Customer's code" value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" maxLength={4} testID="partner-otp-input" />
+          </Card>
+        ) : null}
+        {atDoor || (j.extras || []).length ? (
+          <Card style={{ gap: space.sm }} testID="partner-job-extras">
+            <T v="h3">Extra work</T>
+            {(j.extras || []).map((x: any) => (
+              <View key={x.id} style={{ gap: 2, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                {x.lines.map((l: any) => <T key={l.name} v="small">{l.name}{l.qty > 1 ? ` × ${l.qty}` : ""}</T>)}
+                <T v="small" weight="semibold">{money(x.total)} · {XSTATUS[x.status] || x.status}</T>
+                {["pending_admin", "pending_customer"].includes(x.status) ? <Button small variant="ghost" title="Cancel request" onPress={() => cancelExtra(x.id)} style={{ alignSelf: "flex-start" }} /> : null}
+              </View>
+            ))}
+            {atDoor ? <Button small variant="secondary" icon="plus" title="Add extra work or add-on" onPress={openExtra} testID="partner-add-extra" /> : null}
+            <T v="caption" color={colors.muted}>The customer approves and pays in their app before you start any extra work.</T>
+          </Card>
+        ) : null}
+        {j.status === "completed" && j.review ? (
+          <Card style={{ gap: 2 }} testID="partner-job-rating"><T v="h3">Customer rating: {j.review.rating} / 5</T>{j.review.comment ? <T v="small" color={colors.muted}>“{j.review.comment}”</T> : null}</Card>
+        ) : null}
+        {next && !future && blockedBy ? <T v="small" color={colors.muted} style={{ textAlign: "center" }} testID="partner-step-hint">{blockedBy}</T> : null}
         {next && future ? (
           <T v="small" color={colors.muted} style={{ textAlign: "center" }} testID="partner-job-future">You can start this job on {fmtDate(j.date)}.</T>
-        ) : next ? <Button icon={next.icon as any} title={next.title} loading={busy === next.step} onPress={() => (next.step === "completed" ? confirmDone(() => step("completed")) : step(next.step))} testID="partner-next-step" /> : j.status !== "completed" ? null : (
+        ) : next ? <Button icon={next.icon as any} title={next.title} loading={busy === next.step} disabled={!!blockedBy} onPress={() => (next.step === "completed" ? confirmDone(() => step("completed")) : step(next.step))} testID="partner-next-step" /> : j.status !== "completed" ? null : (
           <T v="small" color={colors.success} style={{ textAlign: "center" }} testID="partner-job-done">Job completed. Great work!</T>
         )}
       </ScrollView>
+      <Sheet visible={xOpen} onClose={() => setXOpen(false)} title="Add extra work" testID="partner-extra-sheet">
+        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: space.md }}>
+          {!cat ? <Loading /> : (
+            <>
+              <T v="label" color={colors.muted}>SERVICES</T>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                {cat.services.map((s: any) => <Chip key={s.id} label={`${s.name} · ${money(s.price)}`} selected={picked.some((x) => x.ref_id === s.id)} onPress={() => toggle("service", s.id, s.name)} />)}
+              </View>
+              <T v="label" color={colors.muted}>ADD-ONS</T>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                {cat.addons.map((a: any) => <Chip key={a.id} label={`${a.name} · ${money(a.price)}`} selected={picked.some((x) => x.ref_id === a.id)} onPress={() => toggle("addon", a.id, a.name)} />)}
+              </View>
+              <T v="label" color={colors.muted}>SOMETHING NOT LISTED</T>
+              <Input label="What needs doing?" value={custom.name} onChangeText={(v) => setCustom({ ...custom, name: v })} maxLength={80} testID="partner-extra-custom-name" />
+              <Input label={`Price in ₹ before GST (up to ${money(cat.max_custom_price)})`} value={custom.price} onChangeText={(v) => setCustom({ ...custom, price: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" testID="partner-extra-custom-price" />
+              <T v="caption" color={colors.muted}>Anything not on the list is checked by TezHelp first, then the customer approves it.</T>
+              <Input label="Note for the customer (optional)" value={xNote} onChangeText={setXNote} maxLength={300} />
+            </>
+          )}
+        </ScrollView>
+        <Button title="Send for approval" loading={busy === "extra"} onPress={sendExtra} testID="partner-extra-send" />
+      </Sheet>
     </View>
   );
 }

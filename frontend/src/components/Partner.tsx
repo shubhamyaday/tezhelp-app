@@ -6,7 +6,7 @@ import { fileUrl } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { Icon, T } from "@/src/ui";
 
-export const PROGRESS_LABEL: Record<string, string> = { assigned: "Partner assigned", on_the_way: "On the way", started: "In progress", completed: "Completed" };
+export const PROGRESS_LABEL: Record<string, string> = { assigned: "Partner assigned", on_the_way: "On the way", arrived: "Arrived", started: "In progress", completed: "Completed" };
 
 export function Avatar({ url, size = 44 }: { url?: string; size?: number }) {
   const { colors } = useTheme();

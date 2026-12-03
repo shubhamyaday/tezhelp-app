@@ -29,15 +29,24 @@ export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean
   const [resched, setResched] = useState(false);
   const [nd, setNd] = useState<{ date?: string; slot?: string }>({});
   const [busy, setBusy] = useState("");
+  const [extras, setExtras] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const x = await api(`/admin/bookings/${id}`); setB(x); setAssign(x.assigned_to || ""); setNote(x.admin_note || "");
       setPartners(await api(`/admin/bookings/${id}/partners`).catch(() => []));
+      setExtras(await api(`/admin/bookings/${id}/extras`).catch(() => []));
     } catch (e: any) { setError(e.message); }
   }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const decide = async (xid: string, approve: boolean) => {
+    setBusy(`x${xid}`);
+    try { await api(`/admin/booking-extras/${xid}/decision`, { body: { approve } }); toast(approve ? "Sent to the customer" : "Rejected"); load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const XL: Record<string, string> = { pending_admin: "Needs your OK", pending_customer: "Waiting for the customer", paid: "Approved and paid", declined: "Customer declined", rejected: "Rejected by admin", cancelled: "Cancelled by partner" };
 
   const update = async (body: any, key: string) => {
     setBusy(key);
@@ -82,6 +91,25 @@ export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean
             <T v="h3">Needs attention</T>
             <T v="small">{b.needs_admin_reason || "Flagged for review"}</T>
             <Button small variant="secondary" title="Clear flag" loading={busy === "flag"} onPress={async () => { setBusy("flag"); try { await api(`/admin/bookings/${id}/clear-flag`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } }} style={{ alignSelf: "flex-start" }} />
+          </Card>
+        ) : null}
+        {extras.length ? (
+          <Card style={{ gap: space.md }} testID="admin-booking-extras">
+            <T v="h3">Extra work on site</T>
+            {extras.map((x) => (
+              <View key={x.id} style={{ gap: 4, paddingBottom: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount)} />)}
+                <Row label="Total with GST" value={money(x.total)} />
+                {x.note ? <T v="caption" color={colors.muted}>Partner note: {x.note}</T> : null}
+                <Badge label={XL[x.status] || x.status} status={x.status === "pending_admin" ? "paused" : x.status === "paid" ? "completed" : undefined} />
+                {x.status === "pending_admin" ? (
+                  <View style={{ flexDirection: "row", gap: space.sm }}>
+                    <Button small title="Approve for customer" loading={busy === `x${x.id}`} onPress={() => decide(x.id, true)} testID={`admin-extra-approve-${x.id}`} />
+                    <Button small variant="danger" title="Reject" onPress={() => decide(x.id, false)} testID={`admin-extra-reject-${x.id}`} />
+                  </View>
+                ) : null}
+              </View>
+            ))}
           </Card>
         ) : null}
         <Card style={{ gap: space.md }}>

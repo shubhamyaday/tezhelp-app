@@ -11,7 +11,7 @@ import { Badge, Card, Chip, Empty, ErrorView, Icon, Input, Loading, T } from "@/
 
 const VIEWS = [["today", "Today"], ["attention", "Needs attention"], ["upcoming", "Upcoming"], ["done", "Completed"], ["cancelled", "Cancelled"]] as const;
 type Who = "member" | "regular";
-const STEPS = [["assigned", "Assigned"], ["on_the_way", "On the way"], ["started", "Started"], ["completed", "Done"]] as const;
+const STEPS = [["assigned", "Assigned"], ["on_the_way", "On the way"], ["arrived", "At the door"], ["started", "Started"], ["completed", "Done"]] as const;
 const POLL_MS = 20000;
 
 function Count({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
@@ -73,9 +73,13 @@ function VisitCard({ v, on, onPress, who }: { v: any; on: boolean; onPress: () =
         <View style={{ gap: 4 }}>
           <T v="small" weight="semibold">Partner: {v.partner.name}{v.partner.ack === "pending" ? " (not accepted yet)" : v.partner.ack === "declined" ? " (declined)" : ""}</T>
           <Steps no={v.partner.step_no} />
+          {v.partner.step_no >= 3 ? <T v="caption" color={colors.muted}>{v.partner.start_code_used ? "Start code verified" : "Start code not entered yet"} · photos: {v.photos?.before || 0} before, {v.photos?.after || 0} after</T> : null}
         </View>
       ) : v.status === "confirmed" ? <T v="small" color={colors.error} weight="semibold">No partner allocated yet</T> : null}
 
+      {(v.extras || []).map((x: any) => (
+        <T key={x.id} v="small" color={x.status === "pending_admin" ? colors.error : colors.muted}>Extra: {x.names.join(", ")} · {money(x.total)} · {({ pending_admin: "needs your OK", pending_customer: "waiting for customer", paid: "paid", declined: "declined", rejected: "rejected", cancelled: "cancelled" } as any)[x.status] || x.status}</T>
+      ))}
       {v.review ? (
         <View style={{ gap: 2 }}>
           <Stars n={v.review.rating} />
@@ -134,6 +138,7 @@ function VisitsBoard({ tick, who }: { tick: number; who: Who }) {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
           <Count label="Visits today" value={c.today} />
           <Count label="In progress" value={c.in_progress} />
+          <Count label="Extras to approve" value={c.extras_waiting_admin} warn={c.extras_waiting_admin > 0} />
           <Count label="No partner yet" value={c.unassigned} warn={c.unassigned > 0} />
           <Count label="Awaiting accept" value={c.awaiting_accept} warn={c.awaiting_accept > 0} />
           {who === "regular" ? <Count label="Payment due" value={c.payment_due} warn={c.payment_due > 0} /> : null}
