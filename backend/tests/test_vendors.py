@@ -266,6 +266,10 @@ async def test_done_confirm_feedback_and_redo_window(db):
     with pytest.raises(HTTPException):                                         # someone else can't touch the job
         await VD.give_feedback(la, VD.FeedbackIn(rating=1), STRANGER)
     assert (await VD.vendor_stats(a["id"]))["rating"] == 4.0
+    with pytest.raises(HTTPException) as e:                                    # Tez has to look at it first
+        await VD.request_redo(la, VD.RedoIn(reason="Still not cooling in the corner"), CUST)
+    assert e.value.status_code == 409
+    await db.vendor_leads.update_one({"id": la}, {"$set": {"warranty": {"status": "triage", "issue_label": "Not cooling"}}})
     r = await VD.request_redo(la, VD.RedoIn(reason="Still not cooling in the corner"), CUST)
     assert r["status"] == "redo_requested"
     lead_view = await VD.my_lead(la, a)
@@ -274,7 +278,7 @@ async def test_done_confirm_feedback_and_redo_window(db):
     assert (await db.vendor_leads.find_one({"id": la}))["status"] == "work_done"
     assert (await VD.vendor_stats(a["id"]))["redo_rate"] == 100
     # after 24 hours the window is closed
-    await db.vendor_leads.update_one({"id": la}, {"$set": {"done_at": "2026-01-01T00:00:00Z"}})
+    await db.vendor_leads.update_one({"id": la}, {"$set": {"done_at": "2026-01-01T00:00:00Z", "warranty": {"status": "triage"}}})
     with pytest.raises(HTTPException) as e:
         await VD.request_redo(la, VD.RedoIn(reason="Too late to ask now"), CUST)
     assert e.value.status_code == 410
