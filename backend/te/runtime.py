@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
+from fastapi import HTTPException
+
 from pymongo import ASCENDING, DESCENDING
 
 from .agent.conversations import ConversationStore
@@ -182,16 +184,22 @@ def get_runtime() -> Runtime:
 class VendorBridge:
     quotes: object          # async (customer_id, request_id) -> dict
     propose_time: object    # async (customer_id, lead_id, date, time) -> dict
+    slots: object = None    # async (customer_id, lead_id) -> dict   open visit slots from the vendor's calendar
+    message: object = None  # async (customer_id, lead_id, text) -> dict   Tez writes to the vendor
 
 
 def _vendor_wiring(core):
     """Onboarded, verified vendors are the only non-in-house offer. Tez asks them for quotes itself and follows the job through."""
     def mods():
         try:
-            from backend import vendors as V, vendor_agent as A, vendor_ops as VO
+            from backend import vendors as V, vendor_agent as A, vendor_ops as VO, vendor_calendar as VC, vendor_chat as VM
         except ModuleNotFoundError:
-            import vendors as V, vendor_agent as A, vendor_ops as VO
+            import vendors as V, vendor_agent as A, vendor_ops as VO, vendor_calendar as VC, vendor_chat as VM
+        VC.db = VM.db = core.db
+        mods.extra = (VC, VM)
         return V, A, VO
+
+    mods.extra = None
 
     async def offered():
         V, _, _ = mods()
@@ -221,7 +229,11 @@ def _vendor_wiring(core):
         data = await V.my_quotes(rid, user)
         slim = lambda c: {k: c.get(k) for k in ("lead_id", "vendor_name", "price_inr", "scope_included", "scope_excluded", "available_from", "valid_until", "expired", "tags", "stats")}
         job = data.get("job")
-        return {"quotes": [slim(c) for c in data["quotes"]], "recommended_lead_id": data["recommended"], "why": data["reasons"], "still_waiting_on_vendors": data["waiting"],
+        _, _, _ = mods()
+        VM = mods.extra[1]
+        leads = [c["lead_id"] for c in data["quotes"]] + ([job["lead_id"]] if job else [])
+        msgs = {lid: (await VM.thread(lid, 8)) for lid in leads}
+        return {"vendor_messages": {k: v for k, v in msgs.items() if v}, "quotes": [slim(c) for c in data["quotes"]], "recommended_lead_id": data["recommended"], "why": data["reasons"], "still_waiting_on_vendors": data["waiting"],
                 "job": ({k: job.get(k) for k in ("lead_id", "status", "vendor_name", "price_inr", "paid", "schedule", "proposal", "progress", "done_at", "can_confirm")} if job else None),
                 "how_to_book": "The customer reviews and pays the quote they pick in the app (Quotes on the request). Tez cannot pay."}
 
@@ -232,7 +244,25 @@ def _vendor_wiring(core):
         s = await VO.propose(lead, VO.SlotIn(date=d, time=t), "customer")
         return {"proposed": True, "visit": s, "note": "Sent to the vendor; the visit is fixed once they accept."}
 
-    return offered, dispatch, VendorBridge(quotes, propose_time)
+    async def slots(cid, lid):
+        V, _, _ = mods()
+        VC = mods.extra[0]
+        user = await core.db.users.find_one({"id": cid}, {"_id": 0})
+        lead = await V._my_job(lid, user)
+        s = await VC.open_slots(lead["vendor_id"], 10, exclude_lead=lid)
+        return {"restricted": s is not None, "open_days": s if s is not None else [], "note": "restricted=false means the provider has not published hours; any reasonable time can be proposed."}
+
+    async def message(cid, lid, text):
+        V, _, _ = mods()
+        VM = mods.extra[1]
+        user = await core.db.users.find_one({"id": cid}, {"_id": 0})
+        lead = await core.db.vendor_leads.find_one({"id": lid})
+        if not lead:
+            raise HTTPException(404, "Not found")
+        await V._my_request(lead["request_id"], user)
+        return {"sent": await VM.post(lead, "tez", text, "Tez")}
+
+    return offered, dispatch, VendorBridge(quotes, propose_time, slots, message)
 
 
 def _real_bridge(core) -> BookingBridge:

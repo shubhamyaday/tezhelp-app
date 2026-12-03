@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
+import MessageThread from "@/src/components/MessageThread";
 import SchedulePicker from "@/src/components/SchedulePicker";
 import { LEAD_LABEL } from "@/src/components/VendorHome";
 import { useT } from "@/src/i18n";
@@ -160,6 +161,7 @@ export default function VendorLead() {
             {picking ? <SchedulePicker busy={busy === "sch"} onPick={(date, time) => post("sch", "schedule", { date, time }, "Sent to the customer")} /> : <Button small variant="secondary" title={l.job?.schedule ? "Ask to reschedule" : "Propose a time"} onPress={() => setPicking(true)} testID="vendor-schedule-open" style={{ alignSelf: "flex-start" }} />}
           </Card>
         ) : null}
+        {!["declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status) ? <MessageThread path={`/vendor/leads/${l.id}/messages`} me="vendor" title={t("Messages")} hint={t("Tez and the customer can write to you here. You get a notification for every message.")} /> : null}
         {won && l.job?.needs_otp ? (
           <Card style={{ gap: space.md }} testID="vendor-otp-card">
             <T v="h3">{t("Start the job")}</T>

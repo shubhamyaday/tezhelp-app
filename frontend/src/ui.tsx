@@ -192,8 +192,8 @@ export function Badge({ status, label, testID }: { status?: string; label?: stri
   const [text, tone] = STATUS[status || ""] || [label || status || "", "info"];
   const c = (colors as any)[tone];
   return (
-    <View testID={testID} style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary }}>
-      <T v="caption" weight="bold" color={c}>{((label || text) as string).replace(/^./, (ch) => ch.toUpperCase())}</T>
+    <View testID={testID} style={{ alignSelf: "flex-start", maxWidth: "100%", flexShrink: 1, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary }}>
+      <T v="caption" weight="bold" color={c} numberOfLines={2}>{((label || text) as string).replace(/^./, (ch) => ch.toUpperCase())}</T>
     </View>
   );
 }

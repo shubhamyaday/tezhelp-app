@@ -4,7 +4,8 @@ from pathlib import Path
 
 FE = Path(__file__).resolve().parents[2] / "frontend"
 FILES = ["app/partner/index.tsx", "app/partner/job/[id].tsx", "app/partner/lead/[id].tsx", "src/components/Partner.tsx",
-         "src/components/PartnerEarnings.tsx", "src/components/VendorHome.tsx", "src/components/CrewTab.tsx", "src/components/LanguageSwitch.tsx"]
+         "src/components/PartnerEarnings.tsx", "src/components/VendorHome.tsx", "src/components/CrewTab.tsx", "src/components/LanguageSwitch.tsx",
+         "src/components/VendorCalendar.tsx", "src/components/MessageThread.tsx"]
 CALL = re.compile(r'\b(?:t|tr|mark)\(\s*"((?:[^"\\]|\\.)*)"')
 PH = lambda s: sorted(re.findall(r"\{\w+\}", s))
 

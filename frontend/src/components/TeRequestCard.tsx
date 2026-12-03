@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
-import { TeRequest, prettyCategory } from "@/src/te/types";
+import { TeRequest, friendlyDescription, prettyCategory } from "@/src/te/types";
 import { radius, space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Input, Sheet, T, toast } from "@/src/ui";
 
@@ -46,9 +46,9 @@ export function TeRequestCard({ request, onChange }: { request: TeRequest; onCha
         <T v="caption" color={colors.muted} style={{ flex: 1 }}>{r.request_id}</T>
         {r.urgency === "urgent" ? <Badge label="Urgent" status="cancelled" /> : null}
       </View>
-      <Badge label={r.status_label} />
       <T v="h3">{prettyCategory(r.subcategory || r.category)}</T>
-      <T color={colors.muted}>{r.description}</T>
+      <Badge label={r.status_label} />
+      <T color={colors.muted}>{friendlyDescription(r.description)}</T>
       {r.preferred_time ? <T v="small" color={colors.muted}>Preferred time: {r.preferred_time}</T> : null}
       {r.exploratory ? (
         <View style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.warningSoft }}>

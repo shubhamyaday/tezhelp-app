@@ -30,4 +30,42 @@ export type TeChatResponse = {
 export type TeTranscriptEntry = { role: "user" | "assistant"; text: string; at?: string };
 
 export const newMessageId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-export const prettyCategory = (c?: string | null) => (c || "").replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
+const ACRONYMS = new Set(["ac", "tv", "ro", "ups", "cctv", "led", "wifi", "ev", "gst", "id"]);
+export const prettyCategory = (c?: string | null) =>
+  (c || "").replace(/_/g, " ").trim().split(/\s+/).filter(Boolean)
+    .map((w, i) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(" ");
+
+/** Short chip text and group for the My requests list. The full sentence stays in `status_label` on the detail view. */
+export type RequestGroup = "action" | "active" | "done";
+export const REQUEST_STATUS: Record<string, { label: string; group: RequestGroup; tone: "warning" | "info" | "success" | "muted" | "danger" }> = {
+  submitted: { label: "Sent to team", group: "active", tone: "info" },
+  under_review: { label: "Being reviewed", group: "active", tone: "info" },
+  clarification_required: { label: "Needs your reply", group: "action", tone: "warning" },
+  sourcing: { label: "Finding a provider", group: "active", tone: "info" },
+  quote_pending: { label: "Getting quotes", group: "active", tone: "info" },
+  proposal_ready: { label: "Proposal ready", group: "action", tone: "warning" },
+  awaiting_customer_approval: { label: "Approve to go ahead", group: "action", tone: "warning" },
+  approved: { label: "Approved", group: "active", tone: "success" },
+  payment_pending: { label: "Payment due", group: "action", tone: "warning" },
+  confirmed: { label: "Confirmed", group: "active", tone: "success" },
+  scheduled: { label: "Scheduled", group: "active", tone: "success" },
+  in_progress: { label: "In progress", group: "active", tone: "success" },
+  completed: { label: "Completed", group: "done", tone: "success" },
+  issue_reported: { label: "Issue reported", group: "active", tone: "danger" },
+  resolution_in_progress: { label: "Fixing the issue", group: "active", tone: "warning" },
+  resolved: { label: "Resolved", group: "done", tone: "success" },
+  cancelled: { label: "Cancelled", group: "done", tone: "muted" },
+  unable_to_fulfill: { label: "Couldn't be arranged", group: "done", tone: "muted" },
+  closed: { label: "Closed", group: "done", tone: "muted" },
+};
+export const requestStatus = (s: string, fallback?: string) => REQUEST_STATUS[s] || { label: fallback || s, group: "active" as RequestGroup, tone: "info" as const };
+
+/** Tez writes the description for the team in the third person ("Customer wants..."). Show it to the customer in plain words. */
+export const friendlyDescription = (d?: string | null) => {
+  const t = (d || "").trim()
+    .replace(/^the customer('s)?\s+/i, (_m, p) => (p ? "Your " : "You "))
+    .replace(/^customer('s)?\s+/i, (_m, p) => (p ? "Your " : "You "))
+    .replace(/^You (wants|needs|asked|would like|is asking)/i, (_m, v) => ({ wants: "You want", needs: "You need", asked: "You asked", "would like": "You would like", "is asking": "You are asking" } as any)[v.toLowerCase()] || "You want")
+    .replace(/^You wants a person to /i, "You want someone to ");
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+};

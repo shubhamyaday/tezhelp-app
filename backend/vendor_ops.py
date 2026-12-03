@@ -90,6 +90,14 @@ async def propose(lead: dict, body: SlotIn, by: str) -> dict:
         raise HTTPException(400, "Pick a time within the next 30 days")
     if lead.get("schedule") and int(lead.get("reschedules", 0)) >= pol["max_reschedules"]:
         raise HTTPException(409, "This job has been rescheduled the maximum number of times. Please contact TezHelp.")
+    if by == "customer":                                   # the vendor's calendar decides which times can be asked for
+        try:
+            from backend import vendor_calendar as VC
+        except ModuleNotFoundError:
+            import vendor_calendar as VC
+        VC.db = db
+        if not await VC.slot_ok(lead["vendor_id"], body.date, body.time, exclude_lead=lead["id"]):
+            raise HTTPException(409, "The provider isn't free at that time. Pick one of their open slots.")
     await db.vendor_leads.update_one({"id": lead["id"]}, {"$set": {"schedule_proposal": s}})
     first = not lead.get("schedule")
     await V.log_event(lead["request_id"], by, "schedule_proposed", f"{'Customer' if by == 'customer' else 'Vendor'} proposed {_label(s)}", lead["id"], customer_visible=True)

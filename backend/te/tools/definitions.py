@@ -200,6 +200,27 @@ async def propose_visit_time(ctx: ToolContext, a: ProposeVisitTimeIn) -> dict:
     return await ctx.services.vendor.propose_time(ctx.principal.customer_id, a.lead_id, a.visit_date.isoformat(), a.time)
 
 
+class GetVendorSlotsIn(_In):
+    lead_id: str = Field(min_length=4, max_length=60, description="job.lead_id from get_vendor_quotes (a booked job).")
+
+
+async def get_vendor_slots(ctx: ToolContext, a: GetVendorSlotsIn) -> dict:
+    if ctx.services.vendor is None:
+        raise DomainError("vendors_unavailable", "Scheduling is not available.")
+    return await ctx.services.vendor.slots(ctx.principal.customer_id, a.lead_id)
+
+
+class MessageVendorIn(_In):
+    lead_id: str = Field(min_length=4, max_length=60, description="lead_id of a quote or booked job from get_vendor_quotes.")
+    text: str = Field(min_length=2, max_length=500, description="What to tell the vendor, in plain words. No phone numbers or e-mail addresses.")
+
+
+async def message_vendor(ctx: ToolContext, a: MessageVendorIn) -> dict:
+    if ctx.services.vendor is None:
+        raise DomainError("vendors_unavailable", "Messaging is not available.")
+    return await ctx.services.vendor.message(ctx.principal.customer_id, a.lead_id, a.text)
+
+
 # ------------------------------------------------------------------ create_care_reminder
 class CreateCareReminderIn(_In):
     home_id: str | None = None
@@ -312,6 +333,13 @@ def build_registry(services: Services) -> ToolRegistry:
          "For a request handled by an onboarded vendor: the real quotes (price, scope, rating, completion rate), TezHelp's recommendation, and once the customer has paid, the job "
          "(status, visit time, progress). Quotes come only from verified vendors on TezHelp. Read prices exactly as returned.",
          GetVendorQuotesIn, get_vendor_quotes, False),
+        ("get_vendor_slots",
+         "The visit times a booked vendor has open (from their own calendar, with jobs and blocked time already removed). Use before propose_visit_time and offer the customer real times only.",
+         GetVendorSlotsIn, get_vendor_slots, False),
+        ("message_vendor",
+         "Send a message to a vendor on the customer's behalf (access details, a question about scope, a change). The vendor gets it in the app and by push. "
+         "Never invent facts or promise prices; share only what the customer told you. Replies appear in get_vendor_quotes under vendor_messages.",
+         MessageVendorIn, message_vendor, True),
         ("propose_visit_time",
          "Once a vendor job is booked (customer paid), propose the visit date and time the customer asked for to the vendor on their behalf. "
          "The visit is only fixed when the vendor accepts; say 'proposed', not 'scheduled'.",

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api, fmtDate, fmtDateTime } from "@/src/api";
+import MessageThread from "@/src/components/MessageThread";
 import SchedulePicker from "@/src/components/SchedulePicker";
 import { PhotoStrip } from "@/src/components/Partner";
 import { Stars } from "@/src/components/ReviewCard";
@@ -217,9 +218,11 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
               </View>
             ) : <T color={colors.muted}>You proposed {fmtWindow(job.proposal)}. Waiting for {job.vendor_name} to confirm.</T>
           ) : null}
-          {picking ? <SchedulePicker busy={busy === "sch"} onPick={(date, time) => call("sch", "schedule", { date, time }, "Sent to your provider")} /> : <Button small variant="secondary" title={job.schedule ? "Ask to reschedule" : "Suggest a time"} onPress={() => setPicking(true)} testID="job-schedule-open" style={{ alignSelf: "flex-start" }} />}
+          {picking ? <SchedulePicker slotsPath={`/te/jobs/${job.lead_id}/slots`} busy={busy === "sch"} onPick={(date, time) => call("sch", "schedule", { date, time }, "Sent to your provider")} /> : <Button small variant="secondary" title={job.schedule ? "Ask to reschedule" : "Suggest a time"} onPress={() => setPicking(true)} testID="job-schedule-open" style={{ alignSelf: "flex-start" }} />}
         </Card>
       ) : null}
+
+      {["won", "started", "redo_requested", "work_done"].includes(job.status) ? <MessageThread path={`/te/leads/${job.lead_id}/messages`} me="customer" title="Message your provider" hint="Tez can also pass your details on for you. Replies show here." /> : null}
 
       {job.status === "won" ? (
         <Card tone="sage" style={{ gap: space.sm, alignItems: "center" }} testID="job-otp-card">

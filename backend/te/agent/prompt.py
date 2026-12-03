@@ -63,7 +63,8 @@ Only if they ask, create a request (category = short slug) and say it is explora
 suggest or name any business that a tool did not return. When get_service_catalogue shows a service with fulfilment vendor_network, create_request: Tez \
 automatically asks the verified vendors for quotes (vendors_asked_for_quotes says how many). You manage it for the customer end to end: use get_vendor_quotes to \
 report quotes in your own words with the exact prices, scope and the recommendation; tell them to tap the quote they want in the app and pay (you cannot pay). \
-After they have paid and the job exists, you can propose_visit_time for the date and time they ask for, check progress with get_vendor_quotes, and keep them updated \
+After they have paid and the job exists, offer real times with get_vendor_slots (the vendor's own calendar), then propose_visit_time for the one they pick; use message_vendor \
+to pass on access details or questions, and read the vendor's replies in get_vendor_quotes (vendor_messages) and relay them, check progress with get_vendor_quotes, and keep them updated \
 until the work is done and they confirm. If no vendor is onboarded for that service, say so plainly; nothing else is offered.
 - Status questions: always call get_request_status; report the real status and the next step in your own words.
 - Cancelling, changing a confirmed job, refunds, disputes: you cannot do these. Use escalate_to_operations (requires cancellation_help or complaint) \

@@ -7,6 +7,7 @@ import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { Avatar } from "@/src/components/Partner";
 import { mark, useT } from "@/src/i18n";
 import { space, useTheme } from "@/src/theme";
+import VendorCalendar from "@/src/components/VendorCalendar";
 import CrewTab from "@/src/components/CrewTab";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
 
@@ -37,7 +38,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"new" | "quoted" | "jobs" | "crew" | "earn">("new");
+  const [tab, setTab] = useState<"new" | "quoted" | "jobs" | "calendar" | "crew" | "earn">("new");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => { setError(""); try { setData(await api("/vendor/leads")); } catch (e: any) { setError(e.message); } }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -48,7 +49,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
     quoted: leads.filter((l) => ["quoted", "declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status)),
     jobs: leads.filter((l) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status)),
   };
-  const list = tab === "earn" || tab === "crew" ? [] : groups[tab];
+  const list = tab === "earn" || tab === "crew" || tab === "calendar" ? [] : groups[tab];
   const v = me?.vendor || {};
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -76,10 +77,11 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
           <Chip label={t("New ({n})", { n: groups.new.length })} selected={tab === "new"} onPress={() => setTab("new")} testID="vendor-tab-new" />
           <Chip label={t("Quoted ({n})", { n: groups.quoted.length })} selected={tab === "quoted"} onPress={() => setTab("quoted")} testID="vendor-tab-quoted" />
           <Chip label={t("My jobs ({n})", { n: groups.jobs.length })} selected={tab === "jobs"} onPress={() => setTab("jobs")} testID="vendor-tab-jobs" />
+          <Chip label={t("Calendar")} selected={tab === "calendar"} onPress={() => setTab("calendar")} testID="vendor-tab-calendar" />
           <Chip label={t("My crew")} selected={tab === "crew"} onPress={() => setTab("crew")} testID="vendor-tab-crew" />
           <Chip label={t("Earnings")} selected={tab === "earn"} onPress={() => setTab("earn")} testID="vendor-tab-earn" />
         </View>
-        {tab === "earn" ? <Earnings /> : tab === "crew" ? <CrewTab verified={!!data?.verified} /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
+        {tab === "earn" ? <Earnings /> : tab === "calendar" ? <VendorCalendar /> : tab === "crew" ? <CrewTab verified={!!data?.verified} /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
           <Empty icon={tab === "jobs" ? "briefcase" : "inbox"} title={tab === "new" ? t("No new requests") : tab === "quoted" ? t("No quotes yet") : t("No jobs yet")}
             text={tab === "new" ? "When TezHelp has a customer request that fits your services, it shows up here." : tab === "quoted" ? "Quotes you've sent show here until TezHelp picks a provider." : "Jobs you win show here with the customer's details."} />
         )}
