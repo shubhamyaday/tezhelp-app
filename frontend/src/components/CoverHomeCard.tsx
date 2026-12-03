@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
-import { api, money } from "@/src/api";
+import { api, money, unitName } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
@@ -26,7 +26,7 @@ export default function CoverHomeCard({ testID = "cover-home-card" }: { testID?:
   if (!s) return null;
   const key = freq || data.default_frequency;
   const opt = s.options.find((o: any) => o.frequency === key) || s.options[0];
-  const plural = (n: number) => (n === 1 ? s.unit_label : `${s.unit_label}s`);
+  const plural = (n: number) => (n === 1 ? unitName(s.unit_label) : `${unitName(s.unit_label)}s`);
   const pack = !isMember ? s.pack : null;
   const go = () => router.push((pack
     ? { pathname: "/membership/choose", params: { plan: pack.id, units: String(s.home_units), freq: opt.frequency } }
@@ -60,7 +60,7 @@ export default function CoverHomeCard({ testID = "cover-home-card" }: { testID?:
       ) : (
         <>
           <T v="h2">{money(opt.monthly_total)}<T v="small" color={colors.muted}> /month · incl. GST</T></T>
-          <T v="caption" color={colors.muted}>{`${money(opt.per_unit_visit_ex_gst)} + GST per ${s.unit_label} per visit. Cancel anytime before the next billing date.`}</T>
+          <T v="caption" color={colors.muted}>{`${money(opt.per_unit_visit_ex_gst)} + GST per ${unitName(s.unit_label)} per visit. Cancel anytime before the next billing date.`}</T>
         </>
       )}
       <Button title={pack ? `Choose ${pack.name}` : isMember ? "Customise my plan" : "See my plan"} onPress={go} testID={`${testID}-go`} />

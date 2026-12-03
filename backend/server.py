@@ -164,7 +164,7 @@ async def catalog_plans():
         p["customizable_units"] = [{"service_id": e["service_id"], "name": e["name"], "unit_label": e.get("unit_label") or "unit", "kind": unit_kind(full[e["service_id"]]),
                                     "covered_units": e["units_per_visit"], "covered_visits_per_month": e["visits_per_month"],
                                     "max_units": int(full[e["service_id"]].get("max_units") or 10)}
-                                   for e in p["quote"]["entitlements"] if e["service_id"] in full and unit_kind(full[e["service_id"]]) in ("bathrooms", "kitchens")]
+                                   for e in p["quote"]["entitlements"] if e["service_id"] in full and unit_kind(full[e["service_id"]]) in ("bathrooms", "kitchens", "rooms")]
         p["extras_frequencies"] = freqs
         p["included_services"] = [{"id": i, "name": svc.get(i, "Service")} for i in p.get("included_service_ids", [])]
         p["gst_amount"] = p["quote"]["gst"]

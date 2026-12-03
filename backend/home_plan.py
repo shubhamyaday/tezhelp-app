@@ -84,8 +84,16 @@ def unit_price(service: dict, card: dict, freq_key: str) -> float:
     if base in (None, "", 0):
         base = float(service["price"]) * (1 - card["member_discount_pct"] / 100)
     price = float(base) * (1 - card["frequencies"][freq_key]["discount_pct"] / 100)
-    floor = float(card.get("min_unit_price") or 0)
-    return max(price, min(floor, float(service["price"]))) if floor else price
+    return max(price, unit_floor(service, float(card.get("min_unit_price") or 0)))
+
+
+def unit_floor(service: dict, global_floor: float) -> float:
+    """Lowest ex-GST price per unit-visit after discounts. A service can set its own (0 = none). The shared floor only guards services whose
+    list price is above it, so a low-priced service (Home Reset at 129) keeps its member price."""
+    own = service.get("min_unit_price")
+    if own not in (None, ""):
+        return float(own)
+    return global_floor if float(service.get("price") or 0) > global_floor else 0.0
 
 
 def pseudo_membership(ents: list) -> dict:

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
-import { api, money, newKey } from "@/src/api";
+import { api, money, newKey, unitName } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
@@ -107,14 +107,14 @@ export default function ChooseMembership() {
           {(pick.customizable_units || []).length ? (
             <Card style={{ gap: space.md }} testID="choose-fit">
               <T v="h3">Fit it to your home</T>
-              <T v="small" color={colors.muted}>{pick.name} covers {(pick.customizable_units || []).map((u: any) => `${u.covered_units} ${u.unit_label}${u.covered_units === 1 ? "" : "s"}`).join(" and ")}. Add the rest of your home at member rates. It is all collected in one payment.</T>
+              <T v="small" color={colors.muted}>{pick.name} covers {(pick.customizable_units || []).map((u: any) => `${u.covered_units} ${unitName(u.unit_label)}${u.covered_units === 1 ? "" : "s"}`).join(" and ")}. Add the rest of your home at member rates. It is all collected in one payment.</T>
               {(pick.customizable_units || []).map((u: any) => {
                 const f = fit[u.service_id] || { units: u.covered_units, freq: "monthly" };
                 const set = (patch: any) => setFit({ ...fit, [u.service_id]: { ...f, ...patch } });
                 return (
                   <View key={u.service_id} style={{ gap: space.sm }}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                      <T weight="semibold" style={{ flex: 1 }}>{u.name} · {f.units} {u.unit_label}{f.units === 1 ? "" : "s"}</T>
+                      <T weight="semibold" style={{ flex: 1 }}>{u.name} · {f.units} {unitName(u.unit_label)}{f.units === 1 ? "" : "s"}</T>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
                         <Button small variant="outline" title="−" disabled={f.units <= u.covered_units} onPress={() => set({ units: f.units - 1 })} testID={`fit-minus-${u.service_id}`} />
                         <T v="h3">{f.units}</T>

@@ -226,7 +226,7 @@ FIELDS = {
     "services": {"name": str, "description": str, "category": str, "price": float, "gst_rate": float, "duration_mins": int,
                  "image_url": str, "includes": list, "instructions": str, "active": bool, "one_time_enabled": bool,
                  "min_lead_hours": int, "slot_capacity": int, "available_weekdays": list, "blocked_dates": list,
-                 "unit_label": str, "sort": int, "min_units": int, "max_units": int, "member_price": float, "coming_soon": bool, "allow_repeat": bool},
+                 "unit_label": str, "sort": int, "min_units": int, "max_units": int, "member_price": float, "coming_soon": bool, "allow_repeat": bool, "min_unit_price": float},
     "addons": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_mins": int, "max_qty": int,
                "service_ids": list, "plan_ids": list, "member_only": bool, "active": bool, "sort": int},
     "plans": {"name": str, "description": str, "price": float, "gst_rate": float, "duration_days": int, "billing_label": str,

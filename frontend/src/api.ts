@@ -98,3 +98,6 @@ export function toE164(raw: string) {
   if (s.startsWith("+")) return s;
   return "+91" + s.replace(/^0/, "").replace(/^91(?=\d{10}$)/, "");
 }
+
+/** "per bathroom" -> "bathroom": service unit labels are written for price lines, we also need them in sentences. */
+export const unitName = (label?: string) => String(label || "unit").replace(/^per\s+/i, "");

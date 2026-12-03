@@ -92,3 +92,19 @@ async def test_card_price_matches_checkout_price(db):
     for o in s["options"]:
         q = await ME.quote_membership("hc", None, x(3, o["frequency"]))
         assert q["due_today"] == pytest.approx(o["with_pack_total"], abs=0.1)
+
+
+async def test_home_reset_rooms_can_be_fitted_and_keep_the_member_price(db):
+    await db.services.insert_one({"id": "reset", "name": "Home Reset", "price": 129, "member_price": 99, "gst_rate": 18, "unit_label": "room",
+                                  "active": True, "max_units": 8, "sort": 3})
+    await db.plans.update_one({"id": "hc"}, {"$push": {"items": {"service_id": "reset", "units": 1, "visits_per_month": 1}}})
+    cu = {u["service_id"]: u for u in (await S.catalog_plans())[0]["customizable_units"]}
+    assert cu["reset"]["kind"] == "rooms" and cu["reset"]["covered_units"] == 1 and cu["reset"]["max_units"] == 8
+    q = await ME.quote_membership("hc", None, [ME.ItemIn(service_id="reset", units=3, frequency="monthly")])
+    assert q["subtotal"] == pytest.approx(999 + 2 * 99, abs=0.1)         # the ₹285 floor must not lift a ₹99 room back to list price
+
+
+async def test_service_can_set_its_own_floor(db):
+    await db.services.update_one({"id": "bath"}, {"$set": {"min_unit_price": 310}})
+    q = await ME.quote_membership("hc", None, x(2, "monthly"))
+    assert q["subtotal"] == pytest.approx(999 + 310, abs=0.1)

@@ -101,7 +101,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
                 if ln["already_covered"]:
                     continue
                 amt = r2(ln["monthly_extra_ex_gst"] * pm)
-                lines.append({"name": f"For your home: {ln['name']} · {ln['target_units']} {ln['unit_label']}(s) · {ln['frequency_label']}", "amount": amt})
+                lines.append({"name": f"For your home: {ln['name']} · {ln['target_units']} {str(ln['unit_label']).removeprefix('per ')}(s) · {ln['frequency_label']}", "amount": amt})
                 e = next((e for e in ents if e["service_id"] == ln["service_id"]), None)
                 if e is None:
                     e = {"service_id": ln["service_id"], "name": ln["name"], "unit_label": ln["unit_label"], "units_per_visit": 1, "visits_per_month": 0.0, "visits_total": 0}
@@ -133,6 +133,10 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
         months, billing = config.commitment_months, config.billing
         pm, days = _period(months, billing)
         seen, value = set(), 0.0
+        try:
+            from backend.home_plan import unit_floor
+        except ModuleNotFoundError:
+            from home_plan import unit_floor
         floor, max_pct = float(rules.get("min_unit_price") or 0), 100.0
         for it in config.items:
             s = services.get(it.service_id)
@@ -143,8 +147,9 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
             if it.units > int(s.get("max_units") or rules["max_units"]):
                 raise HTTPException(400, f"Maximum {s.get('max_units') or rules['max_units']} {s.get('unit_label') or 'units'} for {s['name']}")
             seen.add(it.service_id)
-            if floor and s["price"] > 0:
-                max_pct = min(max_pct, max(0.0, (1 - floor / s["price"]) * 100))
+            sf = unit_floor(s, floor)
+            if sf and s["price"] > 0:
+                max_pct = min(max_pct, max(0.0, (1 - sf / s["price"]) * 100))
             vpm = float(freqs[it.frequency]["visits_per_month"])
             monthly = s["price"] * it.units * vpm
             value += monthly

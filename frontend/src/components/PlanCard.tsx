@@ -1,7 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 
-import { money } from "@/src/api";
+import { money, unitName } from "@/src/api";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Icon, T } from "@/src/ui";
 
@@ -40,7 +40,7 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
           <T v="label" color={colors.onSurfaceTertiary}>INCLUDED EVERY MONTH</T>
           {ents.map((e: any) => (
             <View key={e.service_id} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-              <T v="small" style={{ flex: 1 }}>{e.name}{e.units_per_visit > 1 ? ` · ${e.units_per_visit} ${e.unit_label}s` : ""}</T>
+              <T v="small" style={{ flex: 1 }}>{e.name}{e.units_per_visit > 1 ? ` · ${e.units_per_visit} ${unitName(e.unit_label)}s` : ""}</T>
               <T v="small" weight="semibold">{e.visits_total} visit{e.visits_total === 1 ? "" : "s"}</T>
             </View>
           ))}
