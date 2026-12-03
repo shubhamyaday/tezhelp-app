@@ -12,11 +12,13 @@ try:
     from backend.partners import admin_only
     from backend import revenue as R
     from backend.vendor_money import ledger as vendor_ledger
+    from backend import agent_cost as AC
 except ModuleNotFoundError:
     from core import *  # noqa
     from partners import admin_only
     import revenue as R
     from vendor_money import ledger as vendor_ledger
+    import agent_cost as AC
 
 finance_router = APIRouter(prefix="/api")
 CATEGORIES = {"salaries": "Salaries (full-time team)", "marketing": "Marketing and ads", "tech": "Tech, servers and software", "gateway": "Payment gateway fees", "rent": "Rent and utilities",
@@ -101,8 +103,11 @@ async def list_expenses(month: Optional[str] = None, admin: dict = Depends(admin
     for x in rows:
         c = by_cat.setdefault(x["category"], {"category": x["category"], "label": CATEGORIES.get(x["category"], x["category"]), "amount": 0.0, "gst": 0.0})
         c["amount"], c["gst"] = r2(c["amount"] + x["amount"]), r2(c["gst"] + x["gst"])
-    return {"month": month, "rows": rows, "by_category": sorted(by_cat.values(), key=lambda c: -c["amount"]), "total": r2(sum(x["total"] for x in rows)), "excl_gst": r2(sum(x["amount"] for x in rows)),
-            "gst": r2(sum(x["gst"] for x in rows)), "categories": [{"id": k, "label": v} for k, v in CATEGORIES.items()]}
+    agent = r2(sum((await AC.daily(start, end)).values()))
+    if agent:
+        by_cat["agent"] = {"category": "agent", "label": "Agent (AI) credits — automatic", "amount": agent, "gst": 0.0, "auto": True}
+    return {"month": month, "rows": rows, "by_category": sorted(by_cat.values(), key=lambda c: -c["amount"]), "total": r2(sum(x["total"] for x in rows) + agent), "excl_gst": r2(sum(x["amount"] for x in rows) + agent),
+            "agent_credits": agent, "gst": r2(sum(x["gst"] for x in rows)), "categories": [{"id": k, "label": v} for k, v in CATEGORIES.items()]}
 
 
 @finance_router.post("/admin/expenses")
@@ -204,7 +209,11 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
     gross, gst_out, net = tot(inw, "gross"), tot(inw, "gst"), tot(inw, "net")
     vendor_cost, partner_cost = tot(src["vendor"], "partner_cost"), tot(src["visit"], "partner_cost")
     exps = _expense_rows(await _all_expenses(), start, end)
-    opex, input_gst = r2(sum(x["amount"] for x in exps)), r2(sum(x["gst"] for x in exps if x["itc"]))
+    input_gst = r2(sum(x["gst"] for x in exps if x["itc"]))
+    orders_n = sum(1 for x in inw if x["source"] != "membership")
+    ag = await AC.summary(start, end, orders_n, net)
+    agent_cost = ag["cost_inr"]
+    opex = r2(sum(x["amount"] for x in exps) + agent_cost)                 # the agent's running cost is an operating expense
     gross_profit = r2(net - vendor_cost - partner_cost)
     profit = r2(gross_profit - opex)
     pct = lambda a, b: round(a / b * 100, 1) if b else 0.0  # noqa: E731
@@ -248,13 +257,14 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
     util = _util(humans, bks, start, end)
 
     # --- cash
-    paid_out = r2(vendor_paid + partner_paid + sum(x["total"] for x in exps))
+    paid_out = r2(vendor_paid + partner_paid + sum(x["total"] for x in exps) + agent_cost)
     st = await _settings()
 
     # --- this month: daily series, run-rate projection, break-even
     ms, me = t.replace(day=1), t.replace(day=calendar.monthrange(t.year, t.month)[1])
     mrows = [x for x in rows if ms <= x["d"] <= t]
     mexp_all = _expense_rows(await _all_expenses(), ms, me)
+    agent_daily = await AC.daily(ms, t)
     days = []
     d = ms
     cum = 0.0
@@ -262,7 +272,7 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
         rs = [x for x in mrows if x["d"] == d]
         rev = r2(sum(x["net"] for x in rs))
         var = r2(sum(x["partner_cost"] for x in rs))
-        ox = r2(sum(e["amount"] for e in mexp_all if e["date"] == d.isoformat()))
+        ox = r2(sum(e["amount"] for e in mexp_all if e["date"] == d.isoformat()) + agent_daily.get(d.isoformat(), 0.0))
         cum = r2(cum + rev - var - ox)
         days.append({"date": d.isoformat(), "revenue": rev, "costs": r2(var + ox), "cumulative_profit": cum})
         d += timedelta(days=1)
@@ -275,7 +285,9 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
     proj_net = r2(mtd_net + daily_rate * (total_days - elapsed))
     var_ratio = mtd_var / mtd_net if mtd_net else 0.0
     proj_var = r2(proj_net * var_ratio)
-    proj_opex = r2(sum(e["amount"] for e in mexp_all))                    # the whole month: what is already spent, plus recurring and dated bills still to come
+    agent_mtd = sum(agent_daily.values())
+    proj_agent = r2(agent_mtd + (agent_mtd / elapsed) * (total_days - elapsed)) if elapsed else 0.0       # keeps the month's pace for the days left
+    proj_opex = r2(sum(e["amount"] for e in mexp_all) + proj_agent)                    # the whole month: what is already spent, plus recurring and dated bills still to come
     proj_profit = r2(proj_net - proj_var - proj_opex)
     contribution = (1 - var_ratio) if mtd_net else None
     fixed_month = proj_opex
@@ -285,7 +297,7 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
     # burn over the last 30 days: cash out minus cash in
     l30 = t - timedelta(days=30)
     cash_in30 = sum(x["gross"] for x in rows if x["d"] > l30)
-    out30 = sum(p["amount_inr"] for p in vp if d_of(p["paid_at"]) > l30) + sum(p["amount"] for p in pp_ if d_of(p["paid_at"]) > l30) + sum(x["total"] for x in _expense_rows(await _all_expenses(), l30 + timedelta(days=1), t))
+    out30 = sum((await AC.daily(l30 + timedelta(days=1), t)).values()) + sum(p["amount_inr"] for p in vp if d_of(p["paid_at"]) > l30) + sum(p["amount"] for p in pp_ if d_of(p["paid_at"]) > l30) + sum(x["total"] for x in _expense_rows(await _all_expenses(), l30 + timedelta(days=1), t))
     burn = r2(out30 - cash_in30)
     bal = st.get("cash_balance")
     runway = round(bal / (burn / 30), 0) if bal is not None and burn > 0 and bal > 0 else None
@@ -293,7 +305,9 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
         "period": period, "label": label, "start": sd, "end": ed, "as_of": now_iso(),
         "revenue": {"gross": gross, "gst": gst_out, "net": net, "by_source": {s: {"gross": tot(rs, "gross"), "net": tot(rs, "net"), "gst": tot(rs, "gst"), "count": len(rs)} for s, rs in src.items()}},
         "costs": {"vendor_payout_accrued": vendor_cost, "partner_pay_accrued": partner_cost, "operating": opex, "total": r2(vendor_cost + partner_cost + opex),
-                  "by_category": [{"category": k, "label": CATEGORIES[k], "amount": r2(sum(x["amount"] for x in exps if x["category"] == k))} for k in CATEGORIES if any(x["category"] == k for x in exps)]},
+                  "by_category": [{"category": k, "label": CATEGORIES[k], "amount": r2(sum(x["amount"] for x in exps if x["category"] == k))} for k in CATEGORIES if any(x["category"] == k for x in exps)]
+                  + ([{"category": "agent", "label": "Agent (AI) credits", "amount": agent_cost}] if agent_cost else [])},
+        "agent": ag,
         "profit": {"gross_profit": gross_profit, "gross_margin_pct": pct(gross_profit, net), "operating_profit": profit, "operating_margin_pct": pct(profit, net)},
         "gst": {"collected": gst_out, "input_credit": input_gst, "net_payable": r2(gst_out - input_gst), "note": "Vendor-job GST is an estimate (margin treated as including 18% GST)."},
         "payouts": {"vendor_paid": vendor_paid, "vendor_due_now": r2(vendor_due), "partner_paid": partner_paid, "partner_due_now": r2(partner_due)},
@@ -305,7 +319,7 @@ async def overview(period: str = "month", admin: dict = Depends(admin_only)):
                        "renewals_due_7d": renew7, "share_of_revenue_pct": pct(tot(src["membership"], "net"), net)},
         "vendor": {"jobs": len(src["vendor"]), "margin": r2(tot(src["vendor"], "net")), "gross": tot(src["vendor"], "gross"), "paid_out_accrued": vendor_cost},
         "utilization": util,
-        "projection": {"month": t.strftime("%Y-%m"), "days_elapsed": elapsed, "days_total": total_days, "daily_rate": r2(daily_rate), "mtd_net": mtd_net, "net_revenue": proj_net, "variable_costs": proj_var, "operating_expenses": proj_opex,
+        "projection": {"month": t.strftime("%Y-%m"), "days_elapsed": elapsed, "days_total": total_days, "daily_rate": r2(daily_rate), "mtd_net": mtd_net, "net_revenue": proj_net, "variable_costs": proj_var, "operating_expenses": proj_opex, "agent_credits": proj_agent,
                        "operating_profit": proj_profit, "margin_pct": pct(proj_profit, proj_net), "breakeven_net_revenue": breakeven, "target": target, "target_pct": pct(proj_net, target) if target else None,
                        "recurring_costs_monthly": recurring_costs, "mrr_covers_recurring_pct": pct(mrr, recurring_costs) if recurring_costs else None, "on_track": (proj_net >= breakeven) if breakeven else None},
         "daily": days,

@@ -72,7 +72,8 @@ async def submit(lid: str, body: LeadExtraIn, user: dict = Depends(partner_only)
     r = await db.te_requests.find_one({"_id": lead["request_id"]}) or {}
     status = "pending_admin" if cmp["verdict"] == "very_high" else "pending_customer"
     cmp["ai_note"] = await llm.note(llm.EXTRA_SYSTEM, f"Extra work: {body.title.strip()}. Provider's reason: {body.note.strip() or 'none given'}. Extra price for the customer: ₹{price}. Original job price: ₹{cmp['original_inr']:.0f}. "
-                                    f"Extra is {int(cmp['ratio'] * 100) if cmp['ratio'] else 'unknown'}% of the original. Similar extras usually cost: {('₹' + str(cmp['typical_inr'])) if cmp['typical_inr'] else 'not enough data'}.")
+                                    f"Extra is {int(cmp['ratio'] * 100) if cmp['ratio'] else 'unknown'}% of the original. Similar extras usually cost: {('₹' + str(cmp['typical_inr'])) if cmp['typical_inr'] else 'not enough data'}.",
+                                    feature="extra_work", user_id=r.get("customer_id"))
     x = {"id": uid(), "lead_id": lid, "request_id": lead["request_id"], "vendor_id": lead["vendor_id"], "by": user["id"], "by_name": user["name"], "user_id": r.get("customer_id"),
          "category": r.get("category"), "title": body.title.strip(), "note": body.note.strip(), "amount_inr": float(body.amount_inr), "customer_price_inr": price, "comparison": cmp,
          "status": status, "created_at": now_iso(), "history": [{"at": now_iso(), "event": "submitted by " + user["name"]}]}

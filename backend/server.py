@@ -818,6 +818,11 @@ try:
 except ModuleNotFoundError:
     from payout_hub import hub_router
 app.include_router(hub_router)
+try:
+    from backend.agent_cost import agent_router
+except ModuleNotFoundError:
+    from agent_cost import agent_router
+app.include_router(agent_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

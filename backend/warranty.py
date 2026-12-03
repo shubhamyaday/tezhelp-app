@@ -133,7 +133,7 @@ async def start(lid: str, body: StartIn, user: dict = Depends(current_user)):
         raise HTTPException(400, "Choose one of the listed problems")
     tips = list(pick[2])
     if body.details.strip():
-        extra = await llm.note(llm.TIP_SYSTEM, f"Service: {(r.get('category') or 'home service').replace('_', ' ')}. Problem: {pick[1]}. Customer says: {body.details.strip()}", 120)
+        extra = await llm.note(llm.TIP_SYSTEM, f"Service: {(r.get('category') or 'home service').replace('_', ' ')}. Problem: {pick[1]}. Customer says: {body.details.strip()}", 120, feature="warranty", user_id=lead.get("customer_id") or user["id"])
         if extra:
             tips.append(extra)
     w = {"status": "triage", "started_at": now_iso(), "issue": pick[0], "issue_label": pick[1], "details": body.details.strip(), "tips": tips}

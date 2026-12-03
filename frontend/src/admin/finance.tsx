@@ -36,6 +36,42 @@ function Block({ title, hint, children, testID }: { title: string; hint?: string
 }
 
 /** Live financial health: what came in, what it cost, what's owed, and where the month is heading. Refreshes by itself every minute. */
+const usd = (n: number) => `$${Number(n).toLocaleString("en-IN")}`;
+const tokens = (n: number) => (n >= 1000000 ? `${(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** What the Tez agent (Claude) costs to run: counted as an operating expense above, shown here per call, per user and overall. */
+function AgentCredits({ a, onSaved }: { a: any; onSaved: () => void }) {
+  const { colors } = useTheme();
+  const [edit, setEdit] = useState(false);
+  const [r, setR] = useState({ i: String(a.rates.input_usd_per_mtok), o: String(a.rates.output_usd_per_mtok), x: String(a.rates.usd_inr) });
+  const save = async () => {
+    try { await api("/admin/finance/agent-rates", { method: "PUT", body: { input_usd_per_mtok: Number(r.i), output_usd_per_mtok: Number(r.o), usd_inr: Number(r.x) } }); toast("Rates saved — history repriced"); setEdit(false); onSaved(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
+  return (
+    <Block title="Agent credits" hint="Claude usage by the Tez agent, counted as an operating expense" testID="finance-agent">
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+        {[["Total spend", money(a.cost_inr), `${a.calls} calls · ${tokens(a.input_tokens + a.output_tokens)} tokens`], ["Avg per user", money(a.avg_per_user), `${a.users} customer(s) used it`],
+          ["Avg per customer", money(a.avg_per_customer), `across all ${a.customers} customers`], ["Avg per call", money(a.avg_per_call), a.failed_calls ? `${a.failed_calls} failed (not charged)` : ""],
+          ["Per order", money(a.avg_per_order), ""], ["Share of revenue", `${a.pct_of_revenue}%`, "of net revenue"]].map(([l, v, sub]) => (
+          <View key={l} style={{ width: "30%", minWidth: 130, gap: 1 }}><T v="caption" color={colors.muted}>{l}</T><T v="h3">{v}</T>{sub ? <T v="caption" color={colors.muted}>{sub}</T> : null}</View>
+        ))}
+      </View>
+      {a.by_feature.length ? a.by_feature.map((f: any) => <Row key={f.feature} label={`${f.label} · ${f.calls} calls`} value={money(f.cost)} />) : <T v="caption" color={colors.muted}>No agent calls in this period.</T>}
+      {a.top_users.length ? <><T v="small" weight="semibold">Highest users</T>{a.top_users.map((u: any) => <Row key={u.user_id} label={`${u.name} · ${u.calls} calls`} value={money(u.cost)} />)}</> : null}
+      <T v="caption" color={colors.muted}>{a.note} Rates now: {usd(a.rates.input_usd_per_mtok)} in / {usd(a.rates.output_usd_per_mtok)} out per million tokens, ₹{a.rates.usd_inr} per $1.</T>
+      {edit ? (
+        <View style={{ gap: space.sm }}>
+          <Input label="Input price ($ per million tokens)" value={r.i} onChangeText={(v: string) => setR({ ...r, i: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" />
+          <Input label="Output price ($ per million tokens)" value={r.o} onChangeText={(v: string) => setR({ ...r, o: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" />
+          <Input label="₹ per $1" value={r.x} onChangeText={(v: string) => setR({ ...r, x: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" />
+          <View style={{ flexDirection: "row", gap: space.sm }}><Button small title="Save rates" disabled={!Number(r.i) && !Number(r.o) || !Number(r.x)} onPress={save} /><Button small variant="ghost" title="Cancel" onPress={() => setEdit(false)} /></View>
+        </View>
+      ) : <Button small variant="outline" title="Edit rates" onPress={() => setEdit(true)} style={{ alignSelf: "flex-start" }} />}
+    </Block>
+  );
+}
+
 export function FinanceDashboard({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const [period, setPeriod] = useState("month");
@@ -72,7 +108,7 @@ export function FinanceDashboard({ tick }: { tick: number }) {
 
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
         <Tile tone="sage" label="Revenue (excl. GST)" value={money(rev.net)} sub={`${money(rev.gross)} collected incl. GST`} />
-        <Tile label="Costs" value={money(costs.total)} sub="payouts + partner pay + expenses" />
+        <Tile label="Costs" value={money(costs.total)} sub="payouts + partner pay + expenses + agent" />
         <Tile label="Operating profit" value={money(profit.operating_profit)} sub={`${pctText(profit.operating_margin_pct)} margin`} good={profit.operating_profit >= 0} />
         <Tile label="Cash in − out" value={money(cash.net)} sub={`${money(cash.in)} in · ${money(cash.out)} out`} good={cash.net >= 0} />
       </View>
@@ -110,6 +146,8 @@ export function FinanceDashboard({ tick }: { tick: number }) {
           <Row label="Part-time partners owed now" value={money(payouts.partner_due_now)} color={payouts.partner_due_now ? colors.warning : undefined} />
         </Block>
       </View>
+
+      <AgentCredits key={`${d.agent.rates.input_usd_per_mtok}-${d.agent.rates.output_usd_per_mtok}-${d.agent.rates.usd_inr}`} a={d.agent} onSaved={load} />
 
       <Block title="Customers and orders">
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>

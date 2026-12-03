@@ -10,7 +10,7 @@ MODEL = os.environ.get("TEZ_NOTE_MODEL", "claude-haiku-5-5")
 TIMEOUT = 8.0
 
 
-async def note(system: str, facts: str, max_tokens: int = 160) -> Optional[str]:
+async def note(system: str, facts: str, max_tokens: int = 160, feature: str = "other", user_id: Optional[str] = None) -> Optional[str]:
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         return None
@@ -18,11 +18,26 @@ async def note(system: str, facts: str, max_tokens: int = 160) -> Optional[str]:
         import anthropic
         client = anthropic.AsyncAnthropic(api_key=key, timeout=TIMEOUT)
         r = await asyncio.wait_for(client.messages.create(model=MODEL, max_tokens=max_tokens, system=system, messages=[{"role": "user", "content": facts}]), TIMEOUT + 2)
+        await _track(feature, r, user_id)
         text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
         return text[:500] or None
     except Exception as e:  # noqa: BLE001
         log.warning(f"note failed (ignored): {e}")
+        await _track(feature, None, user_id)
         return None
+
+
+async def _track(feature: str, resp, user_id) -> None:
+    """Record what this call cost (tokens). See agent_cost.py. Never raises."""
+    try:
+        try:
+            from backend import agent_cost
+        except ModuleNotFoundError:
+            import agent_cost
+        u = getattr(resp, "usage", None)
+        await agent_cost.record(feature, MODEL, getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0, user_id, ok=resp is not None)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 EXTRA_SYSTEM = ("You are Tez, TezHelp's assistant for a home-services customer in India. A provider has asked for extra paid work during a job. "

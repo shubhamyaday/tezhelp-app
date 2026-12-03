@@ -13,6 +13,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from mongomock_motor import AsyncMongoMockClient
 
+import agent_cost as AC
 import core
 import finance as F
 import partner_pay as PP
@@ -32,7 +33,7 @@ def today_iso(h=5):
 @pytest_asyncio.fixture
 async def d():
     d = AsyncMongoMockClient()["vd_test"]
-    for m in (core, F, R, M, V, PP):
+    for m in (core, F, R, M, V, PP, AC):
         m.db = d
     NOW = today_iso()
     await d.plans.insert_one({"id": "p1", "name": "Home Care", "gst_rate": 18})
