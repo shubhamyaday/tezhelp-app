@@ -78,5 +78,5 @@ async def test_admin_saves_pay_for_part_time_only(d):
         await P.create_partner(body, ADMIN)
     c = await P.create_partner(P.PartnerIn(name="New Part", mobile="9000000077", pin="1234", categories=["bathroom"], engagement="part_time", pay_per_job=250, pay_by_category={"bathroom": 300, "other": 99}), ADMIN)
     assert c["pay"] == {"per_job": 250.0, "by_category": {"bathroom": 300.0}}
-    f = await P.create_partner(P.PartnerIn(name="Full One", mobile="9000000078", pin="1234", categories=["bathroom"], engagement="full_time", pay_per_job=500), ADMIN)
+    f = await P.create_partner(P.PartnerIn(name="Full One", mobile="9000000078", pin="1234", categories=["bathroom"], engagement="full_time", pay_per_job=500, salary_monthly=30000), ADMIN)
     assert f["pay"] == {"per_job": 0, "by_category": {}} and f["shows_earnings"] is False

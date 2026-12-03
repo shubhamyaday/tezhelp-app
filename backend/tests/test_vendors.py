@@ -67,7 +67,7 @@ async def test_type_cannot_change_and_list_filters(db):
 
 async def test_vendors_never_get_booking_jobs_or_capacity(db):
     await make_vendor(db)
-    await PT.create_partner(PT.PartnerIn(name="Ravi", mobile="9844444444", pin="1234", categories=["appliance_repair"]), ADMIN)
+    await PT.create_partner(PT.PartnerIn(name="Ravi", mobile="9844444444", pin="1234", categories=["appliance_repair"], salary_monthly=30000), ADMIN)
     pool = await core.category_partners("appliance_repair")
     assert [p["name"] for p in pool] == ["Ravi"]
 

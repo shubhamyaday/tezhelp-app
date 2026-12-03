@@ -156,6 +156,18 @@ class BanIn(BaseModel):
     blacklist: bool = False      # also stop the same mobile number from being added again, by anyone
 
 
+async def _stop_salary(pid: str, admin: dict) -> None:
+    """A banned partner's salary expense stops; it resumes if they are restored (see partner_salary.sync)."""
+    try:
+        try:
+            from backend import partner_salary as m
+        except ModuleNotFoundError:
+            import partner_salary as m
+        await m.sync(pid, admin)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @crew_router.post("/admin/partners/{pid}/ban")
 async def ban_partner(pid: str, body: BanIn, admin: dict = Depends(admin_only)):
     u = await db.users.find_one({"id": pid, "role": "partner"})
@@ -179,6 +191,7 @@ async def ban_partner(pid: str, body: BanIn, admin: dict = Depends(admin_only)):
         result.update(r)
         if pp.get("type") == "crew" and pp.get("vendor_id"):
             await notify(pp["vendor_id"], "booking_update", "A crew member was suspended", f"{u['name']} was suspended by TezHelp.", "/partner")
+    await _stop_salary(pid, admin)
     await audit(admin, "partner_banned", "user", pid, {"reason": body.reason, "blacklist": body.blacklist, **result})
     return {"ok": True, **result}
 
@@ -200,6 +213,7 @@ async def unban_partner(pid: str, body: UnbanIn, admin: dict = Depends(admin_onl
         async for c in db.users.find({"role": "partner", "partner.type": "crew", "partner.vendor_id": pid, "status": "banned", "partner.ban.via_vendor": True}):
             await db.users.update_one({"id": c["id"]}, {"$set": {"status": ((c.get("partner") or {}).get("ban") or {}).get("was", "active")}, "$unset": {"partner.ban": ""}, "$inc": {"session_version": 1}})
             restored += 1
+    await _stop_salary(pid, admin)
     await audit(admin, "partner_unbanned", "user", pid, {"note": body.note, "crew_restored": restored})
     return {"ok": True, "crew_restored": restored}
 

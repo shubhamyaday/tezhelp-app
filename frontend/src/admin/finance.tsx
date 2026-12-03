@@ -278,13 +278,14 @@ export function ExpensesManager({ tick }: { tick: number }) {
             </View>
           ))}
           {d.rows.length ? d.rows.map((x: any, i: number) => (
-            <Card key={`${x.id}-${x.date}-${i}`} testID={`expense-${x.id}`} onPress={() => setF({ id: x.id, date: x.start_date, category: x.category, description: x.description, amount: String(x.amount), gst_rate: x.gst_rate, itc: x.itc, payee: x.payee || "", method: x.method, repeat: x.repeat, end_date: x.end_date || "", note: x.note || "" })} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <Card key={`${x.id}-${x.date}-${i}`} testID={`expense-${x.id}`} onPress={() => x.auto ? toast("This salary comes from the partner's account. Change it on the partner's page.", "info") : setF({ id: x.id, date: x.start_date, category: x.category, description: x.description, amount: String(x.amount), gst_rate: x.gst_rate, itc: x.itc, payee: x.payee || "", method: x.method, repeat: x.repeat, end_date: x.end_date || "", note: x.note || "" })} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <View style={{ flex: 1, gap: 2 }}>
                 <T weight="semibold" numberOfLines={1}>{x.description}</T>
                 <T v="caption" color={colors.muted}>{(d.categories.find((c: any) => c.id === x.category) || {}).label} · {x.date}{x.payee ? ` · ${x.payee}` : ""}</T>
               </View>
+              {x.auto ? <Badge label="From partner" status="active" /> : null}
               {x.recurring ? <Badge label="Monthly" status="active" /> : null}
-              <View style={{ alignItems: "flex-end" }}><T weight="bold">{money(x.total)}</T>{x.gst ? <T v="caption" color={colors.muted}>incl. GST {money(x.gst)}</T> : null}</View>
+              <View style={{ alignItems: "flex-end" }}><T weight="bold">{money(x.total)}</T>{x.gst ? <T v="caption" color={colors.muted}>incl. GST {money(x.gst)}</T> : null}{x.tds_pct ? <T v="caption" color={colors.muted}>TDS {x.tds_pct}% {money(x.tds_amount)} withheld</T> : null}</View>
             </Card>
           )) : <Empty icon="receipt" title="No expenses this month" text="Add rent, salaries, software, ads and other costs so profit is accurate." />}
         </>

@@ -95,7 +95,19 @@ class PartnerIn(BaseModel):
     engagement: Literal["full_time", "part_time"] = "full_time"  # humans: direct relationship with TezHelp
     pay_per_job: float = Field(default=0, ge=0, le=100000)          # part-time humans only: paid per completed job
     pay_by_category: Dict[str, float] = {}                          # optional different rate for a service category
+    salary_monthly: float = Field(default=0, ge=0, le=1_000_000)    # full-time humans: monthly salary, saved as a recurring expense (no GST)
+    working_days: int = Field(default=26, ge=1, le=31)              # the month's working days; per-day rate = salary / this (26 = 4 days off)
+    tds_pct: float = Field(default=0, ge=0, le=30)                  # optional TDS withheld from the salary
+    salary_start: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     vendor: Optional[VendorIn] = None
+
+
+def _sal():
+    try:
+        from backend import partner_salary as m
+    except ModuleNotFoundError:
+        import partner_salary as m
+    return m
 
 
 def _pp():
@@ -138,7 +150,7 @@ def partner_card(u: dict) -> dict:
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
-            "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}},
+            "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}}, "salary": pp.get("salary"),
             "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement") == "part_time", "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
 
@@ -204,7 +216,12 @@ async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
         if body.pay_per_job <= 0:
             raise HTTPException(400, "Set the pay per job for a part-time partner")
         u["partner"]["pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
+    else:                                                                # full-time human: on a monthly salary
+        if body.salary_monthly <= 0:
+            raise HTTPException(400, "Set the monthly salary for a full-time partner")
+        u["partner"]["salary"] = _sal().clean_salary(body.salary_monthly, body.working_days, body.tds_pct, body.salary_start)
     await db.users.insert_one(u)
+    await _sal().sync(u["id"], admin)
     await audit(admin, "partner_created", "user", u["id"])
     return partner_card(u)
 
@@ -238,13 +255,20 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
             upd["partner.pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
         else:
             upd["partner.pay"] = {"per_job": 0, "by_category": {}}          # full-time is on salary: no per-job pay (jobs already earned keep their pay)
+            old = (u.get("partner") or {}).get("salary")
+            if body.salary_monthly > 0:
+                upd["partner.salary"] = _sal().clean_salary(body.salary_monthly, body.working_days, body.tds_pct, (old or {}).get("start_date") or body.salary_start)
+            elif old:
+                raise HTTPException(400, "The monthly salary can't be blank. To stop it, make the partner inactive.")
     inc = {}
     if body.pin:
         upd["pin_hash"] = hash_pin(body.pin)
         inc = {"session_version": 1}  # new PIN signs the partner out everywhere
     if not body.active:
         inc = {"session_version": 1}
-    await db.users.update_one({"id": pid}, {"$set": upd, **({"$inc": inc} if inc else {})})
+    await db.users.update_one({"id": pid}, {"$set": upd, **({"$inc": inc} if inc else {}), **({"$unset": {"partner.salary": ""}} if kind != "vendor" and body.engagement == "part_time" else {})})
+    if kind != "vendor":
+        await _sal().sync(pid, admin)
     await audit(admin, "partner_updated", "user", pid, {"pin_reset": bool(body.pin)})
     return partner_card(await db.users.find_one({"id": pid}, PUBLIC))
 

@@ -67,7 +67,7 @@ def _expense_rows(items: list[dict], start: date, end: date) -> list[dict]:
     for e in items:
         for d in _occurrences(e, start, end):
             gst = r2(e["amount"] * e["gst_rate"] / 100)
-            rows.append({**{k: e.get(k) for k in ("id", "category", "description", "payee", "method", "repeat", "note", "gst_rate", "itc")}, "date": d.isoformat(), "amount": r2(e["amount"]), "gst": gst,
+            rows.append({**{k: e.get(k) for k in ("id", "category", "description", "payee", "method", "repeat", "note", "gst_rate", "itc", "partner_id", "auto", "tds_pct", "tds_amount")}, "date": d.isoformat(), "amount": r2(e["amount"]), "gst": gst,
                          "total": r2(e["amount"] + gst), "recurring": e.get("repeat") == "monthly", "start_date": e["date"], "end_date": e.get("end_date")})
     return sorted(rows, key=lambda x: x["date"], reverse=True)
 
@@ -87,6 +87,11 @@ def _check(body: ExpenseIn) -> None:
         raise HTTPException(400, "Enter a valid date")
     if body.end_date and body.end_date < body.date:
         raise HTTPException(400, "The end date is before the start date")
+
+
+def _not_auto(e: Optional[dict]) -> None:
+    if e and e.get("auto"):
+        raise HTTPException(409, "This salary comes from the partner's account. Change it on the partner's page.")
 
 
 @finance_router.get("/admin/expenses")
@@ -122,6 +127,7 @@ async def add_expense(body: ExpenseIn, admin: dict = Depends(admin_only)):
 @finance_router.put("/admin/expenses/{eid}")
 async def edit_expense(eid: str, body: ExpenseIn, admin: dict = Depends(admin_only)):
     _check(body)
+    _not_auto(await db.expenses.find_one({"id": eid, "deleted": {"$ne": True}}))
     res = await db.expenses.update_one({"id": eid, "deleted": {"$ne": True}}, {"$set": {**body.model_dump(), "updated_at": now_iso()}})
     if not res.matched_count:
         raise HTTPException(404, "Expense not found")
@@ -131,6 +137,7 @@ async def edit_expense(eid: str, body: ExpenseIn, admin: dict = Depends(admin_on
 
 @finance_router.delete("/admin/expenses/{eid}")
 async def delete_expense(eid: str, admin: dict = Depends(admin_only)):
+    _not_auto(await db.expenses.find_one({"id": eid, "deleted": {"$ne": True}}))
     res = await db.expenses.update_one({"id": eid, "deleted": {"$ne": True}}, {"$set": {"deleted": True, "deleted_at": now_iso(), "deleted_by": admin["id"]}})
     if not res.matched_count:
         raise HTTPException(404, "Expense not found")

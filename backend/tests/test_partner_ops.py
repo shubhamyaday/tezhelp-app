@@ -36,7 +36,7 @@ async def env(db):  # noqa: F811
 
 
 async def human(db, mobile, name):
-    c = await PT.create_partner(PT.PartnerIn(name=name, mobile=mobile, pin="1234", categories=["Bathroom"], weekly=WEEK), ADMIN)
+    c = await PT.create_partner(PT.PartnerIn(name=name, mobile=mobile, pin="1234", categories=["Bathroom"], weekly=WEEK, salary_monthly=30000), ADMIN)
     return await db.users.find_one({"id": c["id"]})
 
 

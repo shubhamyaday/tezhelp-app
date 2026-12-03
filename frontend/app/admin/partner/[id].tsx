@@ -24,7 +24,7 @@ export default function PartnerEditor() {
   const router = useRouter();
   const { id, type: typeParam } = useLocalSearchParams<{ id: string; type?: string }>();
   const isNew = id === "new";
-  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", pay_per_job: "", pay_cat: {} as Record<string, string>, name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
+  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", pay_per_job: "", salary_monthly: "", working_days: "26", tds_pct: "", salary_start: "", pay_cat: {} as Record<string, string>, name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
   const [extraCat, setExtraCat] = useState("");
   const [jobs, setJobs] = useState<any[]>([]);
   const [cats, setCats] = useState<string[]>([]);
@@ -36,7 +36,7 @@ export default function PartnerEditor() {
     api("/admin/partner-categories").then(setCats).catch(() => {});
     if (!isNew) api(`/admin/partners/${id}`).then((p) => {
       const v = p.vendor ? { ...blankVendor(), ...p.vendor, areas: (p.vendor.service_areas || []).join(", "), years_in_business: String(p.vendor.years_in_business ?? 0), commission_pct: String(p.vendor.commission_pct ?? 15), checks: p.vendor.verification?.checks || {}, verification_notes: p.vendor.verification?.notes || "", verified: p.vendor.verification?.status === "verified" } : blankVendor();
-      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), active: p.status === "active", vendor: v });
+      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", salary_monthly: p.salary?.monthly ? String(p.salary.monthly) : "", working_days: String(p.salary?.working_days ?? 26), tds_pct: p.salary?.tds_pct ? String(p.salary.tds_pct) : "", salary_start: p.salary?.start_date || "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), active: p.status === "active", vendor: v });
       setJobs(p.jobs || []);
     }).catch((e) => setError(e.message));
   }, [id, isNew]);
@@ -69,6 +69,8 @@ export default function PartnerEditor() {
   const save = async () => {
     if (isNew && !/^\d{4}$/.test(f.pin)) return toast("Set a 4-digit login PIN", "error");
     if (!isVendor && f.engagement === "part_time" && !(Number(f.pay_per_job) > 0)) return toast("Set the pay per job for a part-time partner", "error");
+    if (f.type === "human" && f.engagement === "full_time" && (isNew || f.salary) && !(Number(f.salary_monthly) > 0)) return toast("Enter the monthly salary for a full-time partner", "error");
+    if (f.type === "human" && f.engagement === "full_time" && (Number(f.working_days) < 1 || Number(f.working_days) > 31)) return toast("Working days a month must be between 1 and 31", "error");
     if (!f.categories.length) return toast(isVendor ? "Add at least one service the vendor provides" : "Assign at least one service category", "error");
     if (isVendor && !f.vendor.business_name.trim()) return toast("Enter the business name", "error");
     setSaving(true);
@@ -80,6 +82,7 @@ export default function PartnerEditor() {
       const body = { name: f.name, mobile: f.mobile, pin: f.pin || null, photo_url: f.photo_url, categories: f.categories, weekly: f.weekly,
         leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor,
         pay_per_job: f.engagement === "part_time" ? Number(f.pay_per_job) || 0 : 0,
+        salary_monthly: f.engagement === "full_time" ? Number(f.salary_monthly) || 0 : 0, working_days: Number(f.working_days) || 26, tds_pct: Number(f.tds_pct) || 0, salary_start: isNew && /^\d{4}-\d{2}-\d{2}$/.test(f.salary_start) ? f.salary_start : null,
         pay_by_category: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_cat || {}).filter(([c, v]: any) => f.categories.includes(c) && Number(v) > 0).map(([c, v]: any) => [c, Number(v)])) : {} };
       await api(isNew ? "/admin/partners" : `/admin/partners/${id}`, { method: isNew ? "POST" : "PUT", body });
       toast(isNew ? (isVendor ? "Vendor added" : "Partner added") : "Saved");
@@ -110,6 +113,20 @@ export default function PartnerEditor() {
                 {f.categories.map((c: string) => <Input key={c} label={`${c.replace(/_/g, " ")} ₹`} value={(f.pay_cat || {})[c] || ""} onChangeText={(v: string) => set("pay_cat")({ ...(f.pay_cat || {}), [c]: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" />)}
               </View>
             ) : null}
+            {f.engagement === "full_time" && f.type === "human" ? (() => {
+              const m = Number(f.salary_monthly) || 0, wd = Number(f.working_days) || 26, tds = Number(f.tds_pct) || 0;
+              const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+              return (
+                <View style={{ gap: space.sm }} testID="partner-salary-fields">
+                  <T v="caption" color={colors.muted}>Full-time partners are on a monthly salary. It is saved under Expenses as a recurring monthly cost (Salaries, no GST) and stops if the partner is made inactive or banned. A changed salary applies from next month.</T>
+                  <Input label="Monthly salary ₹ (no GST)" value={f.salary_monthly} onChangeText={(v: string) => set("salary_monthly")(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" testID="partner-salary-monthly" />
+                  <Input label="Working days in a month (26 = 4 days off)" value={f.working_days} onChangeText={(v: string) => set("working_days")(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" testID="partner-salary-days" />
+                  <Input label="TDS % to withhold (optional)" value={f.tds_pct} onChangeText={(v: string) => set("tds_pct")(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" testID="partner-salary-tds" />
+                  {isNew ? <Input label="Salary starts on (YYYY-MM-DD, blank = today)" value={f.salary_start} onChangeText={set("salary_start")} maxLength={10} /> : null}
+                  {m > 0 ? <T v="small" color={colors.muted} testID="partner-salary-preview">{`Per day ${inr(m / wd)} over ${wd} working days. ${tds ? `TDS ${tds}% = ${inr(m * tds / 100)} withheld, ${inr(m - m * tds / 100)} paid to the partner. ` : ""}Cost to TezHelp: ${inr(m)} a month.`}</T> : null}
+                </View>
+              );
+            })() : null}
           </View>
         ) : (
           <>
