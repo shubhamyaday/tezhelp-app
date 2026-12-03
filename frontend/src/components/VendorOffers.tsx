@@ -108,6 +108,58 @@ function JobExtras({ job, reload }: { job: any; reload: () => void }) {
   );
 }
 
+/** The 24-hour warranty. Tez asks what's wrong and suggests what usually fixes it; only if it's still wrong does a free visit get booked. */
+function Warranty({ job, reload }: { job: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [info, setInfo] = useState<any>(null);
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<any>(null);
+  const [details, setDetails] = useState("");
+  const [done, setDone] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api(`/te/jobs/${job.lead_id}/warranty`).then(setInfo).catch(() => {}); }, [job.lead_id, job.status]);
+  const run = async (fn: () => Promise<any>) => { setBusy(true); try { await fn(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } };
+  const pick = (code: string) => run(async () => setStep(await api(`/te/jobs/${job.lead_id}/warranty/start`, { body: { issue: code, details: details.trim() } })));
+  const answer = (fixed: boolean) => run(async () => { const r = await api(`/te/jobs/${job.lead_id}/warranty/answer`, { body: { fixed, details: details.trim() } }); setDone(r); if (!fixed) reload(); });
+  if (!info?.window?.open && !done) return null;
+  if (done?.state === "resolved") return <Card tone="sage"><T>{done.message}</T></Card>;
+  if (done?.state === "escalated") return <Card tone="sage" testID="warranty-booked"><T v="h3">Free re-visit arranged</T><T>{done.scheduled ? `${job.vendor_name} will come back ${done.scheduled}.` : "TezHelp will confirm a time with you shortly."}</T></Card>;
+  if (!open) return (
+    <View style={{ gap: 4 }}>
+      <Button small variant="outline" title="Something's not right? Ask Tez" onPress={() => setOpen(true)} testID="job-warranty" />
+      <T v="caption" color={colors.muted}>{V_HOURS(info)}-hour warranty · {Math.floor(info.window.hours_left)}h left. If Tez can't fix it, a free re-visit is booked for you.</T>
+    </View>
+  );
+  return (
+    <View style={{ gap: space.sm }} testID="job-warranty-flow">
+      {!step ? (
+        <>
+          <T v="h3">What's wrong?</T>
+          <Input label="Tell Tez more (optional)" value={details} onChangeText={setDetails} multiline maxLength={400} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            {info.issues.map((i: any) => <Chip key={i.code} label={i.label} onPress={() => pick(i.code)} testID={`warranty-issue-${i.code}`} />)}
+          </View>
+        </>
+      ) : (
+        <>
+          <T v="h3">Tez suggests</T>
+          {step.tips.map((t: string, k: number) => <T key={k} v="small">• {t}</T>)}
+          <T weight="semibold">{step.question}</T>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            {step.can_skip ? <Button small title="Book a free re-visit" loading={busy} onPress={() => answer(false)} testID="warranty-revisit" /> : (
+              <>
+                <Button small variant="secondary" title="Yes, fixed" loading={busy} onPress={() => answer(true)} testID="warranty-fixed" />
+                <Button small title="No, still wrong" loading={busy} onPress={() => answer(false)} testID="warranty-not-fixed" />
+              </>
+            )}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+const V_HOURS = (i: any) => i?.hours || 24;
+
 function Job({ job, reload }: { job: any; reload: () => void }) {
   const { colors } = useTheme();
   const [busy, setBusy] = useState("");
@@ -142,7 +194,7 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
             </View>
           ))}
         </View>
-        {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Re-do requested. {job.vendor_name} has been asked to come back.</T> : null}
+        {job.status === "redo_requested" ? <T v="small" color={colors.warning}>Warranty visit arranged. {job.vendor_name} has been asked to come back{job.schedule ? `: ${fmtWindow(job.schedule)}` : ", TezHelp will confirm the time"}.</T> : null}
         <T v="small">{job.paid ? `Paid ${inr(job.price_inr)}` : "Booked"} · {job.scope_included}</T>
         {job.crew_name ? <T v="small" testID="job-crew">{job.crew_name} from {job.vendor_name} is doing this job{job.progress && job.progress !== "assigned" ? ` · ${String(job.progress).replace(/_/g, " ")}` : ""}.</T> : null}
       </Card>
@@ -192,19 +244,7 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
               <Button small variant="secondary" title="Send feedback" disabled={!rating} loading={busy === "fb"} onPress={() => call("fb", "feedback", { rating, tags, comment }, "Thanks for your feedback")} testID="job-feedback-send" />
             </View>
           ) : job.feedback ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Stars value={job.feedback.rating} size={16} /><T v="small" color={colors.muted}>Thanks for your feedback</T></View> : null}
-          {job.can_redo ? (
-            redo ? (
-              <View style={{ gap: space.sm }}>
-                <Input label="What needs fixing?" value={reason} onChangeText={setReason} multiline testID="job-redo-reason" />
-                <Button small title="Request re-do" disabled={reason.trim().length < 5} loading={busy === "rd"} onPress={() => call("rd", "redo", { reason: reason.trim() }, "Re-do requested")} testID="job-redo-send" />
-              </View>
-            ) : (
-              <View style={{ gap: 4 }}>
-                <Button small variant="outline" title="Request a re-do" onPress={() => setRedo(true)} testID="job-redo" />
-                <T v="caption" color={colors.muted}>Free re-do until {fmtDateTime(job.redo_until)}</T>
-              </View>
-            )
-          ) : null}
+          {job.can_redo ? <Warranty job={job} reload={reload} /> : null}
         </Card>
       ) : null}
 

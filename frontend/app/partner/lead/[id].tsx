@@ -29,6 +29,8 @@ export default function VendorLead() {
   const [valid, setValid] = useState(48);
   const [otp, setOtp] = useState("");
   const [crew, setCrew] = useState<any[]>([]);
+  const [xs, setXs] = useState<any[]>([]);
+  const [xf, setXf] = useState({ title: "", amount: "", note: "", open: false });
   const [picking, setPicking] = useState(false);
   const [cx, setCx] = useState(false);
   const [why, setWhy] = useState("");
@@ -40,6 +42,7 @@ export default function VendorLead() {
     try {
       const x = await api(`/vendor/leads/${id}`);
       setL(x);
+      if (["started", "redo_requested", "work_done"].includes(x.status)) api(`/partner/leads/${id}/extras`).then(setXs).catch(() => {});
       if (["won", "redo_requested"].includes(x.status)) api("/vendor/crew").then(setCrew).catch(() => {});
       if (x.quote) { setAmount(String(x.quote.amount_inr)); setNote(x.quote.note); setFrom(x.quote.available_from || ""); setExcl(x.quote.excluded || ""); }
     } catch (e: any) { setError(e.message); }
@@ -103,6 +106,21 @@ export default function VendorLead() {
           </Card>
         ) : null}
 
+        {l.status === "started" || xs.length ? (
+          <Card style={{ gap: space.sm }} testID="vendor-extras">
+            <T v="h3">Extra work</T>
+            {xs.map((x: any) => <View key={x.id} style={{ gap: 2 }}><T v="small">{x.title} · ₹{Number(x.amount_inr).toLocaleString("en-IN")} · {String(x.status).replace(/_/g, " ")}</T>{["pending_admin", "pending_customer"].includes(x.status) ? <Button small variant="ghost" title="Cancel request" onPress={async () => { try { await api(`/partner/leads/${id}/extras/${x.id}/cancel`, { method: "POST" }); load(); } catch (e: any) { toast(e.message, "error"); } }} style={{ alignSelf: "flex-start" }} /> : null}</View>)}
+            {l.status === "started" ? (xf.open ? (
+              <View style={{ gap: space.sm }}>
+                <Input label="What needs doing?" value={xf.title} onChangeText={(v) => setXf({ ...xf, title: v })} maxLength={80} testID="vendor-extra-title" />
+                <Input label="Your price in ₹ (same basis as your quote)" value={xf.amount} onChangeText={(v) => setXf({ ...xf, amount: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" testID="vendor-extra-amount" />
+                <Input label="Why is it needed?" value={xf.note} onChangeText={(v) => setXf({ ...xf, note: v })} maxLength={300} />
+                <Button small title="Send for approval" disabled={xf.title.trim().length < 3 || !(Number(xf.amount) > 0)} testID="vendor-extra-send" onPress={async () => { try { await api(`/partner/leads/${id}/extras`, { body: { title: xf.title.trim(), amount_inr: Number(xf.amount), note: xf.note.trim() } }); toast("Sent for approval"); setXf({ title: "", amount: "", note: "", open: false }); load(); } catch (e: any) { toast(e.message, "error"); } }} />
+              </View>
+            ) : <Button small variant="secondary" icon="plus" title="Ask for extra work" onPress={() => setXf({ ...xf, open: true })} testID="vendor-extra-open" style={{ alignSelf: "flex-start" }} />) : null}
+            <T v="caption" color={colors.muted}>The customer sees your price next to the original job price and approves and pays in their app first. You get your quoted amount.</T>
+          </Card>
+        ) : null}
         {["won", "redo_requested"].includes(l.status) ? (
           <Card style={{ gap: space.sm }} testID="vendor-crew-assign">
             <T v="h3">Who is doing this job?</T>

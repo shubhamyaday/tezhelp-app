@@ -793,6 +793,11 @@ try:
 except ModuleNotFoundError:
     from lead_extras import lead_extras_router
 app.include_router(lead_extras_router)
+try:
+    from backend.warranty import warranty_router
+except ModuleNotFoundError:
+    from warranty import warranty_router
+app.include_router(warranty_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

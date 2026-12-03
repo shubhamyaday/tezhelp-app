@@ -53,8 +53,10 @@ async def job_view(l: dict) -> dict:
     progress = l.get("progress") or "assigned"
     if l["status"] in ("work_done", "confirmed"):
         progress = "completed"
-    elif l["status"] in ("started", "redo_requested") and progress in ("assigned", "on_the_way", "arrived"):
+    elif l["status"] == "started" and progress in ("assigned", "on_the_way", "arrived"):
         progress = "started"
+    elif l["status"] == "redo_requested" and progress == "arrived":
+        progress = "started"        # a warranty visit needs no new code once they are at the door
     ack = (l.get("crew_ack") or {}).get("status") or "accepted"
     fb = l.get("feedback")
     return {"id": l["id"], "kind": "lead", "code": l.get("booking_code") or l["id"][:8].upper(),
@@ -99,7 +101,7 @@ async def assign_crew(lead: dict, crew: dict, by: str, accept: bool = False) -> 
         raise HTTPException(409, "The crew member is already at the customer's home. Ask TezHelp to change it.")
     ack = {"status": "accepted", "at": now_iso(), "by": by} if accept else {"status": "pending", "asked_at": now_iso()}
     await db.vendor_leads.update_one({"id": lead["id"]}, {"$set": {"crew_id": crew["id"], "crew_name": crew["name"], "crew_photo": (crew.get("partner") or {}).get("photo_url", ""),
-                                                                   "progress": "assigned" if lead["status"] == "won" else "started", "crew_ack": ack, "needs_admin": False},
+                                                                   "progress": "assigned", "crew_ack": ack, "needs_admin": False},
                                                          "$push": {"updates": {"at": now_iso(), "text": f"Assigned to {crew['name']} ({by})", "done": False}}})
     await V.log_event(lead["request_id"], by, "crew_assigned", f"Your provider assigned {crew['name'].split(' ')[0]} to your job", lead["id"], customer_visible=True)
     await notify(crew["id"], "booking_update", "New job assigned", "Open the TezHelp app to see the details and accept it.", "/partner")
@@ -203,8 +205,8 @@ async def progress(lid: str, body: ProgressIn, user: dict = Depends(crew_only)):
     redo = l["status"] == "redo_requested"
     cur = l.get("progress") or "assigned"
     cur = cur if cur in STEP_ORDER else "assigned"
-    if redo and cur in ("assigned", "on_the_way", "arrived"):
-        cur = "started"        # a re-do continues work that was already started with the customer's code
+    if redo and cur == "arrived":
+        cur = "started"        # a warranty visit continues work that was started with the customer's code, so no new code
     if STEP_ORDER.index(body.step) != STEP_ORDER.index(cur) + 1:
         raise HTTPException(400, "This step is already done" if STEP_ORDER.index(body.step) <= STEP_ORDER.index(cur) else "Please complete the previous step first")
     st = _ist((l.get("schedule") or {}).get("start_at"))

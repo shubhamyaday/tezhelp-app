@@ -638,6 +638,8 @@ class RedoIn(BaseModel):
 @vendors_router.post("/te/jobs/{lid}/redo")
 async def request_redo(lid: str, body: RedoIn, user: dict = Depends(current_user)):
     lead = await _my_job(lid, user)
+    if (lead.get("warranty") or {}).get("status") != "triage":
+        raise HTTPException(409, "Tell Tez what's wrong first. Tez will try to fix it, and arrange a free re-visit if it can't.")
     done_at = _parse(lead.get("done_at"))
     if lead["status"] not in ("work_done", "confirmed") or not done_at:
         raise HTTPException(409, "A re-do can only be requested after the work is done")
