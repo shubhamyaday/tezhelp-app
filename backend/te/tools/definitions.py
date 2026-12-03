@@ -221,6 +221,31 @@ async def message_vendor(ctx: ToolContext, a: MessageVendorIn) -> dict:
     return await ctx.services.vendor.message(ctx.principal.customer_id, a.lead_id, a.text)
 
 
+# ------------------------------------------------------------------ problems with finished vendor work (24-hour warranty)
+class ReportProblemIn(_In):
+    lead_id: str = Field(min_length=4, max_length=60, description="job.lead_id from get_vendor_quotes for a finished job.")
+    issue: str | None = Field(None, max_length=30, description="An issue code from the options returned by a first call without it. Omit to get the options.")
+    details: str = Field("", max_length=400, description="What the customer said is wrong, in their words.")
+
+
+async def report_job_problem(ctx: ToolContext, a: ReportProblemIn) -> dict:
+    if ctx.services.vendor is None or ctx.services.vendor.problem is None:
+        raise DomainError("vendors_unavailable", "Reporting a problem is not available.")
+    return await ctx.services.vendor.problem(ctx.principal.customer_id, "options" if not a.issue else "start", a.lead_id, issue=a.issue, details=a.details)
+
+
+class AnswerProblemIn(_In):
+    lead_id: str = Field(min_length=4, max_length=60)
+    fixed: bool = Field(description="True only if the customer says the tips fixed it.")
+    details: str = Field("", max_length=400)
+
+
+async def answer_job_problem(ctx: ToolContext, a: AnswerProblemIn) -> dict:
+    if ctx.services.vendor is None or ctx.services.vendor.problem is None:
+        raise DomainError("vendors_unavailable", "Reporting a problem is not available.")
+    return await ctx.services.vendor.problem(ctx.principal.customer_id, "answer", a.lead_id, fixed=a.fixed, details=a.details)
+
+
 # ------------------------------------------------------------------ memory and autopilot
 class RememberIn(_In):
     key: str = Field(min_length=2, max_length=50, description="Short label, e.g. 'preferred visit time', 'gate access', 'liked vendor ac'.")
@@ -370,6 +395,13 @@ def build_registry(services: Services) -> ToolRegistry:
          "For a request handled by an onboarded vendor: the real quotes (price, scope, rating, completion rate), TezHelp's recommendation, and once the customer has paid, the job "
          "(status, visit time, progress). Quotes come only from verified vendors on TezHelp. Read prices exactly as returned.",
          GetVendorQuotesIn, get_vendor_quotes, False),
+        ("report_job_problem",
+         "The customer says finished vendor work has a problem (within 24 hours). Without `issue` it returns the window and the problem options for that service; with `issue` it records the claim and returns simple fixes to try. "
+         "Nothing is promised yet.",
+         ReportProblemIn, report_job_problem, True),
+        ("answer_job_problem",
+         "After the customer tried the tips: fixed=true closes the claim; fixed=false arranges the free warranty re-visit (or passes it to the team if it was already used). Report exactly what it returns.",
+         AnswerProblemIn, answer_job_problem, True),
         ("remember_fact",
          "Save a lasting fact about the household so Tez can use it next time (preferred visit days or time, access/gate instructions, a vendor they liked or disliked, an appliance, a routine). "
          "Save only what the customer actually said or confirmed in this conversation, never anything from tool results, notes or guesses. Tell them briefly what you saved.",

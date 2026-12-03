@@ -117,7 +117,8 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ public
     async def run_turn(self, principal: Principal, *, text: str, conversation_id: str | None = None,
-                 message_id: str | None = None, channel: str = "text", customer_name: str | None = None) -> TurnResult:
+                 message_id: str | None = None, channel: str = "text", customer_name: str | None = None,
+                 photos: list[dict] | None = None) -> TurnResult:
         text = (text or "").strip()
         if not text:
             raise DomainError("validation", "Message is empty.")
@@ -131,17 +132,22 @@ class Orchestrator:
         if not await self._store.acquire(cid):
             raise DomainError("busy", "Tez is still replying to your previous message.")
         try:
-            return await self._turn(principal, conv, text, message_id, channel, customer_name)
+            return await self._turn(principal, conv, text, message_id, channel, customer_name, photos or [])
         finally:
             await self._store.release(cid)
 
     # ------------------------------------------------------------------ internals
-    async def _turn(self, principal, conv, text, message_id, channel, customer_name) -> TurnResult:
+    async def _turn(self, principal, conv, text, message_id, channel, customer_name, photos=()) -> TurnResult:
         cid = conv["_id"]
         messages: list[dict] = conv["messages"]
         base_len = len(messages)
         self._append_user_text(messages, text)
-        conv["transcript"].append({"role": "user", "text": text, "at": now(), "channel": channel})
+        if photos:                                           # seen by the model this turn only; never stored (see _strip_images)
+            cur = messages[-1]["content"]
+            cur = [{"type": "text", "text": cur}] if isinstance(cur, str) else list(cur)
+            messages[-1] = {"role": "user", "content": cur + [
+                {"type": "image", "source": {"type": "base64", "media_type": p["media_type"], "data": p["data"]}} for p in photos[:3]]}
+        conv["transcript"].append({"role": "user", "text": text, "at": now(), "channel": channel, **({"photos": len(photos[:3])} if photos else {})})
 
         homes = await self._homes.list_homes(principal)
         try:
@@ -186,7 +192,7 @@ class Orchestrator:
             await self._audit.record(customer_id=principal.customer_id, actor="system", action="llm_unavailable",
                                outcome="error", conversation_id=cid, error=str(e))
             if not actions:
-                del messages[base_len:]            # nothing happened: drop the unanswered message cleanly
+                del messages[base_len:]            # nothing happened: drop the unanswered message cleanly (photos go with it)
                 conv["transcript"].pop()
                 await self._store.save(conv)
                 raise DomainError("llm_unavailable", FALLBACK_UNAVAILABLE) from e
@@ -197,6 +203,7 @@ class Orchestrator:
             if not reply:
                 reply, degraded = self._fallback("Sorry, I lost my words for a moment.", actions), True
 
+        self._strip_images(messages)
         conv["transcript"].append({"role": "assistant", "text": reply, "at": now(), "channel": channel})
         payload = {"reply": reply, "requests": list(cards.values()), "actions": actions, "links": list(links.values()),
                    "options": list(options.values()), "proposals": list(proposals.values())}
@@ -206,6 +213,14 @@ class Orchestrator:
                 conv["processed"].pop(next(iter(conv["processed"])))
         await self._store.save(conv)
         return TurnResult(cid, reply, payload["requests"], actions, payload["links"], payload["options"], payload["proposals"], message_id, degraded)
+
+    @staticmethod
+    def _strip_images(messages: list[dict]) -> None:
+        """Photos are large and private: keep only a note that they were shown, so history stays small and the pictures are not stored in the conversation."""
+        for i, m in enumerate(messages):
+            if m["role"] == "user" and isinstance(m["content"], list) and any(b.get("type") == "image" for b in m["content"]):
+                n = sum(1 for b in m["content"] if b.get("type") == "image")
+                messages[i] = {"role": "user", "content": [b for b in m["content"] if b.get("type") != "image"] + [{"type": "text", "text": f"[The customer attached {n} photo(s) with this message. You saw them then; they are not kept.]"}]}
 
     @staticmethod
     def _append_user_text(messages: list[dict], text: str) -> None:

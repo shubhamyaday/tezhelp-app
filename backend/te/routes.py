@@ -47,6 +47,7 @@ class ChatIn(_Body):
     text: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = Field(None, max_length=40)
     message_id: str | None = Field(None, max_length=64, description="Client-generated; makes retries safe")
+    photo_ids: list[str] = Field(default_factory=list, max_length=3, description="Ids returned by POST /te/photo")
 
 
 class ApproveIn(_Body):
@@ -128,6 +129,45 @@ async def config(user: dict = Depends(current_user)):
             "voice_enabled": bool(r.settings.voice_enabled and r.voice._convo)}
 
 
+async def load_photos(r: Runtime, user_id: str, ids: list[str]) -> list[dict]:
+    """Only the customer's own uploads, read back for the model to look at. Anything missing is simply skipped."""
+    if not ids:
+        return []
+    import base64
+    try:
+        from backend.uploads import get_object
+    except ModuleNotFoundError:
+        from uploads import get_object
+    out = []
+    for fid in ids[:3]:
+        doc = await r.db.uploads.find_one({"id": fid, "owner_id": user_id, "deleted": {"$ne": True}})
+        if not doc:
+            continue
+        try:
+            raw = await run_in_threadpool(get_object, doc.get("storage") or "emergent", doc["path"])
+        except Exception:  # noqa: BLE001
+            continue
+        out.append({"media_type": "image/jpeg", "data": base64.b64encode(raw).decode()})
+    return out
+
+
+@te_router.post("/photo")
+async def upload_photo(request: Request, user: dict = Depends(current_user)):
+    """A photo for Tez to look at (JPEG/PNG up to 10 MB, shrunk to 1600px). Private to the uploader."""
+    from fastapi import UploadFile
+    try:
+        from backend.uploads import store_image
+    except ModuleNotFoundError:
+        from uploads import store_image
+    rate_limit(request, f"tephoto:{user['id']}", 20, 3600, per_ip=False)
+    form = await request.form()
+    f = form.get("file")
+    if f is None or not hasattr(f, "read"):
+        raise DomainError("validation", "Attach a photo.")
+    res = await store_image(f, user, "photo")
+    return {"id": res["id"]}
+
+
 @te_router.post("/chat")
 async def chat(body: ChatIn, request: Request, user: dict = Depends(current_user)):
     r = rt()
@@ -135,8 +175,9 @@ async def chat(body: ChatIn, request: Request, user: dict = Depends(current_user
     await require_access(r, user)
     if r.orchestrator is None:
         raise DomainError("llm_unavailable", "Tez isn't available right now. Please try again later.")
+    photos = await load_photos(r, user["id"], body.photo_ids)
     res = await r.orchestrator.run_turn(customer(user), text=body.text, conversation_id=body.conversation_id,
-                                        message_id=body.message_id, channel="text", customer_name=user.get("name"))
+                                        message_id=body.message_id, channel="text", customer_name=user.get("name"), photos=photos)
     return res.as_dict()
 
 

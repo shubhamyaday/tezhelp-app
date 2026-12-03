@@ -16,6 +16,7 @@ from .agent.conversations import ConversationStore
 from .agent.llm import AnthropicLLM
 from .agent.orchestrator import Orchestrator
 from .audit import AuditLog
+from .common import DomainError
 from .booking import BookingBridge, ChatActions
 from .catalogue import ServiceCatalogue
 from .homes import HomeContextService
@@ -196,6 +197,7 @@ class VendorBridge:
     propose_time: object    # async (customer_id, lead_id, date, time) -> dict
     slots: object = None    # async (customer_id, lead_id) -> dict   open visit slots from the vendor's calendar
     message: object = None  # async (customer_id, lead_id, text) -> dict   Tez writes to the vendor
+    problem: object = None  # async (customer_id, step, lead_id, **kw) -> dict   24-hour warranty triage
 
 
 def _vendor_wiring(core):
@@ -272,7 +274,23 @@ def _vendor_wiring(core):
         await V._my_request(lead["request_id"], user)
         return {"sent": await VM.post(lead, "tez", text, "Tez")}
 
-    return offered, dispatch, VendorBridge(quotes, propose_time, slots, message)
+    async def problem(cid, step, lid, **kw):
+        try:
+            from backend import warranty as W
+        except ModuleNotFoundError:
+            import warranty as W
+        W.db = core.db
+        user = await core.db.users.find_one({"id": cid}, {"_id": 0})
+        try:
+            if step == "options":
+                return await W.info(lid, user)
+            if step == "start":
+                return await W.start(lid, W.StartIn(issue=kw["issue"], details=kw.get("details") or ""), user)
+            return await W.answer(lid, W.AnswerIn(fixed=bool(kw["fixed"]), details=kw.get("details") or ""), user)
+        except HTTPException as e:
+            raise DomainError("not_allowed", e.detail if isinstance(e.detail, str) else "That can't be done right now.") from e
+
+    return offered, dispatch, VendorBridge(quotes, propose_time, slots, message, problem)
 
 
 def _real_bridge(core) -> BookingBridge:

@@ -1,10 +1,12 @@
 import React, { useCallback, useRef, useState } from "react";
-import { FlatList, Linking, Pressable, TextInput, View } from "react-native";
+import { FlatList, Image, Linking, Pressable, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
-import { api } from "@/src/api";
+import { BACKEND_URL, api, loadToken } from "@/src/api";
+import { uploadForm } from "@/src/utils/upload";
 import { TeOptionCard } from "@/src/components/TeOptionCard";
 import { TeProposalCard } from "@/src/components/TeProposalCard";
 import { TeRequestCard } from "@/src/components/TeRequestCard";
@@ -13,9 +15,9 @@ import { TeBookingProposal, TeChatResponse, TeLink, TeOption, TeRequest, TeTrans
 import { font, radius, space, useTheme } from "@/src/theme";
 import { Button, ErrorView, Icon, Loading, Mascot, T, toast } from "@/src/ui";
 
-type Msg = { id: string; role: "user" | "te"; text: string; requests?: TeRequest[]; links?: TeLink[]; options?: TeOption[]; proposals?: TeBookingProposal[]; failed?: boolean };
+type Msg = { id: string; role: "user" | "te"; text: string; requests?: TeRequest[]; links?: TeLink[]; options?: TeOption[]; proposals?: TeBookingProposal[]; failed?: boolean; photo?: string };
 
-const EXAMPLES = ["My washing machine isn't working", "Get my bathroom cleaned this weekend", "What do you know about my home?", "Remind me to get the AC serviced"];
+const EXAMPLES = ["My washing machine isn't working", "Get my bathroom cleaned this weekend", "I need a plumber, get me quotes", "Remind me to get the AC serviced"];
 
 export default function Tez() {
   const { colors } = useTheme();
@@ -26,6 +28,8 @@ export default function Tez() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [photo, setPhoto] = useState<{ id: string; uri: string } | null>(null);
+  const [attaching, setAttaching] = useState(false);
   const conv = useRef<string | null>(null);
   const list = useRef<FlatList<Msg>>(null);
 
@@ -50,15 +54,36 @@ export default function Tez() {
 
   const scroll = () => setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
 
+  // A photo for Tez to look at: uploaded privately, attached to the next message only.
+  const attach = async (camera: boolean) => {
+    try {
+      let perm = camera ? await ImagePicker.getCameraPermissionsAsync() : await ImagePicker.getMediaLibraryPermissionsAsync();
+      if (!perm.granted && perm.canAskAgain) perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return toast("Allow photo access to share a picture with Tez", "error");
+      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.8 };
+      const res = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+      if (res.canceled || !res.assets?.[0]) return;
+      const a = res.assets[0];
+      setAttaching(true);
+      const token = await loadToken();
+      const r = await uploadForm(`${BACKEND_URL}/api/te/photo`, { headers: { Authorization: `Bearer ${token}` }, files: { file: { uri: a.uri, name: a.fileName ?? "photo.jpg", mimeType: a.mimeType ?? "image/jpeg" } } });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || "Couldn't upload the photo");
+      setPhoto({ id: body.id, uri: a.uri });
+    } catch (e: any) { toast(e.message, "error"); } finally { setAttaching(false); }
+  };
+
   const send = async (body: string, id = newMessageId(), retry = false) => {
-    const t = body.trim();
+    const t = body.trim() || (photo ? "Here's a photo. What do you think is wrong?" : "");
     if (!t || sending) return;
+    const pic = retry ? null : photo;
     setSending(true);
     setText("");
-    setMsgs((m) => (retry ? m.map((x) => (x.id === id ? { ...x, failed: false } : x)) : [...m, { id, role: "user", text: t }]));
+    setPhoto(null);
+    setMsgs((m) => (retry ? m.map((x) => (x.id === id ? { ...x, failed: false } : x)) : [...m, { id, role: "user", text: t, photo: pic?.uri }]));
     scroll();
     try {
-      const r: TeChatResponse = await api("/te/chat", { body: { text: t, conversation_id: conv.current, message_id: id } });
+      const r: TeChatResponse = await api("/te/chat", { body: { text: t, conversation_id: conv.current, message_id: id, photo_ids: pic ? [pic.id] : [] } });
       conv.current = r.conversation_id;
       setMsgs((m) => [...m, { id: `${id}-r`, role: "te", text: r.reply, requests: r.requests, links: r.links, options: r.options, proposals: r.proposals }]);
     } catch (e: any) {
@@ -134,7 +159,7 @@ export default function Tez() {
         ListHeaderComponent={msgs.length === 0 ? (
           <View style={{ gap: space.md, paddingTop: space.lg }}>
             <T v="display" testID="te-greeting">What does your home need today?</T>
-            <T color={colors.muted}>Tell me in your own words. I can look up your home, raise a request with the TezHelp team, check on one, or set a reminder.</T>
+            <T color={colors.muted}>Tell me in your own words. I can book your visits, get quotes from verified providers and manage the job, look at a photo of a problem, or set a reminder.</T>
             <View style={{ gap: space.sm, marginTop: space.sm }}>
               {EXAMPLES.map((ex, i) => (
                 <Pressable key={ex} testID={`te-example-${i}`} onPress={() => send(ex)} style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary }}>
@@ -150,6 +175,7 @@ export default function Tez() {
           return (
             <View style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "92%", gap: space.sm, width: mine ? undefined : "92%" }}>
               <View style={{ alignSelf: mine ? "flex-end" : "flex-start", backgroundColor: mine ? colors.brandPrimary : colors.surfaceSecondary, borderWidth: mine ? 0 : 1, borderColor: colors.border, borderRadius: radius.lg, borderBottomRightRadius: mine ? 6 : radius.lg, borderBottomLeftRadius: mine ? radius.lg : 6, padding: space.md, maxWidth: "100%" }}>
+                {item.photo ? <Image source={{ uri: item.photo }} style={{ width: 160, height: 160, borderRadius: radius.md, marginBottom: space.xs }} accessibilityLabel="Photo you sent" /> : null}
                 <T color={mine ? colors.onBrandPrimary : colors.onSurface}>{item.text}</T>
               </View>
               {item.failed ? (
@@ -172,7 +198,17 @@ export default function Tez() {
       />
       <KeyboardStickyView offset={{ opened: bottomChrome }}>
         <View style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.divider, paddingTop: space.sm, paddingBottom: bottomChrome + space.sm }}>
+          {photo ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+              <Image source={{ uri: photo.uri }} style={{ width: 56, height: 56, borderRadius: radius.md }} />
+              <T v="small" color={colors.muted} style={{ flex: 1 }}>Photo ready. Tez will look at it with your next message.</T>
+              <Pressable testID="te-photo-remove" onPress={() => setPhoto(null)} hitSlop={8}><Icon name="x" size={18} color={colors.muted} /></Pressable>
+            </View>
+          ) : null}
           <View style={{ flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg, alignItems: "flex-end" }}>
+            <Pressable testID="te-photo-button" accessibilityLabel="Attach a photo" disabled={attaching || sending} onPress={() => attach(false)} onLongPress={() => attach(true)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", opacity: attaching ? 0.5 : 1 }}>
+              <Icon name="camera" size={20} color={colors.brandPrimary} />
+            </Pressable>
             <TextInput
               testID="te-message-input"
               accessibilityLabel="Message Tez"
@@ -184,11 +220,11 @@ export default function Tez() {
               maxLength={4000}
               style={{ flex: 1, minHeight: 48, maxHeight: 120, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, paddingHorizontal: space.lg, paddingTop: 13, paddingBottom: 13, fontFamily: font.medium, fontSize: 15, color: colors.onSurface }}
             />
-            <Pressable testID="te-send-button" accessibilityLabel="Send" disabled={!text.trim() || sending} onPress={() => send(text)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", opacity: !text.trim() || sending ? 0.5 : 1 }}>
+            <Pressable testID="te-send-button" accessibilityLabel="Send" disabled={(!text.trim() && !photo) || sending} onPress={() => send(text)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", opacity: !text.trim() || sending ? 0.5 : 1 }}>
               <Icon name="send" size={20} color={colors.onBrandPrimary} />
             </Pressable>
           </View>
-          <T v="caption" color={colors.muted} style={{ textAlign: "center", marginTop: 6, paddingHorizontal: space.lg }}>Tez is an AI assistant. It can&apos;t book or take payments. Tap the chat icon to talk to a person on WhatsApp.</T>
+          <T v="caption" color={colors.muted} style={{ textAlign: "center", marginTop: 6, paddingHorizontal: space.lg }}>Tez is an AI assistant. It prepares bookings and payments for you to approve. Tap the chat icon to talk to a person on WhatsApp.</T>
         </View>
       </KeyboardStickyView>
     </View>
