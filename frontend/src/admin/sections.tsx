@@ -9,6 +9,7 @@ import { Split, Table } from "@/src/admin/split";
 import { BookingDetail } from "@/app/admin/booking/[id]";
 import { CustomerDetail } from "@/app/admin/customer/[id]";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Row, T, toast } from "@/src/ui";
+import { ExpensesManager, FinanceDashboard } from "@/src/admin/finance";
 
 type P = { tick: number; go: (s: string) => void };
 
@@ -45,6 +46,9 @@ export function Overview({ tick, go }: P) {
       {!s.payments_configured ? (
         <Card tone="sage" testID="admin-payments-warning"><T v="small" color={colors.warning}>Razorpay keys are not set — customers cannot pay online until they are added.</T></Card>
       ) : null}
+      <FinanceDashboard tick={tick} />
+      <ExpensesManager tick={tick} />
+      <T v="h2">Customers and bookings</T>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md, justifyContent: "space-between" }}>
         <Stat tone="brand" label="Revenue this month" value={money(s.revenue_month)} testID="admin-stat-revenue-month" />
         <Stat tone="sage" label="Total revenue" value={money(s.revenue_total)} />
