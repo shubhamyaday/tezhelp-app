@@ -58,7 +58,12 @@ def booking_breakup(lines: list[dict], total: float) -> dict:
             disc[key] = r2(disc.get(key, 0) + off)
         if l["amount"] or l["gst"]:
             gst_parts.append((l["gst_rate"], l["amount"], l["gst"]))
-    discounts = [{"key": k, "label": COVERED_LABELS[k][0], "note": COVERED_LABELS[k][1], "amount": disc[k]} for k in ("covered", "free_addon", "member_price") if k in disc]
+    mem_listed = sum(r2(float(l.get("list_unit_price", l["unit_price"])) * l["qty"]) for l in lines if l["kind"] in ("service", "extra_units") and not l["covered"])
+    def label(k):
+        if k == "member_price" and mem_listed > 0:
+            return f"{COVERED_LABELS[k][0]} ({round(disc[k] / mem_listed * 100, 1):g}% off)"
+        return COVERED_LABELS[k][0]
+    discounts = [{"key": k, "label": label(k), "note": COVERED_LABELS[k][1], "amount": disc[k]} for k in ("covered", "free_addon", "member_price") if k in disc]
     if any(i["kind"] == "platform_fee" for i in items):
         notes.append("Members don't pay the platform fee.")
     return _finish(items, discounts, gst_parts, total, notes)

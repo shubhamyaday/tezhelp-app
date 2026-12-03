@@ -325,9 +325,17 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
         if n:
             free_by_addon[sel.id], left = n, left - n
 
+    from home_plan import rate_card, unit_floor
+    member_pct = (await rate_card())["member_discount_pct"]
+    list_price = float(service["price"])
+    if service.get("member_price") not in (None, "", 0):          # the admin's own member price wins
+        member_unit = float(service["member_price"])
+    else:                                                          # otherwise members get the member discount off the list price, as the plan builder promises
+        member_unit = max(r2(list_price * (1 - member_pct / 100)), unit_floor(service, float((await rate_card()).get("min_unit_price") or 0)))
+    member_unit = min(member_unit, list_price)
+
     def price_lines(member: bool) -> list[dict]:
-        list_price = float(service["price"])
-        price = float(service["member_price"]) if member and service.get("member_price") else list_price
+        price = member_unit if member else list_price
         out = [line(f"{service['name']} · {covered_units or body.units} {unit}(s)", price, covered_units or body.units,
                     service.get("gst_rate", 0), "service", covered, service["id"], list_price)]
         if covered and body.units > covered_units:

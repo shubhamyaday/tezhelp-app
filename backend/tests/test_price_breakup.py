@@ -46,7 +46,7 @@ def test_member_price_is_shown_as_a_named_discount_off_the_list_price():
     b = PB.booking_breakup(lines, q["total"])
     adds_up(b)
     assert b["list_total"] == 1200 and b["taxable"] == 1000
-    assert [(d["label"], d["amount"]) for d in b["discounts"]] == [("Member price", 200.0)]
+    assert [(d["label"], d["amount"]) for d in b["discounts"]] == [("Member price (16.7% off)", 200.0)]
     assert b["total"] == 1180.0
 
 

@@ -82,3 +82,21 @@ async def test_tez_daily_cap(db):
     with pytest.raises(HTTPException) as e:
         await T.tez_message(T.TezAskIn(text="hello again"), req, USER)
     assert e.value.status_code == 429
+
+
+async def test_member_gets_the_member_discount_when_the_service_has_no_member_price(db):
+    await db.services.update_one({"id": "bath"}, {"$unset": {"member_price": ""}, "$set": {"price": 129}})     # like Home Reset: list price only
+    q = await S.build_quote(USER, qin())
+    svc = [l for l in q["lines"] if l["kind"] == "service"][0]
+    assert svc["unit_price"] == 116.1                                   # 129 less the default 10% member discount
+    d = q["breakup"]["discounts"]
+    assert [x["key"] for x in d] == ["member_price"] and d[0]["label"] == "Member price (10% off)"
+    assert q["breakup"]["total"] == q["total"]
+
+
+async def test_an_admin_member_price_still_wins_and_regular_customers_pay_list(db):
+    q = await S.build_quote(USER, qin())
+    assert [l for l in q["lines"] if l["kind"] == "service"][0]["unit_price"] == 299
+    await db.memberships.delete_many({})
+    q2 = await S.build_quote(USER, qin())
+    assert [l for l in q2["lines"] if l["kind"] == "service"][0]["unit_price"] == 328 and q2["member_savings"] > 0
