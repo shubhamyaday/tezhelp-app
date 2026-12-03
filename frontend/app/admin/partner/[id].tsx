@@ -8,6 +8,7 @@ import { api, fmtDate, fmtSlot } from "@/src/api";
 import ImageField from "@/src/components/ImageField";
 import BanCard from "@/src/admin/BanCard";
 import PartnerPay from "@/src/admin/PartnerPay";
+import PartnerPerformance from "@/src/admin/PartnerPerformance";
 import { PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, PhoneInput, T, toast } from "@/src/ui";
@@ -195,6 +196,7 @@ export default function PartnerEditor() {
           <T style={{ flex: 1 }}>{f.active ? (isVendor ? "Active — can log in and quote" : "Active — can log in and get jobs") : "Inactive — signed out, gets nothing new"}</T>
         </View>
         {!isNew && !isVendor && f.shows_earnings ? <PartnerPay pid={String(id)} /> : null}
+        {!isNew && !isVendor ? <PartnerPerformance pid={String(id)} /> : null}
         {!isNew ? <BanCard p={f} onDone={reload} /> : null}
         <Button testID="partner-save-button" title={isNew ? (isVendor ? "Add vendor" : "Add partner") : "Save changes"} loading={saving} onPress={save} />
         {!isVendor && jobs.length ? (

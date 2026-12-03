@@ -6,10 +6,16 @@ import calendar
 from datetime import date, timedelta
 from typing import Optional
 
+from fastapi import APIRouter, Depends, HTTPException
+
 try:
     from backend.core import *  # noqa
+    from backend.partners import admin_only, DEFAULT_WEEK
 except ModuleNotFoundError:
     from core import *  # noqa
+    from partners import admin_only, DEFAULT_WEEK
+
+salary_router = APIRouter(prefix="/api")
 
 DEFAULT_WORKING_DAYS = 26
 KIND = "partner_salary"
@@ -66,3 +72,61 @@ async def sync(pid: str, admin: Optional[dict] = None) -> None:
     last = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
     await db.expenses.update_one({"id": cur["id"]}, {"$set": {"end_date": last.isoformat()}})
     await db.expenses.insert_one(_doc(u, s, (last + timedelta(days=1)).isoformat(), admin))
+
+
+# ------------------------------------------------------------------ per-day performance
+@salary_router.get("/admin/partners/{pid}/performance")
+async def performance(pid: str, month: Optional[str] = None, admin: dict = Depends(admin_only)):
+    """A human partner's days against what they cost: jobs done and revenue earned each day, set against the per-day salary rate (full-time)
+    or the pay on their jobs (part-time). Only days up to today count. Salary cost builds up on each scheduled working day and never goes past the monthly salary."""
+    u = await db.users.find_one({"id": pid, "role": "partner"}, {"_id": 0, "pin_hash": 0})
+    pp = (u or {}).get("partner") or {}
+    if not u or pp.get("type", "human") != "human":
+        raise HTTPException(404, "Performance is shown for TezHelp's own partners")
+    t = today_ist()
+    month = month or t.strftime("%Y-%m")
+    try:
+        y, m = int(month[:4]), int(month[5:7])
+        start, end = date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+    except (ValueError, IndexError):
+        raise HTTPException(400, "Month should look like 2026-12")
+    last = min(end, t)
+    sal = pp.get("salary") if pp.get("engagement") == "full_time" else None
+    wk, leave = pp.get("weekly") or DEFAULT_WEEK, set(pp.get("leave_dates") or [])
+    by_day: dict = {}
+    if last >= start:
+        async for b in db.bookings.find({"assigned_to": pid, "status": "completed", "date": {"$gte": start.isoformat(), "$lte": last.isoformat()}}, {"_id": 0}):
+            d = by_day.setdefault(b["date"], {"jobs": 0, "mins": 0, "revenue": 0.0, "job_pay": 0.0})
+            d["jobs"] += 1
+            d["mins"] += int(b.get("duration_mins") or 0)
+            if b.get("payment_status") == "paid":
+                d["revenue"] += float(b.get("subtotal") or 0)
+            d["job_pay"] += float((b.get("partner_pay") or {}).get("amount") or 0)
+    days, acc, d = [], 0.0, start
+    while d <= last:
+        k = d.isoformat()
+        h = wk.get(str(d.weekday())) or {}
+        on_leave = k in leave
+        working = bool(h.get("on")) and not on_leave
+        x = by_day.get(k, {"jobs": 0, "mins": 0, "revenue": 0.0, "job_pay": 0.0})
+        if sal:
+            cost = min(sal["per_day"], max(sal["monthly"] - acc, 0.0)) if working else 0.0
+            acc += cost
+        else:
+            cost = x["job_pay"]                                                  # part-time: what their jobs paid them
+        days.append({"date": k, "weekday": d.strftime("%a"), "working": working, "leave": on_leave, "jobs": x["jobs"], "hours": round(x["mins"] / 60, 1), "revenue": round(x["revenue"], 2),
+                     "cost": round(cost, 2), "net": round(x["revenue"] - cost, 2)})
+        d += timedelta(days=1)
+    worked = [x for x in days if x["working"] or x["jobs"]]
+    jobs, revenue, cost = sum(x["jobs"] for x in days), sum(x["revenue"] for x in days), sum(x["cost"] for x in days)
+    wd = sum(1 for x in days if x["working"])
+    avg_job = revenue / jobs if jobs else 0.0
+    tot = {"working_days": wd, "jobs": jobs, "hours": round(sum(x["hours"] for x in days), 1), "revenue": round(revenue, 2), "cost": round(cost, 2), "net": round(revenue - cost, 2),
+           "revenue_per_working_day": round(revenue / wd, 2) if wd else 0.0, "cost_per_working_day": round(cost / wd, 2) if wd else 0.0,
+           "jobs_per_working_day": round(jobs / wd, 2) if wd else 0.0, "cost_per_job": round(cost / jobs, 2) if jobs else None,
+           "revenue_per_job": round(avg_job, 2) if jobs else None, "covers_cost_pct": round(revenue / cost * 100) if cost else None,
+           "days_covering_cost": sum(1 for x in worked if x["working"] and x["revenue"] >= x["cost"]), "days_below_cost": sum(1 for x in days if x["working"] and x["revenue"] < x["cost"]),
+           "break_even_jobs_per_day": round(sal["per_day"] / avg_job, 2) if sal and avg_job else None}
+    return {"partner": {"id": pid, "name": u["name"], "engagement": pp.get("engagement", "full_time")}, "month": month, "salary": sal, "days": days, "totals": tot,
+            "note": "Revenue is the visit price excluding GST, counted for completed and paid jobs. Cost is the per-day salary on each scheduled working day (never more than the monthly salary)"
+                    if sal else "Part-time: cost is what their completed jobs paid them. Revenue is the visit price excluding GST, for completed and paid jobs."}
