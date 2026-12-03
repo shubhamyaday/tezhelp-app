@@ -20,11 +20,12 @@ DEFAULT_CUSTOM = {
                     {"key": "weekly", "label": "Every week", "visits_per_month": 4}],
     "commitments": [{"months": 1, "label": "1 month", "discount_pct": 0},
                     {"months": 3, "label": "3 months", "discount_pct": 5},
-                    {"months": 6, "label": "6 months", "discount_pct": 10}],
+                    {"months": 6, "label": "6 months", "discount_pct": 7}],
     "billing": ["monthly", "upfront"],
     "upfront_extra_discount_pct": 3,
     "member_discount_pct": 10,
     "max_units": 6,
+    "min_unit_price": 285,  # floor per unit-visit (ex-GST) after all discounts; protects margin on recurring routes
     "products": [],  # [{"id","name","description","price_per_month"}]
     "complimentary": [{"name": "Kitchen Care", "description": "Complimentary kitchen care", "min_monthly_value": 600}],
     "terms": "Custom memberships are billed per the billing structure you choose. Visits are valid within each billing period and do not carry over. Cancel anytime before the next billing date; committed discounts apply only to completed commitments.",
@@ -107,6 +108,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
         months, billing = config.commitment_months, config.billing
         pm, days = _period(months, billing)
         seen, value = set(), 0.0
+        floor, max_pct = float(rules.get("min_unit_price") or 0), 100.0
         for it in config.items:
             s = services.get(it.service_id)
             if not s or it.service_id not in allowed or it.service_id in seen:
@@ -116,6 +118,8 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
             if it.units > int(s.get("max_units") or rules["max_units"]):
                 raise HTTPException(400, f"Maximum {s.get('max_units') or rules['max_units']} {s.get('unit_label') or 'units'} for {s['name']}")
             seen.add(it.service_id)
+            if floor and s["price"] > 0:
+                max_pct = min(max_pct, max(0.0, (1 - floor / s["price"]) * 100))
             vpm = float(freqs[it.frequency]["visits_per_month"])
             monthly = s["price"] * it.units * vpm
             value += monthly
@@ -134,7 +138,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
         gross = r2(sum(l["amount"] for l in lines))
         pct = float(rules["member_discount_pct"]) + float(commits[months].get("discount_pct", 0)) + \
             (float(rules["upfront_extra_discount_pct"]) if billing == "upfront" and months > 1 else 0) + float((plan or {}).get("discount_pct", 0))
-        discount = r2(gross * min(pct, 60) / 100)
+        discount = r2(gross * min(pct, 60, max_pct) / 100)
         sub = r2(gross - discount)
         period_price = r2(sub / pm)
         gst_rate = float((plan or {}).get("gst_rate", 18))
