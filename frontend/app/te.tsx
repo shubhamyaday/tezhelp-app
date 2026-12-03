@@ -93,6 +93,9 @@ export default function Tez() {
       <Pressable testID="tez-whatsapp-handoff" accessibilityLabel="Talk to a person on WhatsApp" onPress={talkToPerson} hitSlop={8} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
         <Icon name="message-circle" size={20} color={colors.brandPrimary} />
       </Pressable>
+      <Pressable testID="te-autopilot-button" accessibilityLabel="Autopilot and what Tez remembers" onPress={() => router.push("/tez-autopilot")} hitSlop={8} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="zap" size={20} color={colors.brandPrimary} />
+      </Pressable>
       <Pressable testID="te-requests-button" accessibilityLabel="My requests" onPress={() => router.push("/te-requests")} hitSlop={8} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
         <Icon name="list" size={20} color={colors.brandPrimary} />
       </Pressable>

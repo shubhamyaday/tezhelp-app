@@ -101,9 +101,10 @@ def _text_of(blocks: list[dict]) -> str:
 
 class Orchestrator:
     def __init__(self, *, llm: LLM, registry: ToolRegistry, store: ConversationStore, homes, audit: AuditLog,
-                 max_iterations: int = 8, usage_sink=None):
+                 max_iterations: int = 8, usage_sink=None, memory=None):
         self._llm, self._registry, self._store, self._homes, self._audit = llm, registry, store, homes, audit
         self._max_iter = max_iterations
+        self._memory = memory               # MemoryService: what Tez remembers about this household
         self._usage_sink = usage_sink      # async (feature, usage, user_id, ok); records what each model call cost. Never allowed to break a turn.
 
     async def _record(self, resp, principal, ok: bool = True) -> None:
@@ -143,7 +144,11 @@ class Orchestrator:
         conv["transcript"].append({"role": "user", "text": text, "at": now(), "channel": channel})
 
         homes = await self._homes.list_homes(principal)
-        system = build_system_prompt(channel=channel, homes=homes, customer_name=customer_name)
+        try:
+            mem = await self._memory.prompt_block(principal) if self._memory else ""
+        except Exception:  # noqa: BLE001 - memory must never break a turn
+            mem = ""
+        system = build_system_prompt(channel=channel, homes=homes, customer_name=customer_name, memory=mem)
         tools = self._registry.anthropic_schemas()
         actions: list[dict] = []
         cards: dict[str, dict] = {}

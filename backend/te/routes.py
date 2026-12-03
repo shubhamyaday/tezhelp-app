@@ -97,6 +97,7 @@ class TeSettingsIn(_Body):
     te_ops_sourced: list[dict] | None = Field(None, max_length=50)
     te_market_enabled: bool | None = None
     te_actions: dict | None = None
+    te_autopilot_enabled: bool | None = None
 
 
 te_router = APIRouter(prefix="/api/te")
@@ -108,7 +109,7 @@ def customer(user: dict) -> Principal:
 
 
 async def te_settings_doc(r: Runtime) -> dict:
-    return await r.db.settings.find_one({"id": "global"}, {"_id": 0, "te_members_only": 1, "te_ops_sourced": 1, "te_market_enabled": 1}) or {}
+    return await r.db.settings.find_one({"id": "global"}, {"_id": 0, "te_members_only": 1, "te_ops_sourced": 1, "te_market_enabled": 1, "te_autopilot_enabled": 1}) or {}
 
 
 async def require_access(r: Runtime, user: dict) -> None:
@@ -332,11 +333,57 @@ async def ops_audit(customer_id: str, admin: dict = Depends(admin_user)):
     return await rt().audit.for_customer(customer_id)
 
 
+class AutopilotIn(_Body):
+    enabled: bool | None = None
+    paused: bool | None = None
+    preferred_days: list[int] | None = Field(None, max_length=7)
+    preferred_window: str | None = None
+    max_per_week: int | None = None
+
+
+class MemoryIn(_Body):
+    key: str = Field(min_length=2, max_length=50)
+    value: str = Field(min_length=2, max_length=300)
+    kind: Literal["preference", "access", "vendor", "appliance", "routine", "note"] = "preference"
+
+
+@te_router.get("/autopilot")
+async def my_autopilot(user: dict = Depends(current_user)):
+    r = rt()
+    if r.autopilot is None:
+        return {"available": False}
+    return {"available": True, "mandate": await r.autopilot.get(user["id"]), "activity": await r.autopilot.activity(user["id"]),
+            "switched_off_by_admin": not await r.autopilot.switched_on()}
+
+
+@te_router.put("/autopilot")
+async def set_my_autopilot(body: AutopilotIn, user: dict = Depends(current_user)):
+    r = rt()
+    if r.autopilot is None:
+        raise DomainError("autopilot_unavailable", "Autopilot is not available.")
+    return {"mandate": await r.autopilot.set(user["id"], **body.model_dump())}
+
+
+@te_router.get("/memory")
+async def my_memory(user: dict = Depends(current_user)):
+    return {"facts": await rt().memory.list(customer(user))}
+
+
+@te_router.post("/memory")
+async def add_memory(body: MemoryIn, user: dict = Depends(current_user)):
+    return await rt().memory.remember(customer(user), key=body.key, value=body.value, kind=body.kind, source="customer")
+
+
+@te_router.delete("/memory/{key}")
+async def delete_memory(key: str, user: dict = Depends(current_user)):
+    return await rt().memory.forget(customer(user), key)
+
+
 @te_admin_router.get("/settings")
 async def ops_settings(admin: dict = Depends(admin_user)):
     s = await te_settings_doc(rt())
     return {"te_members_only": bool(s.get("te_members_only")), "te_ops_sourced": s.get("te_ops_sourced") or [],
-            "te_market_enabled": bool(s.get("te_market_enabled", False)),
+            "te_market_enabled": bool(s.get("te_market_enabled", False)), "te_autopilot_enabled": bool(s.get("te_autopilot_enabled", True)),
             "te_actions": await _actions().limits() if rt().actions else None}
 
 
@@ -388,4 +435,7 @@ async def te_startup(db) -> None:
 
 async def te_deliver_reminders() -> None:
     """Called from the app's existing reminder loop."""
-    await get_runtime().reminders.deliver_due()
+    rt_ = get_runtime()
+    await rt_.reminders.deliver_due()
+    if rt_.autopilot is not None:
+        await rt_.autopilot.run_once()            # routine visits for members who switched autopilot on; quote nudges

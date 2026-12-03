@@ -40,6 +40,8 @@ class Services:
     market: Any = None
     vendor: Any = None                  # VendorBridge: quotes and visit times for onboarded vendors
     actions: Any = None
+    memory: Any = None                  # MemoryService
+    autopilot: Any = None               # Autopilot (read-only for Tez)
 
 
 @dataclass

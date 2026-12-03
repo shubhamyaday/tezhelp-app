@@ -148,7 +148,7 @@ async def test_s6_no_tool_can_spend_or_book(env):
     assert names == {"get_home_context", "create_request", "update_request_details", "get_request_status", "get_request_history",
                      "get_service_catalogue", "add_request_note", "escalate_to_operations", "create_care_reminder",
                      "get_my_bookings", "get_membership_overview",
-                     "propose_booking", "quote_plan_change", "propose_plan_change", "get_vendor_quotes", "propose_visit_time", "get_vendor_slots", "message_vendor"}
+                     "propose_booking", "quote_plan_change", "propose_plan_change", "get_vendor_quotes", "propose_visit_time", "get_vendor_slots", "message_vendor", "remember_fact", "forget_fact", "get_autopilot_status"}
     # Tez can only PREPARE bookings/plan changes for the customer to approve; nothing executes, approves or pays.
     assert not any(w in n for n in names for w in ("approve", "pay", "confirm", "transition", "status_set", "cancel", "refund", "charge"))
     assert {n for n in names if "book" in n} == {"propose_booking", "get_my_bookings"}

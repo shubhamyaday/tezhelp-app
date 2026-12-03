@@ -19,6 +19,8 @@ from .audit import AuditLog
 from .booking import BookingBridge, ChatActions
 from .catalogue import ServiceCatalogue
 from .homes import HomeContextService
+from .autopilot import Autopilot
+from .memory import MemoryService
 from .market import AnthropicMarketSearcher, MarketService
 from .ops import AppNotifier, QueueGateway, WebhookGateway
 from .reminders import ReminderService
@@ -75,6 +77,8 @@ class Runtime:
     notifier: AppNotifier
     market: object = None
     actions: object = None
+    memory: object = None
+    autopilot: object = None
 
 
 def _usage_sink(db):
@@ -115,12 +119,15 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
     market = None if searcher is None else MarketService(db, homes, requests, searcher, enabled_fn=lambda: _market_enabled(db, settings),
                            daily_limit=settings.market_daily_limit)
     actions = ChatActions(db, bridge, audit, notifier) if bridge is not None else None
-    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market, actions=actions, vendor=vendor_bridge))
+    memory = MemoryService(db)
+    autopilot = Autopilot(db, bridge, availability_fn, audit, notifier) if bridge is not None else None
+    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market, actions=actions, vendor=vendor_bridge,
+                                       memory=memory, autopilot=autopilot))
     store = ConversationStore(db)
     if llm is None and settings.anthropic_api_key:
         llm = AnthropicLLM(settings.anthropic_api_key, settings.model, settings.max_tokens)
     orchestrator = Orchestrator(llm=llm, registry=registry, store=store, homes=homes, audit=audit,
-                                max_iterations=settings.max_tool_iterations, usage_sink=sink) if llm else None
+                                max_iterations=settings.max_tool_iterations, usage_sink=sink, memory=memory) if llm else None
     if convo is None and settings.voice_enabled:
         try:
             convo = AgoraConvoClient(settings)
@@ -128,7 +135,7 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
         except VoiceError:
             convo = None            # voice stays unavailable; text is unaffected
     voice = VoiceSessionManager(db=db, settings=settings, convo=convo, tokens=rtc, audit=audit)
-    return Runtime(settings, db, audit, homes, catalogue, requests, reminders, store, registry, orchestrator, voice, notifier, market, actions)
+    return Runtime(settings, db, audit, homes, catalogue, requests, reminders, store, registry, orchestrator, voice, notifier, market, actions, memory, autopilot)
 
 
 async def _market_enabled(db, settings) -> bool:
@@ -143,6 +150,9 @@ async def ensure_indexes(db) -> None:
     await db.te_requests.create_index([("customer_id", ASCENDING), ("home_id", ASCENDING)])
     await db.te_requests.create_index([("customer_id", ASCENDING), ("idempotency_key", ASCENDING)], unique=True,
                                       partialFilterExpression={"idempotency_key": {"$type": "string"}})
+    await db.te_memory.create_index([("customer_id", ASCENDING), ("key", ASCENDING)], unique=True)
+    await db.te_mandates.create_index([("customer_id", ASCENDING)], unique=True)
+    await db.te_autopilot_log.create_index([("customer_id", ASCENDING), ("at", DESCENDING)])
     await db.te_reminders.create_index([("customer_id", ASCENDING), ("due_date", ASCENDING)])
     await db.te_reminders.create_index([("customer_id", ASCENDING), ("idempotency_key", ASCENDING)], unique=True,
                                        partialFilterExpression={"idempotency_key": {"$type": "string"}})
