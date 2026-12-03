@@ -131,4 +131,6 @@ async def migrate_simple_membership():
                                           "active": False, "coming_soon": True, "one_time_enabled": True, "min_lead_hours": 3,
                                           "slot_capacity": 0, "available_weekdays": [0, 1, 2, 3, 4, 5, 6], "blocked_dates": [],
                                           "sort": n + i + 1, "created_at": now_iso()})
-    await db.settings.update_one({"id": "global"}, {"$set": {"simple_model_v1": True, "custom_membership.enabled": False}}, upsert=True)
+    # First run only: older installs started on the single-membership model. After that the admin owns this switch (it must not be reset on every restart).
+    if not (await db.settings.find_one({"id": "global"}) or {}).get("simple_model_v1"):
+        await db.settings.update_one({"id": "global"}, {"$set": {"simple_model_v1": True, "custom_membership.enabled": False}}, upsert=True)
