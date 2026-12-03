@@ -80,6 +80,7 @@ class RequestService:
         self._gateway = gateway
         self._notifier = notifier
         self._audit = audit
+        self.vendor_dispatch = None                   # async (request_id) -> int vendors asked; set by the runtime
 
     # ------------------------------------------------------------------ access
     def _scope(self, principal: Principal, request_id: str) -> dict:
@@ -185,10 +186,16 @@ class RequestService:
             raise
 
         await self._handoff(doc, kind="intake", requires=["intake"], summary=None)
+        asked = 0
+        if (match or {}).get("fulfilment") == "vendor_network" and self.vendor_dispatch:
+            try:
+                asked = await self.vendor_dispatch(doc["_id"])
+            except Exception:  # noqa: BLE001 - the team still has the request; quotes can be requested by the agent scan
+                asked = 0
         doc = await self._col.find_one({"_id": doc["_id"]})
         return {**self.customer_view(doc), "created": True, "duplicate": False,
                 "catalogue_status": (match or {}).get("status", "not_in_catalogue"),
-                "fulfilment": (match or {}).get("fulfilment")}
+                "fulfilment": (match or {}).get("fulfilment"), "vendors_asked_for_quotes": asked}
 
     # ------------------------------------------------------------------ ops handoff
     async def _handoff(self, doc: dict, *, kind: str, requires: list[str], summary: str | None):

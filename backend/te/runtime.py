@@ -40,7 +40,7 @@ class TeSettings:
     ops_gateway: str = field(default_factory=lambda: os.getenv("TE_OPS_GATEWAY", "queue"))      # queue | webhook
     ops_webhook_url: str = field(default_factory=lambda: os.getenv("TE_OPS_WEBHOOK_URL", ""))
     ops_webhook_secret: str = field(default_factory=lambda: os.getenv("TE_OPS_WEBHOOK_SECRET", ""))
-    market_enabled: bool = field(default_factory=lambda: _b("TE_MARKET_ENABLED", True))
+    market_enabled: bool = field(default_factory=lambda: _b("TE_MARKET_ENABLED", False))   # web search: off; Tez uses onboarded vendors only
     market_model: str = field(default_factory=lambda: os.getenv("TE_MARKET_MODEL", ""))
     market_max_searches: int = field(default_factory=lambda: int(os.getenv("TE_MARKET_MAX_SEARCHES", "4")))
     market_daily_limit: int = field(default_factory=lambda: int(os.getenv("TE_MARKET_DAILY_LIMIT", "10")))
@@ -93,7 +93,8 @@ def _usage_sink(db):
 
 
 def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, membership_fn=None, today_fn=None,
-                  llm=None, gateway=None, convo=None, rtc=None, searcher=None, bridge: BookingBridge | None = None) -> Runtime:
+                  llm=None, gateway=None, convo=None, rtc=None, searcher=None, bridge: BookingBridge | None = None,
+                  vendors_fn=None, dispatch_fn=None, vendor_bridge=None) -> Runtime:
     sink = _usage_sink(db)
     if searcher is None and settings.anthropic_api_key and settings.market_enabled:
         searcher = AnthropicMarketSearcher(settings.anthropic_api_key, settings.market_model or settings.model,
@@ -102,16 +103,17 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
     push_ok = os.getenv("EMERGENT_PUSH_KEY", "placeholder") not in ("", "placeholder")
     notifier = AppNotifier(notify_fn, push_configured=push_ok)
     homes = HomeContextService(db, membership_fn=membership_fn, today_fn=today_fn)
-    catalogue = ServiceCatalogue(db, availability_fn)
+    catalogue = ServiceCatalogue(db, availability_fn, vendors_fn)
     if gateway is None:
         gateway = (WebhookGateway(settings.ops_webhook_url, settings.ops_webhook_secret)
                    if settings.ops_gateway == "webhook" else QueueGateway(db, notifier))
     requests = RequestService(db, homes, catalogue, gateway, notifier, audit)
+    requests.vendor_dispatch = dispatch_fn
     reminders = ReminderService(db, homes, notifier)
-    market = MarketService(db, homes, requests, searcher, enabled_fn=lambda: _market_enabled(db, settings),
+    market = None if searcher is None else MarketService(db, homes, requests, searcher, enabled_fn=lambda: _market_enabled(db, settings),
                            daily_limit=settings.market_daily_limit)
     actions = ChatActions(db, bridge, audit, notifier) if bridge is not None else None
-    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market, actions=actions))
+    registry = build_registry(Services(homes=homes, catalogue=catalogue, requests=requests, reminders=reminders, audit=audit, market=market, actions=actions, vendor=vendor_bridge))
     store = ConversationStore(db)
     if llm is None and settings.anthropic_api_key:
         llm = AnthropicLLM(settings.anthropic_api_key, settings.model, settings.max_tokens)
@@ -169,9 +171,68 @@ def get_runtime() -> Runtime:
             v = await core.membership_view(m)
             return {k: v.get(k) for k in ("plan_name", "status", "visits_remaining", "visits_total", "end_date", "days_left")}
 
+        vf, df, vb = _vendor_wiring(core)
         _runtime = build_runtime(core.db, TeSettings(), notify_fn=core.notify, availability_fn=core.availability,
-                                 membership_fn=membership, today_fn=lambda: core.today_ist().isoformat(), bridge=_real_bridge(core))
+                                 membership_fn=membership, today_fn=lambda: core.today_ist().isoformat(), bridge=_real_bridge(core),
+                                 vendors_fn=vf, dispatch_fn=df, vendor_bridge=vb)
     return _runtime
+
+
+@dataclass
+class VendorBridge:
+    quotes: object          # async (customer_id, request_id) -> dict
+    propose_time: object    # async (customer_id, lead_id, date, time) -> dict
+
+
+def _vendor_wiring(core):
+    """Onboarded, verified vendors are the only non-in-house offer. Tez asks them for quotes itself and follows the job through."""
+    def mods():
+        try:
+            from backend import vendors as V, vendor_agent as A, vendor_ops as VO
+        except ModuleNotFoundError:
+            import vendors as V, vendor_agent as A, vendor_ops as VO
+        return V, A, VO
+
+    async def offered():
+        V, _, _ = mods()
+        seen: dict = {}
+        async for u in core.db.users.find({"role": "partner", "status": "active", "partner.type": "vendor"}, {"_id": 0, "partner": 1}):
+            if not V._is_verified(u):
+                continue
+            for c in (u["partner"].get("categories") or []):
+                seen.setdefault(c, c.replace("_", " ").title())
+        return [{"category": c, "name": n} for c, n in seen.items()]
+
+    async def dispatch(rid):
+        V, A, _ = mods()
+        r = await core.db.te_requests.find_one({"_id": rid})
+        if not r:
+            return 0
+        cands = await A.eligible_vendors(r, set())
+        pick = [c["id"] for c in cands[:A.TARGET_VENDORS]]
+        if not pick:
+            return 0
+        sent = await V.create_leads(rid, pick, "agent", "Tez")
+        return len(sent)
+
+    async def quotes(cid, rid):
+        V, _, _ = mods()
+        user = await core.db.users.find_one({"id": cid}, {"_id": 0})
+        data = await V.my_quotes(rid, user)
+        slim = lambda c: {k: c.get(k) for k in ("lead_id", "vendor_name", "price_inr", "scope_included", "scope_excluded", "available_from", "valid_until", "expired", "tags", "stats")}
+        job = data.get("job")
+        return {"quotes": [slim(c) for c in data["quotes"]], "recommended_lead_id": data["recommended"], "why": data["reasons"], "still_waiting_on_vendors": data["waiting"],
+                "job": ({k: job.get(k) for k in ("lead_id", "status", "vendor_name", "price_inr", "paid", "schedule", "proposal", "progress", "done_at", "can_confirm")} if job else None),
+                "how_to_book": "The customer reviews and pays the quote they pick in the app (Quotes on the request). Tez cannot pay."}
+
+    async def propose_time(cid, lid, d, t):
+        V, _, VO = mods()
+        user = await core.db.users.find_one({"id": cid}, {"_id": 0})
+        lead = await V._my_job(lid, user)
+        s = await VO.propose(lead, VO.SlotIn(date=d, time=t), "customer")
+        return {"proposed": True, "visit": s, "note": "Sent to the vendor; the visit is fixed once they accept."}
+
+    return offered, dispatch, VendorBridge(quotes, propose_time)
 
 
 def _real_bridge(core) -> BookingBridge:

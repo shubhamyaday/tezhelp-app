@@ -4,7 +4,7 @@ categories the operations team will source by hand.
 status:
   bookable_in_app  an active service the customer books and pays for themselves in the app (Tez cannot book it)
   coming_soon      listed in the app but not bookable yet
-  supported        the ops team sources/arranges this by hand (admin setting `te_ops_sourced`)
+  supported        the ops team sources/arranges this by hand (admin setting `te_ops_sourced`), or a verified onboarded vendor does it (fulfilment vendor_network)
 Anything not listed is *not currently offered*; Tez may still raise an exploratory request for the team.
 Prices come only from the services collection; Tez never estimates them.
 """
@@ -26,8 +26,9 @@ def book_link(service_id: str) -> str:
 
 
 class ServiceCatalogue:
-    def __init__(self, db, availability_fn=None):
+    def __init__(self, db, availability_fn=None, vendors_fn=None):
         self._db = db
+        self._vendors = vendors_fn                    # async () -> [{"category", "name"}] for verified, active onboarded vendors
         self._availability = availability_fn          # async (service_doc, days) -> [{"date", "slots":[{"time","remaining"}]}]
 
     async def _entries(self) -> list[dict]:
@@ -56,6 +57,14 @@ class ServiceCatalogue:
                             "subcategory": slug(o.get("subcategory")) or None, "description": o.get("description"),
                             "keywords": [str(k).lower() for k in o.get("keywords", [])],
                             "status": "supported", "fulfilment": "ops_fulfilled"})
+        seen = {e["category"] for e in out}
+        for v in (await self._vendors() if self._vendors else []):
+            c = slug(v.get("category"))
+            if c and c not in seen:
+                seen.add(c)
+                out.append({"key": f"vendor:{c}", "name": v.get("name") or c.replace("_", " ").title(), "category": c, "subcategory": None,
+                            "description": "Done by a verified TezHelp partner business. Tez gets quotes and manages the job; you approve and pay in the app.",
+                            "keywords": [c.replace("_", " ")], "status": "supported", "fulfilment": "vendor_network"})
         return out
 
     async def list(self, query: str | None = None, include_unsupported: bool = True) -> list[dict]:

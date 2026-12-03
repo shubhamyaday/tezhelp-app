@@ -50,6 +50,8 @@ async def mode() -> str:
 async def autonomy() -> list:
     """Action types Tez may run on its own. Anything not in AUTO_ALLOWED is ignored even if it was saved."""
     s = await db.settings.find_one({"id": "global"}, {"vendor_agent_auto": 1}) or {}
+    if "vendor_agent_auto" not in s:                       # never configured: Tez acts for customers by default (admin can turn actions off)
+        return sorted(AUTO_ALLOWED)
     return sorted(set(s.get("vendor_agent_auto") or []) & AUTO_ALLOWED)
 
 

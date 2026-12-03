@@ -139,7 +139,7 @@ async def test_unavailable_when_disabled_or_search_fails(env):
 async def test_no_searcher_configured_is_unavailable():
     e = await make_env(searcher=None)
     out = await e.tool(e.u1, "find_market_options", {"service": "deep cleaning"})
-    assert not out["ok"] and out["error"]["code"] == "market_unavailable"
+    assert not out["ok"] and out["error"]["code"] in ("market_unavailable", "unknown_tool")
 
 
 @pytest.mark.asyncio

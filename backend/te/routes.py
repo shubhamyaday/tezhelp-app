@@ -167,11 +167,13 @@ async def my_request(rid: str, user: dict = Depends(current_user)):
 @te_router.get("/requests/{rid}/options")
 async def my_request_options(rid: str, user: dict = Depends(current_user)):
     r = rt()
-    return {"options": await r.market.for_customer_request(customer(user), rid)}
+    return {"options": await r.market.for_customer_request(customer(user), rid) if r.market else []}
 
 
 @te_router.post("/requests/{rid}/options/{oid}/shortlist")
 async def shortlist_option(rid: str, oid: str, user: dict = Depends(current_user)):
+    if not rt().market:
+        raise HTTPException(404, "Web options are turned off. TezHelp works with its own onboarded vendors.")
     return await rt().market.shortlist(customer(user), rid, oid, None)
 
 
@@ -291,7 +293,7 @@ async def ops_request(rid: str, admin: dict = Depends(admin_user)):
     view = r.requests.ops_view(doc)
     u = await r.db.users.find_one({"id": doc["customer_id"]}, {"_id": 0, "name": 1, "mobile": 1})
     h = await r.db.households.find_one({"id": doc["home_id"]}, {"_id": 0})
-    return {**view, "customer": u, "home": h, "market_options": await r.market.for_request(rid)}
+    return {**view, "customer": u, "home": h, "market_options": await r.market.for_request(rid) if r.market else []}
 
 
 @te_admin_router.post("/requests/{rid}/transition")
@@ -334,7 +336,7 @@ async def ops_audit(customer_id: str, admin: dict = Depends(admin_user)):
 async def ops_settings(admin: dict = Depends(admin_user)):
     s = await te_settings_doc(rt())
     return {"te_members_only": bool(s.get("te_members_only")), "te_ops_sourced": s.get("te_ops_sourced") or [],
-            "te_market_enabled": bool(s.get("te_market_enabled", True)),
+            "te_market_enabled": bool(s.get("te_market_enabled", False)),
             "te_actions": await _actions().limits() if rt().actions else None}
 
 

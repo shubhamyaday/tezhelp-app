@@ -177,6 +177,29 @@ async def shortlist_market_option(ctx: ToolContext, a: ShortlistIn) -> dict:
     return await ctx.services.market.shortlist(ctx.principal, a.request_id, a.option_id, a.customer_note)
 
 
+# ------------------------------------------------------------------ onboarded vendors: quotes and visit time
+class GetVendorQuotesIn(_In):
+    request_id: str = RequestId
+
+
+async def get_vendor_quotes(ctx: ToolContext, a: GetVendorQuotesIn) -> dict:
+    if ctx.services.vendor is None:
+        raise DomainError("vendors_unavailable", "Vendor quotes are not available.")
+    return await ctx.services.vendor.quotes(ctx.principal.customer_id, a.request_id)
+
+
+class ProposeVisitTimeIn(_In):
+    lead_id: str = Field(min_length=4, max_length=60, description="job.lead_id from get_vendor_quotes, for a paid and booked job only.")
+    visit_date: date = Field(description="ISO date the customer wants the visit, at least an hour from now, within 30 days.")
+    time: str = Field(pattern=r"^\d{2}:\d{2}$", description="24h HH:MM start time the customer asked for.")
+
+
+async def propose_visit_time(ctx: ToolContext, a: ProposeVisitTimeIn) -> dict:
+    if ctx.services.vendor is None:
+        raise DomainError("vendors_unavailable", "Scheduling is not available.")
+    return await ctx.services.vendor.propose_time(ctx.principal.customer_id, a.lead_id, a.visit_date.isoformat(), a.time)
+
+
 # ------------------------------------------------------------------ create_care_reminder
 class CreateCareReminderIn(_In):
     home_id: str | None = None
@@ -285,6 +308,14 @@ def build_registry(services: Services) -> ToolRegistry:
          "Save a household care reminder (e.g. AC service). On the due date the customer gets an in-app notification (and a push if push_configured). "
          "TezHelp does not store appliances, so mention the appliance in the title.",
          CreateCareReminderIn, create_care_reminder, True),
+        ("get_vendor_quotes",
+         "For a request handled by an onboarded vendor: the real quotes (price, scope, rating, completion rate), TezHelp's recommendation, and once the customer has paid, the job "
+         "(status, visit time, progress). Quotes come only from verified vendors on TezHelp. Read prices exactly as returned.",
+         GetVendorQuotesIn, get_vendor_quotes, False),
+        ("propose_visit_time",
+         "Once a vendor job is booked (customer paid), propose the visit date and time the customer asked for to the vendor on their behalf. "
+         "The visit is only fixed when the vendor accepts; say 'proposed', not 'scheduled'.",
+         ProposeVisitTimeIn, propose_visit_time, True),
         ("find_market_options",
          "Search the open web for providers and listed prices near the customer's home (only the area is used). Results are NOT verified by TezHelp, "
          "NOT quotes and NOT bookings; each has a source link. Use when the service is not bookable_in_app, or the customer asks for options or "
@@ -315,5 +346,7 @@ def build_registry(services: Services) -> ToolRegistry:
          "This books nothing and spends nothing.",
          ShortlistIn, shortlist_market_option, True),
     ]:
+        if name in ("find_market_options", "shortlist_market_option") and services.market is None:
+            continue                                   # web discovery is off: Tez only works with onboarded vendors and in-house services
         reg.register(Tool(name, desc, model, fn, writes))
     return reg

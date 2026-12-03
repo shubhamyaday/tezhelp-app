@@ -38,6 +38,7 @@ class Services:
     reminders: Any
     audit: AuditLog
     market: Any = None
+    vendor: Any = None                  # VendorBridge: quotes and visit times for onboarded vendors
     actions: Any = None
 
 

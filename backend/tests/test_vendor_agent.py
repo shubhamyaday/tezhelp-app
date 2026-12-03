@@ -25,6 +25,7 @@ pytestmark = pytest.mark.asyncio
 async def env(db):  # noqa: F811
     VA.db = VO.db = db
     VO.refund_fn = None
+    await db.settings.update_one({"id": "global"}, {"$set": {"vendor_agent_auto": []}}, upsert=True)   # shadow tests: nothing runs unless a test opts in
     return db
 
 
