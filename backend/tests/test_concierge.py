@@ -41,7 +41,7 @@ async def env():
     e.db = AsyncMongoMockClient()["cc_test"]
     C.db = e.db
     HP.db = e.db
-    e.total, e.covered, e.slot_ok, e.created = 0.0, True, True, []
+    e.total, e.covered, e.slot_ok, e.created, e.released = 0.0, True, True, [], []
 
     async def quote(uid, body):
         return {"total": e.total, "covered": e.covered, "note": "Covered by your membership." if e.covered else "",
@@ -66,7 +66,13 @@ async def env():
     async def plan_apply(uid, items, when, idem):
         return {"saved": True}
 
-    e.actions = ChatActions(e.db, BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply), AuditLog(e.db))
+    async def release(uid, bid):
+        if e.released == ["fail"]:
+            return False
+        e.released.append((uid, bid))
+        return True
+
+    e.actions = ChatActions(e.db, BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply, release), AuditLog(e.db))
     return e
 
 
@@ -96,6 +102,33 @@ async def test_not_covered_waits_for_customer_payment(env):
     pid = (await propose(env))["proposal"]["proposal_id"]
     res = await env.actions.approve(U1, pid)
     assert res["proposal"]["status"] == "awaiting_payment" and res["booking"]["status"] == "pending_payment" and res["payment"]["order_id"] == "order_x"
+
+
+async def test_cancel_unpaid_releases_the_held_slot(env):
+    env.covered, env.total = False, 1180.0
+    pid = (await propose(env))["proposal"]["proposal_id"]
+    await env.actions.approve(U1, pid)
+    out = await env.actions.cancel(U1, pid)
+    assert out["status"] == "cancelled" and env.released == [("u-1", "b1")]
+    with pytest.raises(DomainError):
+        await env.actions.cancel(U1, pid)
+
+
+async def test_cancel_before_approval_just_withdraws(env):
+    pid = (await propose(env))["proposal"]["proposal_id"]
+    assert (await env.actions.cancel(U1, pid))["status"] == "cancelled" and env.released == [] and env.created == []
+
+
+async def test_cancel_is_owner_only_and_never_touches_paid_bookings(env):
+    env.covered, env.total = False, 1180.0
+    pid = (await propose(env))["proposal"]["proposal_id"]
+    await env.actions.approve(U1, pid)
+    with pytest.raises(DomainError):
+        await env.actions.cancel(U2, pid)
+    env.released = ["fail"]            # the booking is no longer an unpaid hold
+    with pytest.raises(DomainError) as e:
+        await env.actions.cancel(U1, pid)
+    assert e.value.code == "cannot_release" and (await env.actions.get(U1, pid))["status"] == "awaiting_payment"
 
 
 async def test_price_change_blocks_approval(env):

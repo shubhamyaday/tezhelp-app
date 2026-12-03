@@ -10,14 +10,15 @@ import { Button, Icon, T, toast } from "@/src/ui";
 
 const GOLD_DARK = "#8A6A12";
 
-const DONE: Record<string, string> = { approved: "Done", awaiting_payment: "Waiting for your payment", declined: "Declined", expired: "Expired" };
+const DONE: Record<string, string> = { approved: "Done", awaiting_payment: "Waiting for your payment", declined: "Declined", cancelled: "Cancelled. Slot released", expired: "Expired" };
 
 // What Tez prepared. Nothing happens until the customer taps Approve here; Tez itself cannot book, pay or change a plan.
-export function TeProposalCard({ proposal, onChange }: { proposal: TeBookingProposal; onChange?: (p: TeBookingProposal) => void }) {
+export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBookingProposal; onChange?: (p: TeBookingProposal) => void; onEdit?: (text: string) => void }) {
   const { colors } = useTheme();
   const { pay, element } = usePayment();
   const [p, setP] = useState(proposal);
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const s = p.summary;
   const isBooking = p.kind === "booking";
   const covered = !!s.covered;
@@ -50,6 +51,18 @@ export function TeProposalCard({ proposal, onChange }: { proposal: TeBookingProp
   const decline = async () => {
     setBusy(true);
     try { update(await api(`/te/proposals/${p.proposal_id}/decline`, { method: "POST" })); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+
+  // Withdraws the proposal. If it was holding an unpaid slot, the server releases it for others.
+  const cancel = async (thenEdit: boolean) => {
+    setBusy(true);
+    try {
+      const was = p.summary.title;
+      update(await api(`/te/proposals/${p.proposal_id}/cancel`, { method: "POST" }));
+      setConfirm(false);
+      if (thenEdit) onEdit?.(`I want to change the ${was} booking${s.date ? ` on ${s.date}` : ""}. I've cancelled that one, please help me set it up again with different details.`);
+      else toast(awaiting ? "Cancelled. Your slot is free again and nothing was charged." : "Cancelled");
+    } catch (e: any) { toast(e.message, "error"); try { update(await api(`/te/proposals/${p.proposal_id}`)); } catch { /* keep the card as it is */ } } finally { setBusy(false); }
   };
 
   const open = p.status === "pending";
@@ -125,13 +138,30 @@ export function TeProposalCard({ proposal, onChange }: { proposal: TeBookingProp
         {open ? (
           <View style={{ gap: space.sm }}>
             <Button loading={busy} title={payNow ? `Approve & pay ${money(p.amount_inr)}` : "Approve"} onPress={approve} testID={`te-proposal-approve-${p.proposal_id}`} />
-            <Button small variant="ghost" title="Not now" disabled={busy} onPress={decline} testID={`te-proposal-decline-${p.proposal_id}`} />
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              {isBooking && onEdit ? <Button small variant="outline" icon="pencil" title="Change details" disabled={busy} onPress={() => cancel(true)} style={{ flex: 1 }} testID={`te-proposal-edit-${p.proposal_id}`} /> : null}
+              <Button small variant="ghost" title="Not now" disabled={busy} onPress={decline} style={{ flex: 1 }} testID={`te-proposal-decline-${p.proposal_id}`} />
+            </View>
             {payNow ? <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>You'll pay securely in the next step. Nothing is charged until then.</T> : null}
           </View>
         ) : awaiting ? (
           <View style={{ gap: space.sm }}>
             <Button loading={busy} title={`Pay ${money(p.amount_inr)} now`} onPress={retryPay} testID={`te-proposal-pay-${p.proposal_id}`} />
-            <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Your slot is confirmed once the payment goes through.</T>
+            <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Your slot is held for you until the payment goes through.</T>
+            {confirm ? (
+              <View style={{ gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.errorSoft }} testID={`te-proposal-cancel-confirm-${p.proposal_id}`}>
+                <T v="small">Cancel this booking? Your slot is released for others and nothing is charged.</T>
+                <View style={{ flexDirection: "row", gap: space.sm }}>
+                  <Button small variant="danger" title="Yes, cancel" loading={busy} onPress={() => cancel(false)} style={{ flex: 1 }} testID={`te-proposal-cancel-yes-${p.proposal_id}`} />
+                  <Button small variant="outline" title="Keep it" disabled={busy} onPress={() => setConfirm(false)} style={{ flex: 1 }} />
+                </View>
+              </View>
+            ) : (
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                {isBooking && onEdit ? <Button small variant="outline" icon="pencil" title="Change details" disabled={busy} onPress={() => cancel(true)} style={{ flex: 1 }} testID={`te-proposal-edit-${p.proposal_id}`} /> : null}
+                <Button small variant="ghost" title="Cancel booking" disabled={busy} onPress={() => setConfirm(true)} style={{ flex: 1 }} testID={`te-proposal-cancel-${p.proposal_id}`} />
+              </View>
+            )}
           </View>
         ) : null}
       </View>

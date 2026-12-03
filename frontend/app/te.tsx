@@ -235,7 +235,7 @@ export default function Tez() {
               <View style={{ paddingLeft: mine ? 0 : 36, gap: space.sm }}>
                 {(item.requests || []).map((r) => <TeRequestCard key={r.request_id} request={r} />)}
                 {(item.options || []).map((o) => <TeOptionCard key={o.option_id} option={o} onPick={(x) => send(`I'd like to go with ${x.provider_name}. Please ask TezHelp to check it and quote.`)} />)}
-                {(item.proposals || []).map((p) => <TeProposalCard key={p.proposal_id} proposal={p} />)}
+                {(item.proposals || []).map((p) => <TeProposalCard key={p.proposal_id} proposal={p} onEdit={(x) => send(x)} />)}
                 {(item.links || []).map((l) => (
                   <Pressable key={l.href} testID={`te-link-${l.href.replace(/[^a-z0-9]/gi, "")}`} onPress={() => router.push(l.href as any)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
                     <T v="small" weight="bold" color={colors.brandPrimary}>{l.label}</T>

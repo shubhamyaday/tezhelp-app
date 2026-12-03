@@ -341,7 +341,14 @@ def _real_bridge(core) -> BookingBridge:
         h = hp()
         return await h.save_adjustment(await user(uid), h.AdjustIn(items=[h.AdjItem(**i) for i in items], when=when, idempotency_key=idem))
 
-    return BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply)
+    async def release(uid, booking_id):
+        b = await core.db.bookings.find_one({"id": booking_id, "user_id": uid}, {"_id": 0, "status": 1})
+        if not b or b.get("status") != "pending_payment":
+            return False
+        await srv().cancel_booking(booking_id, await user(uid))
+        return True
+
+    return BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply, release)
 
 
 def set_runtime(rt: Runtime | None) -> None:

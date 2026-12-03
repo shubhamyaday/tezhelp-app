@@ -29,6 +29,7 @@ class BookingBridge:
     overview: Callable[[str], Awaitable[dict]]              # home plan overview
     plan_quote: Callable[[str, list, str], Awaitable[dict]]  # (user_id, items, when)
     plan_apply: Callable[[str, list, str, str], Awaitable[dict]]  # (user_id, items, when, idem)
+    release: Callable[[str, str], Awaitable[bool]] | None = None   # (user_id, booking_id) -> True if an unpaid held booking was cancelled
 
 
 def _pid() -> str:
@@ -186,6 +187,24 @@ class ChatActions:
             raise DomainError("not_pending", f"This proposal is {d['status'].replace('_', ' ')}.")
         await self._db.te_proposals.update_one({"id": pid, "status": "pending"}, {"$set": {"status": "declined", "decided_at": now()}})
         await self._audit.record(customer_id=principal.customer_id, actor="customer", action="proposal.decline", tool=d["kind"], outcome="ok", input={"proposal_id": pid})
+        return self._view(await self._db.te_proposals.find_one({"id": pid}))
+
+    async def cancel(self, principal: Principal, pid: str) -> dict:
+        """The customer withdraws a proposal. If it already holds an unpaid slot, the hold is released so others can book it.
+        A booking that has been paid is never touched here: it goes through the normal cancellation rules in the app."""
+        d = await self._own(principal, pid)
+        if d["status"] == "pending":
+            await self._db.te_proposals.update_one({"id": pid, "status": "pending"}, {"$set": {"status": "cancelled", "decided_at": now()}})
+        elif d["status"] == "awaiting_payment":
+            if d["kind"] == "booking" and d.get("booking_id"):
+                released = bool(self._b.release) and await self._b.release(principal.customer_id, d["booking_id"])
+                if not released:
+                    raise DomainError("cannot_release", "This booking can no longer be cancelled here. Open it under My bookings.")
+            await self._db.te_proposals.update_one({"id": pid, "status": "awaiting_payment"}, {"$set": {"status": "cancelled", "decided_at": now()}})
+        else:
+            raise DomainError("not_cancellable", f"This proposal is {d['status'].replace('_', ' ')}.")
+        await self._audit.record(customer_id=principal.customer_id, actor="customer", action="proposal.cancel", tool=d["kind"], outcome="ok",
+                                 input={"proposal_id": pid, "was": d["status"]})
         return self._view(await self._db.te_proposals.find_one({"id": pid}))
 
     # ------------------------------------------------------------------ concierge reads

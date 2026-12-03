@@ -249,6 +249,12 @@ async def decline_proposal(pid: str, user: dict = Depends(current_user)):
     return await _actions().decline(customer(user), pid)
 
 
+@te_router.post("/proposals/{pid}/cancel")
+async def cancel_proposal(pid: str, user: dict = Depends(current_user)):
+    """Withdraw a proposal and release any unpaid slot it was holding."""
+    return await _actions().cancel(customer(user), pid)
+
+
 def _actions():
     a = rt().actions
     if a is None:
