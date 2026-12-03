@@ -6,6 +6,7 @@ import MessageThread from "@/src/components/MessageThread";
 import SchedulePicker from "@/src/components/SchedulePicker";
 import { PhotoStrip } from "@/src/components/Partner";
 import { Stars } from "@/src/components/ReviewCard";
+import { softShadow } from "@/src/components/TezChatUI";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Badge, Button, Card, Chip, Icon, Input, T, toast } from "@/src/ui";
@@ -31,32 +32,65 @@ function Trust({ s }: { s: any }) {
   );
 }
 
+const initials = (n: string) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+const lines = (t?: string) => (t || "").split(/\n|;|•/).map((x) => x.trim()).filter(Boolean);
+
 function QuoteCard({ q, rec, onPay, busy }: { q: any; rec: boolean; onPay: () => void; busy: boolean }) {
   const { colors } = useTheme();
+  const tags: string[] = (q.tags || []).filter((t: string) => t !== "Recommended");
+  const inc = lines(q.scope_included);
+  const exc = lines(q.scope_excluded);
   return (
-    <Card testID={`quote-${q.lead_id}`} style={{ gap: space.sm, borderWidth: rec ? 2 : 1, borderColor: rec ? colors.brandPrimary : colors.border, opacity: q.expired ? 0.55 : 1 }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <T v="h3">{q.vendor_name}</T>
-          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>{(q.tags || []).map((t: string) => <Badge key={t} label={t} status={t === "Recommended" ? "active" : undefined} />)}</View>
+    <View testID={`quote-${q.lead_id}`} style={[{ borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: rec ? 2 : 1, borderColor: rec ? colors.brandPrimary : colors.border, overflow: "hidden", opacity: q.expired ? 0.55 : 1 }, softShadow]}>
+      {rec ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.lg, paddingVertical: 7, backgroundColor: colors.brandPrimary }}>
+          <Icon name="sparkles" size={14} color="#E9C44D" /><T v="caption" weight="bold" color="#FFFFFF" style={{ letterSpacing: 0.4 }}>TEZ RECOMMENDS</T>
         </View>
-        <View style={{ alignItems: "flex-end" }}>
-          <T v="h2">{inr(q.price_inr)}</T>
-          <T v="caption" color={colors.muted}>all-in</T>
+      ) : null}
+      <View style={{ padding: space.lg, gap: space.md }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
+            <T weight="bold" color={colors.brandPrimary}>{initials(q.vendor_name)}</T>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <T v="h3" numberOfLines={1}>{q.vendor_name}</T>
+            <Trust s={q.stats} />
+            {q.years_in_business ? <T v="caption" color={colors.muted}>{q.years_in_business} years in business</T> : null}
+          </View>
+          <View style={{ alignItems: "flex-end" }}>
+            <T v="h2">{inr(q.price_inr)}</T>
+            <T v="caption" color={colors.muted}>all-in</T>
+          </View>
         </View>
+
+        {tags.length ? <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>{tags.map((t) => (
+          <View key={t} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.brandTertiary }}>
+            <Icon name="badge-percent" size={12} color={colors.brandPrimary} /><T v="caption" weight="bold" color={colors.brandPrimary}>{t}</T>
+          </View>
+        ))}</View> : null}
+
+        {q.about ? <T v="small" color={colors.muted} numberOfLines={3}>{q.about}</T> : null}
+
+        <View style={{ gap: 6, padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface }}>
+          <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 0.6 }}>WHAT YOU GET</T>
+          {(inc.length ? inc : [q.scope_included]).filter(Boolean).map((x, i) => (
+            <View key={i} style={{ flexDirection: "row", gap: 8 }}><Icon name="circle-check" size={16} color={colors.success} style={{ marginTop: 2 }} /><T v="small" style={{ flex: 1 }}>{x}</T></View>
+          ))}
+          {exc.length ? <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 0.6, marginTop: 6 }}>NOT INCLUDED</T> : null}
+          {exc.map((x, i) => (
+            <View key={`x${i}`} style={{ flexDirection: "row", gap: 8 }}><Icon name="circle-minus" size={16} color={colors.muted} style={{ marginTop: 2 }} /><T v="small" color={colors.muted} style={{ flex: 1 }}>{x}</T></View>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <Icon name="shield-check" size={14} color={colors.success} /><T v="caption" color={colors.success}>{q.redo_hours}-hour re-do included</T>
+          {q.available_from ? <><T v="caption" color={colors.muted}>·</T><Icon name="clock" size={13} color={colors.muted} /><T v="caption" color={colors.muted}>Can start {q.available_from}</T></> : null}
+        </View>
+
+        <Button title={q.expired ? "Quote expired" : `Pay ${inr(q.price_inr)} & book`} disabled={q.expired} loading={busy} onPress={onPay} testID={`quote-pay-${q.lead_id}`} />
+        {!q.expired && q.valid_until ? <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Price valid until {fmtDateTime(q.valid_until)}. Nothing is charged until you pay.</T> : null}
       </View>
-      <Trust s={q.stats} />
-      <View style={{ gap: 2 }}>
-        <T v="label" color={colors.muted}>INCLUDED</T><T v="small">{q.scope_included}</T>
-        {q.scope_excluded ? <><T v="label" color={colors.muted} style={{ marginTop: 4 }}>NOT INCLUDED</T><T v="small">{q.scope_excluded}</T></> : null}
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icon name="shield-check" size={14} color={colors.success} /><T v="caption" color={colors.success}>{q.redo_hours}-hour re-do included</T>
-        {q.available_from ? <T v="caption" color={colors.muted}>· Can start {q.available_from}</T> : null}
-      </View>
-      <Button title={q.expired ? "Quote expired" : `Pay ${inr(q.price_inr)} & book`} disabled={q.expired} loading={busy} onPress={onPay} testID={`quote-pay-${q.lead_id}`} />
-      {!q.expired && q.valid_until ? <T v="caption" color={colors.muted}>Valid until {fmtDateTime(q.valid_until)}</T> : null}
-    </Card>
+    </View>
   );
 }
 
@@ -310,20 +344,20 @@ export default function VendorOffers({ requestId }: { requestId: string }) {
         </Card>
       ))}
       {data.quotes.length ? (
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: 4 }}>
         <T v="h2">Quotes from verified providers</T>
-        <T v="small" color={colors.muted}>Every provider is vetted by TezHelp. Prices include TezHelp's fee, and the work comes with a {data.quotes[0]?.redo_hours || 24}-hour re-do.</T>
+        <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}><Icon name="shield-check" size={15} color={colors.success} /><T v="small" color={colors.muted} style={{ flex: 1 }}>Every provider is vetted by TezHelp. Prices include TezHelp's fee, and the work comes with a {data.quotes[0]?.redo_hours || 24}-hour re-do.</T></View>
       </View>
       ) : null}
       {data.waiting ? <T v="small" color={colors.muted}>{data.waiting} more provider{data.waiting > 1 ? "s are" : " is"} preparing a quote. You can wait or book now.</T> : null}
       {rec ? (
-        <Card tone="sage" style={{ flexDirection: "row", gap: space.md }} testID="quote-recommendation">
+        <View testID="quote-recommendation" style={{ flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: colors.brandTertiary }}>
           <Icon name="sparkles" size={20} color={colors.brandPrimary} />
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, gap: 2 }}>
             <T weight="bold">Tez suggests {rec.vendor_name}</T>
-            <T v="small" color={colors.muted}>{data.reasons.join(", ")}. It's your call.</T>
+            <T v="small" color={colors.muted}>{(data.reasons || []).join(", ")}. It's your call.</T>
           </View>
-        </Card>
+        </View>
       ) : null}
       {data.quotes.map((q: any) => <QuoteCard key={q.lead_id} q={q} rec={q.lead_id === data.recommended} busy={busy === q.lead_id} onPay={() => buy(q.lead_id)} />)}
       {element}
