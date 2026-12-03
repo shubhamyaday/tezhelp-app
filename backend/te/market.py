@@ -64,13 +64,14 @@ def _get(o: Any, key: str, default: Any = None) -> Any:
 class AnthropicMarketSearcher:
     """One constrained Claude call whose only tool is the built-in web_search (localised to the home's city)."""
 
-    def __init__(self, api_key: str, model: str, *, max_searches: int = 4, blocked_domains: list[str] | None = None, client=None):
+    def __init__(self, api_key: str, model: str, *, max_searches: int = 4, blocked_domains: list[str] | None = None, client=None, usage_sink=None):
         if client is None:
             if not api_key:
                 raise RuntimeError("ANTHROPIC_API_KEY is not configured")
             import anthropic
             client = anthropic.AsyncAnthropic(api_key=api_key, max_retries=2, timeout=90.0)
         self._client, self._model, self._max, self._blocked = client, model, max_searches, blocked_domains or []
+        self._usage_sink = usage_sink      # async (feature, usage, user_id, ok); token cost only, Anthropic's per-search fee is not included
 
     async def search(self, *, service, locality, city, region, country, timezone) -> SearchOutcome:
         import anthropic
@@ -89,12 +90,22 @@ class AnthropicMarketSearcher:
                     model=self._model, max_tokens=2000, system=SEARCH_SYSTEM.format(area=area, service=service),
                     messages=messages, tools=[tool])
                 self._absorb(resp.content, out)
+                await self._record(resp)
                 if getattr(resp, "stop_reason", "") != "pause_turn":
                     break
                 messages = messages + [{"role": "assistant", "content": [self._as_dict(b) for b in resp.content]}]
         except anthropic.APIError as e:
             raise DomainError("market_unavailable", "Searching the web isn't available right now.") from e
         return out
+
+    async def _record(self, resp) -> None:
+        if self._usage_sink is None:
+            return
+        try:
+            from .agent.llm import usage_of
+            await self._usage_sink("tez_search", usage_of(resp, self._model), None, True)
+        except Exception:  # noqa: BLE001
+            log.warning("usage tracking failed (ignored)")
 
     @staticmethod
     def _as_dict(b: Any) -> dict:

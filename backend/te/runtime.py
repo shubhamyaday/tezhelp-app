@@ -75,11 +75,29 @@ class Runtime:
     actions: object = None
 
 
+def _usage_sink(db):
+    """Feeds each Claude call's token counts into TezHelp's agent cost tracker (Overview > Agent credits). Never raises."""
+    async def sink(feature: str, usage: dict | None, user_id: str | None, ok: bool = True) -> None:
+        if not usage:
+            return
+        try:
+            try:
+                from backend import agent_cost
+            except ModuleNotFoundError:
+                import agent_cost
+            await agent_cost.record(feature, usage.get("model", ""), usage.get("input_tokens", 0), usage.get("output_tokens", 0), user_id, ok,
+                                    cache_write=usage.get("cache_write_tokens", 0), cache_read=usage.get("cache_read_tokens", 0), database=db)
+        except Exception:  # noqa: BLE001
+            pass
+    return sink
+
+
 def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, membership_fn=None, today_fn=None,
                   llm=None, gateway=None, convo=None, rtc=None, searcher=None, bridge: BookingBridge | None = None) -> Runtime:
+    sink = _usage_sink(db)
     if searcher is None and settings.anthropic_api_key and settings.market_enabled:
         searcher = AnthropicMarketSearcher(settings.anthropic_api_key, settings.market_model or settings.model,
-                                           max_searches=settings.market_max_searches)
+                                           max_searches=settings.market_max_searches, usage_sink=sink)
     audit = AuditLog(db)
     push_ok = os.getenv("EMERGENT_PUSH_KEY", "placeholder") not in ("", "placeholder")
     notifier = AppNotifier(notify_fn, push_configured=push_ok)
@@ -98,7 +116,7 @@ def build_runtime(db, settings: TeSettings, *, notify_fn, availability_fn=None, 
     if llm is None and settings.anthropic_api_key:
         llm = AnthropicLLM(settings.anthropic_api_key, settings.model, settings.max_tokens)
     orchestrator = Orchestrator(llm=llm, registry=registry, store=store, homes=homes, audit=audit,
-                                max_iterations=settings.max_tool_iterations) if llm else None
+                                max_iterations=settings.max_tool_iterations, usage_sink=sink) if llm else None
     if convo is None and settings.voice_enabled:
         try:
             convo = AgoraConvoClient(settings)

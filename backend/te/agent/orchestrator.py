@@ -101,9 +101,18 @@ def _text_of(blocks: list[dict]) -> str:
 
 class Orchestrator:
     def __init__(self, *, llm: LLM, registry: ToolRegistry, store: ConversationStore, homes, audit: AuditLog,
-                 max_iterations: int = 8):
+                 max_iterations: int = 8, usage_sink=None):
         self._llm, self._registry, self._store, self._homes, self._audit = llm, registry, store, homes, audit
         self._max_iter = max_iterations
+        self._usage_sink = usage_sink      # async (feature, usage, user_id, ok); records what each model call cost. Never allowed to break a turn.
+
+    async def _record(self, resp, principal, ok: bool = True) -> None:
+        if self._usage_sink is None:
+            return
+        try:
+            await self._usage_sink("tez_chat", getattr(resp, "usage", None), principal.customer_id, ok)
+        except Exception:  # noqa: BLE001
+            log.warning("usage tracking failed (ignored)")
 
     # ------------------------------------------------------------------ public
     async def run_turn(self, principal: Principal, *, text: str, conversation_id: str | None = None,
@@ -146,6 +155,7 @@ class Orchestrator:
         try:
             for _ in range(self._max_iter):
                 resp = await self._llm.create(system=system, messages=window(messages), tools=tools)
+                await self._record(resp, principal)
                 messages.append({"role": "assistant", "content": resp.content})
                 uses = [b for b in resp.content if b["type"] == "tool_use"]
                 if not uses:
@@ -218,6 +228,7 @@ class Orchestrator:
                 {"role": "user", "content": correction}])
         except LLMUnavailable:
             return FALLBACK_GUARD
+        await self._record(resp, principal)
         fixed = _text_of(resp.content)
         if fixed and not [b for b in resp.content if b["type"] == "tool_use"] and not ungrounded(fixed, grounded):
             messages[-1] = {"role": "assistant", "content": [{"type": "text", "text": fixed}]}
