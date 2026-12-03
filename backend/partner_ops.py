@@ -151,6 +151,14 @@ async def partner_job_loop():
             await risk_scan()
         except Exception as e:  # noqa: BLE001
             logging.getLogger("partner_ops").error(f"risk scan failed: {e}")
+        try:
+            try:
+                from backend.partners import ack_scan
+            except ModuleNotFoundError:
+                from partners import ack_scan
+            await ack_scan()
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("partner_ops").error(f"acceptance scan failed: {e}")
         await asyncio.sleep(300)
 
 

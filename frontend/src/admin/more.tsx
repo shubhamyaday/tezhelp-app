@@ -198,6 +198,10 @@ export function TezSection({ tick }: P) {
         blocked_dates: f.blocked_dates.split(",").map((x: string) => x.trim()).filter(Boolean),
         knowledge: f.knowledge.split("\n").filter((l: string) => l.includes("|")).map((l: string) => ({ q: l.split("|")[0].trim(), a: l.split("|").slice(1).join("|").trim() })),
         travel_buffer_mins: Number(f.travel_buffer_mins) || 0, sell_target_pct: Number(f.sell_target_pct) || 100,
+        member_reserved_partners: Number(f.member_reserved_partners ?? 1) || 0, member_reserve_pct: Number(f.member_reserve_pct ?? 15) || 0,
+        full_time_bonus: Number(f.full_time_bonus ?? 20) || 0, part_time_lead_hours: Number(f.part_time_lead_hours ?? 24) || 0,
+        part_time_no_show_penalty: Number(f.part_time_no_show_penalty ?? 30) || 0, part_time_late_penalty: Number(f.part_time_late_penalty ?? 10) || 0,
+        part_time_block_no_shows: Number(f.part_time_block_no_shows ?? 2) || 0, part_time_accept_mins: Number(f.part_time_accept_mins ?? 30) || 0,
         slot_capacity: Number(f.slot_capacity) || 1, booking_days_ahead: Number(f.booking_days_ahead) || 7, min_lead_hours: Number(f.min_lead_hours) || 0,
         cancel_cutoff_hours: Number(f.cancel_cutoff_hours) || 0, reschedule_cutoff_hours: Number(f.reschedule_cutoff_hours) || 0,
         platform_fee: Number(f.platform_fee) || 0, platform_fee_gst_rate: Number(f.platform_fee_gst_rate) || 0,
@@ -273,6 +277,26 @@ export function TezSection({ tick }: P) {
           <View style={{ flex: 1 }}><Input label="Sell up to (% of partner time)" value={String(f.sell_target_pct ?? 80)} onChangeText={set("sell_target_pct")} keyboardType="number-pad" /></View>
         </View>
         <T v="caption" color={colors.muted}>With partners set up, slots come from real partner time. The gap keeps travel between jobs, and the % keeps the rest of each day free for overruns, no-shows and same-day changes. 100 sells everything.</T>
+        <T v="label" color={colors.muted}>MEMBERS FIRST</T>
+        <View style={{ flexDirection: "row", gap: space.sm }} testID="admin-settings-members-first">
+          <View style={{ flex: 1 }}><Input label="Partners held for members at every slot" value={String(f.member_reserved_partners ?? 1)} onChangeText={set("member_reserved_partners")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Share of each day kept for members (%)" value={String(f.member_reserve_pct ?? 15)} onChangeText={set("member_reserve_pct")} keyboardType="number-pad" /></View>
+        </View>
+        <T v="caption" color={colors.muted}>Regular customers can't book the last held partner or the reserved share of a day, so a member always finds a slot. If a member still ends up with no free partner, a regular customer's job is moved to another partner at the same time, and only if that is impossible is the team alerted straight away.</T>
+        <T v="label" color={colors.muted}>FULL-TIME AND PART-TIME PARTNERS</T>
+        <View style={{ flexDirection: "row", gap: space.sm }} testID="admin-settings-mix">
+          <View style={{ flex: 1 }}><Input label="Full-time bonus (score)" value={String(f.full_time_bonus ?? 20)} onChangeText={set("full_time_bonus")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Part-timers need notice (hours)" value={String(f.part_time_lead_hours ?? 24)} onChangeText={set("part_time_lead_hours")} keyboardType="number-pad" /></View>
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Input label="Part-timer no-show penalty" value={String(f.part_time_no_show_penalty ?? 30)} onChangeText={set("part_time_no_show_penalty")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Part-timer late penalty" value={String(f.part_time_late_penalty ?? 10)} onChangeText={set("part_time_late_penalty")} keyboardType="number-pad" /></View>
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <View style={{ flex: 1 }}><Input label="No-shows (60 days) before no new jobs" value={String(f.part_time_block_no_shows ?? 2)} onChangeText={set("part_time_block_no_shows")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Part-timer must accept within (min)" value={String(f.part_time_accept_mins ?? 30)} onChangeText={set("part_time_accept_mins")} keyboardType="number-pad" /></View>
+        </View>
+        <T v="caption" color={colors.muted}>Full-time partners are given jobs first so salaried hours are used. Part-timers only get jobs with this much notice, lose more score for no-shows and lateness, are skipped after repeated no-shows, and lose a job they don't accept in time. Members' jobs use part-timers only as a last resort. Use 0 to switch a rule off.</T>
         <View style={{ flexDirection: "row", gap: space.sm }}>
           <View style={{ flex: 1 }}><Input label="Min lead (hours)" value={String(f.min_lead_hours)} onChangeText={set("min_lead_hours")} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><Input label="Cancel cut-off (h)" value={String(f.cancel_cutoff_hours)} onChangeText={set("cancel_cutoff_hours")} keyboardType="number-pad" /></View>

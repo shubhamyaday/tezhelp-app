@@ -36,7 +36,7 @@ async def d():
         m.db = d
     await d.services.insert_one(dict(SVC))
     await d.settings.insert_one({**core.DEFAULT_SETTINGS, "slot_times": ["09:00", "10:30", "12:00", "13:30", "15:00", "16:30"], "min_lead_hours": 0,
-                                 "booking_days_ahead": 7, "travel_buffer_mins": 30, "sell_target_pct": 100})
+                                 "booking_days_ahead": 7, "travel_buffer_mins": 30, "sell_target_pct": 100, "member_reserved_partners": 0, "member_reserve_pct": 0})
     return d
 
 

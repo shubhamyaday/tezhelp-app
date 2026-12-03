@@ -59,7 +59,7 @@ async def env(monkeypatch):
         {"id": SVC_KITCHEN, "name": "Kitchen Care", "category": "Kitchen", "price": 0, "active": False, "coming_soon": True}])
     await db.plans.insert_many([plan_doc("premium"), plan_doc("gold")])
 
-    async def fake_availability(service, days=None):
+    async def fake_availability(service, days=None, member=False):
         return env.free
 
     monkeypatch.setattr(C, "availability", fake_availability)

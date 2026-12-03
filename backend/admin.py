@@ -535,7 +535,7 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
         if b["status"] != "confirmed":
             raise HTTPException(400, "Only confirmed bookings that haven't started can be rescheduled")
         service = await db.services.find_one({"id": b["service_id"]}, {"_id": 0})
-        if not await slot_is_free(service, body.date, body.slot):
+        if not await slot_is_free(service, body.date, body.slot, member=is_member_booking(b)):
             raise HTTPException(409, "That slot is full or unavailable")
         upd.update({"date": body.date, "slot": body.slot})
         events.append(f"rescheduled to {body.date} {body.slot}")
@@ -650,7 +650,9 @@ async def settings_put(body: dict, admin: dict = A):
                 assert 0 <= data[k] <= 5000
             except (TypeError, ValueError, AssertionError):
                 raise HTTPException(400, f"Invalid value for {k}")
-    for k, lo, hi in (("travel_buffer_mins", 0, 240), ("sell_target_pct", 10, 100)):
+    for k, lo, hi in (("travel_buffer_mins", 0, 240), ("sell_target_pct", 10, 100), ("full_time_bonus", 0, 100), ("part_time_lead_hours", 0, 240),
+                      ("part_time_no_show_penalty", 0, 100), ("part_time_late_penalty", 0, 100), ("part_time_block_no_shows", 0, 20),
+                      ("part_time_accept_mins", 0, 1440), ("member_reserved_partners", 0, 10), ("member_reserve_pct", 0, 90)):
         if k in data:
             try:
                 data[k] = int(data[k])

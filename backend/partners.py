@@ -8,11 +8,13 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.core import *  # noqa
+    from backend.core import _overlaps, _buffer, _num
     from backend import contact as C
     from backend.uploads import store_image
     from backend.site_otp import verify_start_code
 except ModuleNotFoundError:
     from core import *  # noqa
+    from core import _overlaps, _buffer, _num
     import contact as C
     from uploads import store_image
     from site_otp import verify_start_code
@@ -305,7 +307,7 @@ async def booking_partners(bid: str, admin: dict = Depends(admin_only)):
     if not b:
         raise HTTPException(404, "Booking not found")
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
-    free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b))}
+    free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b), is_member_booking(b))}
     out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}}, PUBLIC)]
     out.sort(key=lambda p: (svc.get("category") not in p["categories"], not p["free"], p["name"]))
     return out
@@ -324,10 +326,10 @@ async def _watch(pid: str) -> None:
         logging.getLogger("partners").error(f"risk scan for {pid} failed: {e}")
 
 
-async def free_partners(svc: dict, ds: str, t: str, exclude: str, where: tuple | None = None) -> list:
+async def free_partners(svc: dict, ds: str, t: str, exclude: str, where: tuple | None = None, member: bool = False) -> list:
     found, seen = [], set()
     while True:
-        p = await pick_partner(svc, ds, t, exclude, skip=seen, where=where)
+        p = await pick_partner(svc, ds, t, exclude, skip=seen, where=where, member=member)
         if not p:
             return found
         found.append(p)
@@ -361,15 +363,79 @@ async def recheck_assignment(bid: str) -> None:
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
     old = b.get("assigned_to")
     if old:
-        if old in {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b))}:
+        if old in {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b), is_member_booking(b))}:
             await db.bookings.update_one({"id": bid}, {"$set": {"progress": "assigned"}})  # new day: start the steps again
             await notify(old, "booking_update", "Job rescheduled", f"{b['service_name']} is now on {b['date']} at {b['slot']}", "/partner")
             return
         await notify(old, "booking_update", "Job reassigned", f"{b['service_name']} ({b['code']}) was moved to a time you're not available, so it was reassigned.", "/partner")
-    p = await pick_partner(svc, b["date"], b["slot"], bid, where=place_of(b))
+    p = await pick_partner(svc, b["date"], b["slot"], bid, where=place_of(b), member=is_member_booking(b))
+    if not p and is_member_booking(b):
+        p = await make_room_for_member(b, svc)
     await assign(b, p, "auto after reschedule")
     if not p:
         await db.bookings.update_one({"id": bid}, {"$set": {"needs_admin": True, "needs_admin_reason": "Rescheduled, but no partner is free at the new time. Assign one or move the booking"}})
+
+
+async def _tell_admins(title: str, msg: str, link: str) -> None:
+    async for a in db.users.find({"role": "admin", "status": "active"}, {"id": 1}):
+        await notify(a["id"], "admin_alert", title, msg, link)
+
+
+async def make_room_for_member(b: dict, svc: dict) -> dict | None:
+    """A member visit must never go without a partner. When nobody is free, find a partner who is only blocked by a regular customer's job that can be
+    done by someone else at the same time; move that job to the other partner (same time, so the customer notices nothing) and give the member this partner.
+    Jobs that have started, or belong to other members, are never moved. Returns the partner to use, or None when no room can be made."""
+    ds, t, dur = b["date"], b["slot"], int(b.get("duration_mins") or 60)
+    cfg = await get_settings()
+    buf = _buffer(cfg)
+    free = await pick_partner(svc, ds, t, b["id"], set(), where=place_of(b), member=True)
+    if free:
+        return free
+    pool = await category_partners(svc.get("category") or "")
+    stopped = await blocked_part_timers([p["id"] for p in pool if is_part_timer(p)], cfg)
+    day = [x async for x in db.bookings.find({"date": ds, "id": {"$ne": b["id"]}, **active_booking_filter()}, {"_id": 0})]
+    for p in sorted(pool, key=lambda p: (is_part_timer(p), p["name"])):                 # reliable (full-time) partners first
+        if p["id"] in stopped or not partner_works(p, ds, t, dur) or not part_timer_ok(p, ds, t, cfg):
+            continue
+        clash = [x for x in day if x.get("assigned_to") == p["id"] and _overlaps(x, t, dur, buf)]
+        if len(clash) != 1:
+            continue                                                                   # too many jobs in the way (none in the way would have been found above)
+        x = clash[0]
+        if x.get("status") != "confirmed" or (x.get("progress") or "assigned") != "assigned" or is_member_booking(x):
+            continue
+        xsvc = await db.services.find_one({"id": x["service_id"]}, {"_id": 0}) or {}
+        other = await pick_partner(xsvc, x["date"], x["slot"], x["id"], {p["id"]}, where=place_of(x), member=False)
+        if other and await assign(x, other, "moved to make room for a member visit", expect_old=p["id"]):
+            await notify(p["id"], "booking_update", "Job reassigned", f"{x['service_name']} ({x['code']}) was moved to another partner so you can take a member visit.", "/partner")
+            b["made_room"] = True
+            return await db.users.find_one({"id": p["id"]}, {"_id": 0, "pin_hash": 0})
+    return None
+
+
+async def ack_scan(now_dt=None) -> int:
+    """A part-timer who has not accepted a job after the configured time loses it to the next best partner. Counts as a missed reply against them.
+    Full-time partners are not timed out. When nobody else is free the job stays with them and waits."""
+    cfg = await get_settings()
+    mins = int(_num(cfg, "part_time_accept_mins", 30, 0, 1440))
+    if not mins:
+        return 0
+    cutoff = ((now_dt or now()) - timedelta(minutes=mins)).isoformat()
+    moved = 0
+    async for b in db.bookings.find({"status": "confirmed", "partner_ack.status": "pending", "partner_ack.asked_at": {"$lt": cutoff},
+                                     "date": {"$gte": today_ist().isoformat()}, "assigned_to": {"$nin": ["", None]}}, {"_id": 0}):
+        u = await db.users.find_one({"id": b["assigned_to"]}, {"_id": 0, "pin_hash": 0})
+        if not u or not is_part_timer(u) or (b.get("progress") or "assigned") != "assigned":
+            continue
+        svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
+        member = is_member_booking(b)
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {u["id"]} | set(b.get("declined_by") or []), where=place_of(b), member=member)
+        if not p and member:
+            p = await make_room_for_member(b, svc)
+        if p and p["id"] != u["id"] and await assign(b, p, f"no reply from {u['name']} in {mins} min", expect_old=u["id"]):
+            await db.bookings.update_one({"id": b["id"]}, {"$addToSet": {"declined_by": u["id"]}})
+            await notify(u["id"], "booking_update", "Job reassigned", f"{b['service_name']} ({b['code']}) was given to another partner because it wasn't accepted in time.", "/partner")
+            moved += 1
+    return moved
 
 
 async def auto_assign(b: dict) -> None:
@@ -392,13 +458,18 @@ async def auto_assign(b: dict) -> None:
         lost = b["assigned_to"]                                   # they left between the hold and the payment: find someone else
         await db.bookings.update_one({"id": b["id"]}, {"$set": {"assigned_to": "", "assigned_name": "", "assigned_photo": "", "progress": ""}, "$unset": {"reserved": "", "partner_cost_plan": ""}})
         b = {**b, "assigned_to": ""}
-        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {lost}, where=place_of(b))
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {lost}, where=place_of(b), member=is_member_booking(b))
     else:
-        p = await pick_partner(svc, b["date"], b["slot"], b["id"], where=place_of(b))
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], where=place_of(b), member=is_member_booking(b))
+    if not p and is_member_booking(b):
+        p = await make_room_for_member(b, svc)                     # members first: free a partner by moving a regular customer's job to someone else
     if p:
-        await assign(b, p, "auto")
+        await assign(b, p, "auto" if not b.get("made_room") else "auto (made room for a member)")
     else:                                                          # paid but nobody free: tell the admin now, not on the day
-        await db.bookings.update_one({"id": b["id"], "assigned_to": ""}, {"$set": {"needs_admin": True, "needs_admin_reason": "Confirmed, but no partner was free. Assign one or move the booking"}})
+        member = is_member_booking(b)
+        await db.bookings.update_one({"id": b["id"], "assigned_to": ""}, {"$set": {"needs_admin": True, "needs_admin_reason": ("MEMBER – ASSIGN NOW: " if member else "") + "Confirmed, but no partner was free. Assign one or move the booking"}})
+        if member:
+            await _tell_admins("Member booking has no partner", f"{b['service_name']} on {b['date']} at {b['slot']} ({b['code']}) is a member visit and no partner is free, even after moving other jobs. Please assign someone now.", f"/admin/booking/{b['id']}")
 
 
 # ------------------------------------------------------------------ partner app

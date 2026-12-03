@@ -187,11 +187,12 @@ async def catalog_plans():
 
 
 @api.get("/catalog/availability/{sid}")
-async def catalog_availability(sid: str):
+async def catalog_availability(sid: str, user: dict | None = Depends(optional_user)):
     s = await db.services.find_one({"id": sid, "active": True}, {"_id": 0})
     if not s:
         raise HTTPException(404, "Service not available")
-    return await availability(s)
+    m = await active_membership(user["id"]) if user else None
+    return await availability(s, member=bool(m and m["status"] == "active"))      # members are shown slots that regular customers can't have
 
 
 @api.get("/app-config")
@@ -423,7 +424,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
         return await booking_with_payment(existing, user)
     q = await build_quote(user, body)
     svc = await db.services.find_one({"id": body.service_id}, {"_id": 0})
-    if not await slot_is_free(svc, body.date, body.slot):
+    if not await slot_is_free(svc, body.date, body.slot, member=q["is_member"]):
         raise HTTPException(409, "That slot was just taken. Please pick another time.")
     paid_needed = q["total"] > 0
     if paid_needed:
@@ -432,7 +433,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
          "household_id": q["household"]["id"], "household_snapshot": q["household"], "service_id": body.service_id,
          "service_name": q["service"]["name"], "type": "membership" if q["covered"] else "one_time",
          "membership_id": q["membership_id"], "covered": q["covered"], "date": body.date, "slot": body.slot,
-         "duration_mins": q["duration_mins"], "lines": q["lines"], "breakup": q["breakup"], "incentive_per_unit": float(svc.get("incentive_per_unit") or 0), "subtotal": q["subtotal"], "gst": q["gst"],
+         "duration_mins": q["duration_mins"], "lines": q["lines"], "breakup": q["breakup"], "incentive_per_unit": float(svc.get("incentive_per_unit") or 0), "is_member": bool(q["is_member"]), "subtotal": q["subtotal"], "gst": q["gst"],
          "total": q["total"], "amount_paid": 0, "status": "pending_payment" if paid_needed else "confirmed",
          "payment_status": "pending" if paid_needed else "not_required", "notes": body.notes,
          "idempotency_key": body.idempotency_key, "assigned_to": "", "history": [{"at": now_iso(), "event": "created"}],
@@ -572,7 +573,7 @@ async def reschedule_booking(bid: str, body: RescheduleIn, user: dict = Depends(
     if not pol["can_reschedule"]:
         raise HTTPException(400, f"Bookings can be rescheduled up to {pol['reschedule_cutoff_hours']} hours before the visit.")
     service = await db.services.find_one({"id": b["service_id"]}, {"_id": 0})
-    if not await slot_is_free(service, body.date, body.slot):
+    if not await slot_is_free(service, body.date, body.slot, member=is_member_booking(b)):
         raise HTTPException(409, "That slot is not available. Please pick another time.")
     if b.get("membership_id"):
         m = await db.memberships.find_one({"id": b["membership_id"]})

@@ -598,11 +598,11 @@ async def propose_visits(today: date | None = None) -> int:
             svc = await db().services.find_one({"id": e["service_id"], "active": True}, {"_id": 0})
             if not svc:
                 continue
-            free = {x["date"] for x in await C.availability(svc) if x.get("slots")}
+            free = {x["date"] for x in await C.availability(svc, member=True) if x.get("slots")}
             day = L.proposed_visit_date(sched, today + timedelta(days=1), free)
             slot = None
             if day:
-                slot = next((s["time"] for x in await C.availability(svc) if x["date"] == day for s in x["slots"]), None)
+                slot = next((s["time"] for x in await C.availability(svc, member=True) if x["date"] == day for s in x["slots"]), None)
             task = {"id": C.uid(), "household_id": sched["household_id"], "user_id": m["user_id"], "kind": "recurring_visit", "period_key": period_key,
                     "service_id": e["service_id"], "title": e.get("name") or svc["name"], "created_at": C.now_iso(),
                     "status": "proposed" if (day and slot) else "needs_scheduling", "date": day, "slot": slot,

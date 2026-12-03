@@ -186,7 +186,7 @@ async def plan_booking(bid: str, now: Optional[datetime] = None) -> list[dict]:
     if not reason:
         return []
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
-    p = await PT.pick_partner(svc, b["date"], b["slot"], bid, skip=set(b.get("declined_by") or []) | ({cur} if cur else set()), where=PT.place_of(b))
+    p = await PT.pick_partner(svc, b["date"], b["slot"], bid, skip=set(b.get("declined_by") or []) | ({cur} if cur else set()), where=PT.place_of(b), member=PT.is_member_booking(b))
     base = {"rid": bid, "ref": b.get("code") or bid, "scope": "booking", "lid": ""}
     if p:
         return [{**base, "key": f"assign:{bid}:{cur}:{p['id']}", "skill": "assign_partner", "title": f"Give {b.get('service_name', 'this booking')} to {p['name']}" + (f" instead of {b['assigned_name']}" if cur else ""),

@@ -165,6 +165,14 @@ DEFAULT_SETTINGS = {
     "id": "global",
     "slot_times": ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"],
     "slot_capacity": 3,
+    "full_time_bonus": 20,           # scoring: full-time partners are given work before part-timers, so salaried hours are used first
+    "part_time_lead_hours": 24,      # part-timers are only given jobs starting at least this many hours ahead (they can be unreliable at short notice)
+    "part_time_no_show_penalty": 30, # score lost per no-show for a part-timer (full-time partners lose the standard amount)
+    "part_time_late_penalty": 10,
+    "part_time_block_no_shows": 2,   # a part-timer with this many no-shows in the last 60 days gets no new jobs until cleared (0 = never block)
+    "part_time_accept_mins": 30,     # a part-timer who has not accepted a job after this long loses it to the next best partner (0 = never)
+    "member_reserved_partners": 1,   # members first: at every time slot this many free partners are held back from regular customers
+    "member_reserve_pct": 15,        # and this share of a category's working time is never sold to regular customers
     "travel_buffer_mins": 30,       # gap kept after every job for travel and overruns; a partner can't be booked into it
     "sell_target_pct": 80,          # most of a category's working time that is sold in a day; the rest stays free for overruns, no-shows and same-day changes
     "booking_days_ahead": 14,
@@ -298,6 +306,43 @@ def _target(s: dict) -> int:
         return 100
 
 
+def _num(s: dict, k: str, default: float, lo: float, hi: float) -> float:
+    try:
+        return max(lo, min(hi, float(s.get(k) if s.get(k) is not None else default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def is_part_timer(p: dict) -> bool:
+    return ((p.get("partner") or {}).get("engagement") or "full_time") == "part_time"
+
+
+def is_member_booking(b: dict) -> bool:
+    """A booking made by a member, free (covered by the plan) or paid: these come first for partners and capacity."""
+    return bool(b.get("is_member") or b.get("covered") or b.get("membership_id"))
+
+
+def part_timer_ok(p: dict, ds: str, t: str, s: dict, now_dt: datetime | None = None) -> bool:
+    """Part-timers only get jobs starting far enough ahead; everyone else is always fine."""
+    if not is_part_timer(p):
+        return True
+    hours = _num(s, "part_time_lead_hours", 24, 0, 240)
+    try:
+        start = slot_datetime(ds, t)
+    except (ValueError, KeyError):
+        return True
+    return start >= (now_dt or datetime.now(IST)) + timedelta(hours=hours)
+
+
+async def blocked_part_timers(pids: list, s: dict) -> set:
+    """Part-timers with too many recent no-shows: no new jobs until the admin clears it (set the limit to 0 to switch this off)."""
+    limit = int(_num(s, "part_time_block_no_shows", 2, 0, 20))
+    if not limit or not pids:
+        return set()
+    rec = await track_record(pids)
+    return {p for p, r in rec.items() if r["no_show"] >= limit}
+
+
 def day_minutes(p: dict, ds: str) -> int:
     """Minutes this partner is working on that date (0 when off, on leave or offline)."""
     pp = p.get("partner") or {}
@@ -307,13 +352,16 @@ def day_minutes(p: dict, ds: str) -> int:
     return max(0, _mins(wk.get("end", "18:00")) - _mins(wk.get("start", "09:00"))) if wk.get("on") else 0
 
 
-async def availability(service: dict, days: int | None = None) -> list[dict]:
+async def availability(service: dict, days: int | None = None, member: bool = False) -> list[dict]:
     s = await get_settings()
     days = days or int(s["booking_days_ahead"])
     lead = int(service.get("min_lead_hours") or s["min_lead_hours"])
     cap = int(service.get("slot_capacity") or s["slot_capacity"])
     duration = int(service.get("duration_mins") or 60)
     buf, target = _buffer(s), _target(s)
+    reserve_pct = _num(s, "member_reserve_pct", 15, 0, 90)
+    reg_target = max(10, min(target, int(100 - reserve_pct)))            # regular customers never get the share kept for members; members can use all of it
+    keep = int(_num(s, "member_reserved_partners", 1, 0, 10))
     blocked = set(s.get("blocked_dates") or []) | set(service.get("blocked_dates") or [])
     allowed_days = service.get("available_weekdays") or [0, 1, 2, 3, 4, 5, 6]
     start = today_ist()
@@ -321,6 +369,7 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
     # Capacity comes from the partners who do this category; with no partners set up yet it falls back to the slot capacity setting.
     pool = await category_partners(service.get("category") or "")
     pool_ids = {p["id"] for p in pool}
+    stopped = await blocked_part_timers([p["id"] for p in pool if is_part_timer(p)], s)
     same_cat = {x["id"] async for x in db.services.find({"category": service.get("category") or ""}, {"id": 1})}
     by_date: dict[str, list[dict]] = defaultdict(list)
     async for b in db.bookings.find({"date": {"$gte": start.isoformat(), "$lte": end.isoformat()}, **active_booking_filter()},
@@ -338,20 +387,22 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
         day_booked = sum(int(b.get("duration_mins") or 60) + buf for b in by_date[ds]
                          if b.get("assigned_to") in pool_ids or (not b.get("assigned_to") and b.get("service_id") in same_cat))
         # keep part of the day unsold: always allow at least one more visit so a small team is never closed outright
-        sellable = max(day_cap * target / 100, duration + buf) if pool else 0
+        sellable = max(day_cap * reg_target / 100, duration + buf) if pool else 0
         for t in s["slot_times"]:
             hh, mm = map(int, t.split(":"))
             dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST)
             if dt < earliest:
                 continue
             if pool:
-                free = [p for p in pool if partner_works(p, ds, t, duration)
+                free = [p for p in pool if partner_works(p, ds, t, duration) and p["id"] not in stopped and part_timer_ok(p, ds, t, s)
                         and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in by_date[ds])]
                 # unassigned jobs of this category in the same window still need one of these partners
                 waiting = sum(1 for b in by_date[ds] if b.get("service_id") in same_cat and b.get("assigned_to") not in pool_ids and _overlaps(b, t, duration, buf))
                 left = len(free) - waiting
-                if target < 100 and day_booked + duration + buf > sellable:
-                    left = 0                                              # the day has reached its sell target
+                if not member and len(pool) >= 2:
+                    left -= keep                                          # members first: a partner stays free at every slot for a member
+                if not member and reg_target < 100 and day_booked + duration + buf > sellable:
+                    left = 0                                              # the day has reached what may be sold to regular customers (members are not held to it)
             else:
                 left = cap - sum(1 for b in by_date[ds] if b["slot"] == t)
             if left > 0:
@@ -402,7 +453,7 @@ async def track_record(pids: list, days: int = 60) -> dict:
     return rec
 
 
-def score_partner(p: dict, day: list, t: str, duration: int, where: tuple, rec: dict) -> tuple:
+def score_partner(p: dict, day: list, t: str, duration: int, where: tuple, rec: dict, cfg: dict | None = None, member: bool = False) -> tuple:
     """Score one free partner for a job. Returns (score, reasons) where reasons are plain-language and shown to the team."""
     W, why = SCORE, []
     mine = [b for b in day if b.get("assigned_to") == p["id"]]
@@ -422,8 +473,20 @@ def score_partner(p: dict, day: list, t: str, duration: int, where: tuple, rec: 
     if any(a and a in where for a in areas):
         s += W["covers_area"]
         why.append("covers this area")
-    pen = min(W["penalty_cap"], rec["no_show"] * W["no_show"] + rec["late"] * W["late"] + rec["decline"] * W["decline"])
+    cfg = cfg or {}
+    part = is_part_timer(p)
+    ns_w = _num(cfg, "part_time_no_show_penalty", W["no_show"], 0, 100) if part else W["no_show"]       # part-timers lose more for missing a job
+    late_w = _num(cfg, "part_time_late_penalty", W["late"], 0, 100) if part else W["late"]
+    pen = min(W["penalty_cap"] if not part else 100, rec["no_show"] * ns_w + rec["late"] * late_w + rec["decline"] * W["decline"])
     s -= pen
+    if part:
+        why.append("part-time")
+        if member:
+            s -= 50                                                  # members come first: a part-timer is used for them only if no one else can
+    else:
+        s += _num(cfg, "full_time_bonus", 0, 0, 100)
+        if cfg.get("full_time_bonus"):
+            why.append("full-time (salaried hours used first)")
     if pen == 0 and rec["done"] >= 3:
         why.append("clean record lately")
     elif pen:
@@ -437,23 +500,27 @@ def score_partner(p: dict, day: list, t: str, duration: int, where: tuple, rec: 
     return round(s, 2), why
 
 
-async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None, where: tuple | None = None) -> dict | None:
+async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None, where: tuple | None = None,
+                       member: bool = False, keep_free: int = 0) -> dict | None:
     """The best free partner for this category and window: no clash (with the travel gap), then scored on workload, being close to their other
     jobs that day, the areas they cover, their recent record and reviews. The result carries `_score` and `_why`."""
     duration = int(service.get("duration_mins") or 60)
-    buf = _buffer(await get_settings())
+    cfg = await get_settings()
+    buf = _buffer(cfg)
     # unpaid holds count too: a partner reserved for a customer who is still paying is not free
     day = [b async for b in db.bookings.find({"date": ds, "id": {"$ne": exclude_booking}, **active_booking_filter()},
                                              {"_id": 0, "slot": 1, "duration_mins": 1, "assigned_to": 1, "household_snapshot.locality": 1, "household_snapshot.pincode": 1})]
-    free = [p for p in await category_partners(service.get("category") or "") if partner_works(p, ds, t, duration)
-            and p["id"] not in (skip or set()) and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in day)]
-    if not free:
+    pool = await category_partners(service.get("category") or "")
+    stopped = await blocked_part_timers([p["id"] for p in pool if is_part_timer(p)], cfg)
+    free = [p for p in pool if partner_works(p, ds, t, duration) and p["id"] not in (skip or set()) and p["id"] not in stopped and part_timer_ok(p, ds, t, cfg)
+            and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in day)]
+    if not free or (keep_free and len(pool) >= 2 and len(free) <= keep_free):      # regular customers never take the last partner held for members
         return None
     where = where or ("", "")
     rec = await track_record([p["id"] for p in free])
     ranked = []
     for p in free:
-        sc, why = score_partner(p, day, t, duration, where, rec[p["id"]])
+        sc, why = score_partner(p, day, t, duration, where, rec[p["id"]], cfg, member)
         ranked.append((-sc, sum(1 for b in day if b.get("assigned_to") == p["id"]), p["name"], p["id"], {**p, "_score": sc, "_why": why}))
     ranked.sort(key=lambda x: x[:4])
     return ranked[0][4]
@@ -499,9 +566,14 @@ async def insert_reserved(b: dict, svc: dict) -> None:
         await db.bookings.insert_one(b)
         return
     skip: set = set()
+    member = is_member_booking(b)
+    keep = 0 if member else int(_num(await get_settings(), "member_reserved_partners", 1, 0, 10))
     while True:
-        p = await pick_partner(svc, b["date"], b["slot"], "", skip, where=place_of(b))
+        p = await pick_partner(svc, b["date"], b["slot"], "", skip, where=place_of(b), member=member, keep_free=keep)
         if not p:
+            if member:                                   # a member is never turned away: keep the booking unassigned and let confirmation find or make room for a partner
+                await db.bookings.insert_one(b)
+                return
             raise HTTPException(409, "That slot was just taken. Please pick another time.")
         async with partner_lock(p["id"], b["date"]) as got:
             if got and await partner_is_free(p, b["date"], b["slot"], int(b.get("duration_mins") or 60)):
@@ -511,8 +583,8 @@ async def insert_reserved(b: dict, svc: dict) -> None:
         skip.add(p["id"])
 
 
-async def slot_is_free(service: dict, ds: str, slot: str, exclude_booking: str | None = None) -> bool:
-    for d in await availability(service):
+async def slot_is_free(service: dict, ds: str, slot: str, exclude_booking: str | None = None, member: bool = False) -> bool:
+    for d in await availability(service, member=member):
         if d["date"] == ds:
             return any(x["time"] == slot for x in d["slots"])
     return False

@@ -82,7 +82,8 @@ async def propose_series_visits(today: date | None = None) -> int:
         svc = await C.db.services.find_one({"id": s["service_id"], "active": True}, {"_id": 0})
         if not svc:
             continue
-        avail = {d["date"]: [x["time"] for x in d["slots"]] for d in await C.availability(svc)}
+        mem = await C.active_membership(s["user_id"])
+        avail = {d["date"]: [x["time"] for x in d["slots"]] for d in await C.availability(svc, member=bool(mem and mem["status"] == "active"))}
         day = slot = None
         for i in range(0, 4):
             dd = (target + timedelta(days=i)).isoformat()

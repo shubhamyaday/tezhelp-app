@@ -50,7 +50,7 @@ async def env(monkeypatch):
                                      "entitlements": [{"service_id": "svc", "name": "Bathroom Care", "unit_label": "bathroom", "units_per_visit": 2, "visits_per_month": 1, "visits_total": 1}]})
     free = {day(2): ["10:00", "12:00"]}
 
-    async def avail(service, days=None):
+    async def avail(service, days=None, member=False):
         return [{"date": d, "slots": [{"time": t, "remaining": 1} for t in ts_]} for d, ts_ in free.items()]
     monkeypatch.setattr(C, "availability", avail)
     monkeypatch.setattr(server, "availability", avail, raising=False)
