@@ -103,7 +103,9 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
                 if ln["already_covered"]:
                     continue
                 amt = r2(ln["monthly_extra_ex_gst"] * pm)
-                lines.append({"name": f"For your home: {ln['name']} · {ln['target_units']} {str(ln['unit_label']).removeprefix('per ')}(s) · {ln['frequency_label']}", "amount": amt})
+                ms, fs = r2(ln["member_saving_ex_gst"] * pm), r2(ln["frequency_saving_ex_gst"] * pm)
+                lines.append({"name": f"For your home: {ln['name']} · {ln['target_units']} {str(ln['unit_label']).removeprefix('per ')}(s) · {ln['frequency_label']}", "amount": amt,
+                              "member_saving": ms, "frequency_saving": fs, "member_pct": ln["member_discount_pct"], "frequency_pct": ln["frequency_discount_pct"]})
                 e = next((e for e in ents if e["service_id"] == ln["service_id"]), None)
                 if e is None:
                     e = {"service_id": ln["service_id"], "name": ln["name"], "unit_label": ln["unit_label"], "units_per_visit": 1, "visits_per_month": 0.0, "visits_total": 0}
@@ -195,6 +197,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
             "complimentary": complimentary, "products": products, "terms": terms, "period_price": period_price,
             "savings": max(0.0, r2(one_time_value - due)),
             "config": config.model_dump() if config else None, "extras": applied if not (not plan or (config and plan.get("customizable"))) else []}
+    out["extras_savings"] = r2(sum(l.get("member_saving", 0) + l.get("frequency_saving", 0) for l in lines))
     out["breakup"] = membership_breakup(out, plan, parts, capped_note)
     return out
 

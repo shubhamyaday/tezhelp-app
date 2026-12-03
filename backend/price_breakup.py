@@ -72,8 +72,17 @@ def booking_breakup(lines: list[dict], total: float) -> dict:
 def membership_breakup(q: dict, plan: dict | None, parts: list[tuple], capped_note: str = "") -> dict:
     """From a membership quote. `parts` are the discount sources as (label, percent, note); the discount the quote applied is split between them
     in proportion, so each is shown separately and they add up to the discount actually taken off."""
-    items = [{"name": l["name"], "detail": "", "amount": r2(l["amount"]), "gst_rate": q["gst_rate"], "kind": "membership"} for l in q["lines"]]
+    # extras bought with a plan are shown at the normal price, then the member price and the visit-frequency discount are taken off by name
+    items = [{"name": l["name"], "detail": "", "amount": r2(l["amount"] + l.get("member_saving", 0) + l.get("frequency_saving", 0)), "gst_rate": q["gst_rate"], "kind": "membership"} for l in q["lines"]]
     discounts, notes = [], []
+    ms = r2(sum(l.get("member_saving", 0) for l in q["lines"]))
+    fs = r2(sum(l.get("frequency_saving", 0) for l in q["lines"]))
+    if ms > 0:
+        pcts = sorted({l["member_pct"] for l in q["lines"] if l.get("member_saving")})
+        discounts.append({"key": "member_price", "label": f"Member price ({pcts[0]:g}% off)" if len(pcts) == 1 else "Member price", "note": COVERED_LABELS["member_price"][1], "amount": ms})
+    if fs > 0:
+        pcts = sorted({l["frequency_pct"] for l in q["lines"] if l.get("frequency_saving")})
+        discounts.append({"key": "frequency", "label": f"Visit-frequency discount ({pcts[0]:g}%)" if len(pcts) == 1 and pcts[0] else "Visit-frequency discount", "note": "For booking this service more often", "amount": fs})
     total_pct = sum(p for _, p, _ in parts if p > 0)
     live = [(label, pct, note) for label, pct, note in parts if pct > 0]
     if q["discount"] > 0 and total_pct > 0:
@@ -95,13 +104,20 @@ def membership_breakup(q: dict, plan: dict | None, parts: list[tuple], capped_no
 
 def topup_breakup(lines: list[dict], frac: float, due: float, remaining_days: int, period_days: int) -> dict:
     """A part-month top-up of a plan: each extra service for the days left in this cycle."""
+    live = [l for l in lines if not l["already_covered"]]
     items = [{"name": f"{l['name']} · {l['target_units']} {str(l['unit_label']).removeprefix('per ')}(s) · {l['frequency_label']}", "detail": "",
-              "amount": r2(l["monthly_extra_ex_gst"] * frac), "gst_rate": l["gst_rate"], "kind": "topup"} for l in lines if not l["already_covered"]]
-    taxable = r2(sum(i["amount"] for i in items))
+              "amount": r2(l["list_monthly_ex_gst"] * frac), "gst_rate": l["gst_rate"], "kind": "topup"} for l in live]
+    discounts = []
+    ms, fs = r2(sum(l["member_saving_ex_gst"] for l in live) * frac), r2(sum(l["frequency_saving_ex_gst"] for l in live) * frac)
+    if ms > 0:
+        discounts.append({"key": "member_price", "label": "Member price", "note": COVERED_LABELS["member_price"][1], "amount": ms})
+    if fs > 0:
+        discounts.append({"key": "frequency", "label": "Visit-frequency discount", "note": "For booking this service more often", "amount": fs})
+    taxable = r2(sum(i["amount"] for i in items) - ms - fs)
     rates = sorted({i["gst_rate"] for i in items})
     gst_total = r2(due - taxable)                                    # the charged amount decides: GST is whatever makes the total exact
     parts = [(rates[0], taxable, gst_total)] if len(rates) == 1 else [(0.0, taxable, gst_total)]
     notes = [f"Charged for the {remaining_days} day(s) left in this cycle ({remaining_days} of {period_days} days), not the full month."]
     if len(rates) > 1:
         notes.append("GST is the total across these services, which have different rates.")
-    return _finish(items, [], parts, due, notes)
+    return _finish(items, discounts, parts, due, notes)

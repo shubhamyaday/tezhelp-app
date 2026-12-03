@@ -130,8 +130,8 @@ async def test_monthly_billing_states_the_later_payments(db):
 
 # ------------------------------------------------------------------ plan top-up
 def test_topup_is_prorated_and_totals_exactly_what_is_charged():
-    lines = [{"name": "Bathroom Care", "target_units": 3, "unit_label": "per bathroom", "frequency_label": "Every week", "monthly_extra_ex_gst": 1000.0, "gst_rate": 18.0, "already_covered": False},
-             {"name": "Kitchen", "target_units": 1, "unit_label": "kitchen", "frequency_label": "Monthly", "monthly_extra_ex_gst": 0.0, "gst_rate": 18.0, "already_covered": True}]
+    lines = [{"name": "Bathroom Care", "target_units": 3, "unit_label": "per bathroom", "frequency_label": "Every week", "monthly_extra_ex_gst": 1000.0, "list_monthly_ex_gst": 1000.0, "member_saving_ex_gst": 0.0, "frequency_saving_ex_gst": 0.0, "gst_rate": 18.0, "already_covered": False},
+             {"name": "Kitchen", "target_units": 1, "unit_label": "kitchen", "frequency_label": "Monthly", "monthly_extra_ex_gst": 0.0, "list_monthly_ex_gst": 0.0, "member_saving_ex_gst": 0.0, "frequency_saving_ex_gst": 0.0, "gst_rate": 18.0, "already_covered": True}]
     frac = 10 / 30
     due = round(1180 * frac, 2)
     b = PB.topup_breakup(lines, frac, due, 10, 30)

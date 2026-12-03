@@ -131,6 +131,7 @@ export default function ChooseMembership() {
               {fitQuote ? (
                 <View style={{ gap: 4 }}>
                   {fitQuote.lines.map((l: any) => <Row key={l.name} label={l.name} value={money(l.amount)} />)}
+                  {fitQuote.extras_savings > 0 ? <T v="small" weight="semibold" color={colors.success} testID="fit-savings">You save {money(fitQuote.extras_savings)} here with member price{(fitQuote.breakup?.discounts || []).some((d: any) => d.key === "frequency") ? " and the visit-frequency discount" : ""} (before GST)</T> : null}
                   <T v="caption" color={colors.muted}>These are added to the price breakup below, with GST. The same amount is collected each month by autopay.</T>
                 </View>
               ) : null}

@@ -125,14 +125,21 @@ async def quote_adjustment(m: dict, items: List[AdjItem], when: str = "renewal")
         e = cur.get(it.service_id) or {}
         cur_units, cur_vpm = int(e.get("units_per_visit", 0)), float(e.get("visits_per_month", 0))
         rate = unit_price(s, card, it.frequency)
+        member_base = float(s["member_price"]) if s.get("member_price") not in (None, "", 0) else float(s["price"]) * (1 - card["member_discount_pct"] / 100)
+        member_base = min(member_base, float(s["price"]))
         extra_unit_visits = max(0.0, it.units * vpm - cur_units * cur_vpm)    # unit-visits per month the plan does not cover
         monthly_ex = r2(rate * extra_unit_visits)
+        list_ex = r2(float(s["price"]) * extra_unit_visits)                      # what the same visits cost at the normal price
+        member_save = r2(max(0.0, (float(s["price"]) - member_base) * extra_unit_visits))
+        freq_save = r2(max(0.0, list_ex - member_save - monthly_ex))             # the rest of the gap: the visit-frequency discount (and any floor effect)
         gst_rate = float(s.get("gst_rate") or 0)
         extra_visits_month = max(0.0, vpm - cur_vpm)   # more visits; a units-only upgrade lifts every visit instead
         lines.append({"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "target_units": it.units,
                       "frequency": it.frequency, "frequency_label": card["frequencies"][it.frequency]["label"], "visits_per_month": vpm,
                       "covered_units": cur_units, "covered_visits_per_month": cur_vpm, "rate_per_unit_visit": r2(rate),
-                      "monthly_extra_ex_gst": monthly_ex, "gst_rate": gst_rate, "extra_visits_per_month": extra_visits_month,
+                      "monthly_extra_ex_gst": monthly_ex, "list_monthly_ex_gst": list_ex, "member_saving_ex_gst": member_save,
+                      "frequency_saving_ex_gst": freq_save, "frequency_discount_pct": card["frequencies"][it.frequency]["discount_pct"],
+                      "member_discount_pct": r2((float(s["price"]) - member_base) / float(s["price"]) * 100) if float(s["price"]) else 0.0, "gst_rate": gst_rate, "extra_visits_per_month": extra_visits_month,
                       "already_covered": monthly_ex <= 0})
         total_ex += monthly_ex
         total_gst += monthly_ex * gst_rate / 100

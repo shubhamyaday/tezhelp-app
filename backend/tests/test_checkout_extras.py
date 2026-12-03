@@ -108,3 +108,18 @@ async def test_service_can_set_its_own_floor(db):
     await db.services.update_one({"id": "bath"}, {"$set": {"min_unit_price": 310}})
     q = await ME.quote_membership("hc", None, x(2, "monthly"))
     assert q["subtotal"] == pytest.approx(999 + 310, abs=0.1)
+
+
+async def test_extras_show_the_member_saving_and_the_frequency_discount_by_name(db):
+    await db.settings.update_one({"id": "global"}, {"$set": {"custom_membership": {"member_discount_pct": 10, "min_unit_price": 0,
+        "frequencies": [{"key": "monthly", "label": "Once a month", "visits_per_month": 1, "discount_pct": 0},
+                        {"key": "weekly", "label": "Every week", "visits_per_month": 4, "discount_pct": 5}]}}}, upsert=True)
+    q = await ME.quote_membership("hc", None, x(2, "weekly"))
+    b = q["breakup"]
+    assert b["balanced"] and b["taxable"] == q["subtotal"]
+    keys = {d["key"]: d for d in b["discounts"]}
+    # 2 bathrooms x 4 weekly visits = 8 unit-visits, the pack covers 1: 7 extra at list 328, member 299, weekly 5% off
+    assert keys["member_price"]["amount"] == pytest.approx(7 * 29, abs=0.1)
+    assert keys["frequency"]["amount"] == pytest.approx(7 * 299 * 0.05, abs=0.2)
+    assert q["extras_savings"] == pytest.approx(keys["member_price"]["amount"] + keys["frequency"]["amount"], abs=0.01)
+    assert keys["frequency"]["label"] == "Visit-frequency discount (5%)"
