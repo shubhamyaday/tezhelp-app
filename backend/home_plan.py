@@ -8,7 +8,7 @@ The extra cost is the target's value minus what the plan already covers. It is p
   * "renewal": saved now, editable any time, billed when the membership renews (the customer is notified and pays)
   * "now":     a prorated top-up for the rest of the current cycle, paid immediately
 """
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -86,6 +86,13 @@ def unit_price(service: dict, card: dict, freq_key: str) -> float:
     price = float(base) * (1 - card["frequencies"][freq_key]["discount_pct"] / 100)
     floor = float(card.get("min_unit_price") or 0)
     return max(price, min(floor, float(service["price"]))) if floor else price
+
+
+def pseudo_membership(ents: list) -> dict:
+    """A membership-shaped dict for a pack the customer has not bought yet, so the same extras pricing works before and after joining."""
+    return {"entitlements": [{"service_id": e["service_id"], "units_per_visit": int(e.get("units_per_visit", e.get("units", 1))),
+                              "visits_per_month": float(e.get("visits_per_month", 1))} for e in ents],
+            "end_date": (today_ist() + timedelta(days=29)).isoformat(), "plan_snapshot": {"duration_days": 30}}
 
 
 async def quote_adjustment(m: dict, items: List[AdjItem], when: str = "renewal") -> dict:
@@ -298,18 +305,26 @@ async def suggestion(user_id: str) -> dict:
         if gap <= 0:
             continue
         options = []
+        base = m if m else (pseudo_membership([{"service_id": s["id"], "units": in_pack, "visits_per_month": next(
+            (float(i.get("visits_per_month", 1)) for i in (pack.get("items") or []) if i.get("service_id") == s["id"]), 1.0)}]) if pack else None)
         for f in rules["frequencies"]:
+            visits = float(f["visits_per_month"])
             try:
-                q = await quote_membership(None, ConfigIn(items=[ItemIn(service_id=s["id"], units=gap, frequency=f["key"])], commitment_months=1, billing="monthly"))
+                if base is not None:      # priced exactly like the checkout and the Customise screen: target units x frequency minus what the pack covers
+                    adj = await quote_adjustment(base, [AdjItem(service_id=s["id"], units=n, frequency=f["key"])], "renewal")
+                    ln = adj["lines"][0]
+                    ex, gst, tot, per = adj["monthly_ex_gst"], adj["monthly_gst"], adj["monthly_total"], ln["rate_per_unit_visit"]
+                else:
+                    q = await quote_membership(None, ConfigIn(items=[ItemIn(service_id=s["id"], units=gap, frequency=f["key"])], commitment_months=1, billing="monthly"))
+                    ex, gst, tot, per = q["subtotal"], q["gst"], q["due_today"], r2(q["subtotal"] / max(1.0, gap * visits))
             except HTTPException:
                 continue
-            visits = float(f["visits_per_month"])
-            o = {"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": q["subtotal"], "gst": q["gst"],
-                 "monthly_total": q["due_today"], "per_unit_visit_ex_gst": r2(q["subtotal"] / max(1.0, gap * visits))}
+            o = {"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": ex, "gst": gst,
+                 "monthly_total": tot, "per_unit_visit_ex_gst": per}
             if pack:
                 g = float(pack.get("gst_rate", 18))
                 pack_ex = r2(float(pack["price"]) / (1 + g / 100)) if pack.get("price_includes_gst") else float(pack["price"])
-                o.update({"with_pack_ex_gst": r2(pack_ex + q["subtotal"]), "with_pack_total": r2(pack_ex * (1 + g / 100) + q["due_today"])})
+                o.update({"with_pack_ex_gst": r2(pack_ex + ex), "with_pack_total": r2((pack_ex + ex) * (1 + g / 100))})
             options.append(o)
         if options:
             out.append({"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "home_units": n, "covered_units": have,

@@ -29,7 +29,7 @@ export default function CoverHomeCard({ testID = "cover-home-card" }: { testID?:
   const plural = (n: number) => (n === 1 ? s.unit_label : `${s.unit_label}s`);
   const pack = !isMember ? s.pack : null;
   const go = () => router.push((pack
-    ? "/membership/choose"
+    ? { pathname: "/membership/choose", params: { plan: pack.id, units: String(s.home_units), freq: opt.frequency } }
     : isMember
       ? "/customize-plan"
       : { pathname: "/membership/custom", params: { svc: s.service_id, units: String(s.gap), freq: opt.frequency } }) as any);
@@ -55,7 +55,7 @@ export default function CoverHomeCard({ testID = "cover-home-card" }: { testID?:
       {pack ? (
         <>
           <T v="h2">{money(opt.with_pack_total)}<T v="small" color={colors.muted}> /month · incl. GST</T></T>
-          <T v="caption" color={colors.muted}>{`${pack.name} + ${s.gap} extra ${plural(s.gap)} (${money(opt.monthly_ex_gst)} + GST). Extras are added after you join.`}</T>
+          <T v="caption" color={colors.muted}>{`${pack.name} + ${s.gap} extra ${plural(s.gap)} (${money(opt.monthly_ex_gst)} + GST). Pay it all together, then customise any time.`}</T>
         </>
       ) : (
         <>

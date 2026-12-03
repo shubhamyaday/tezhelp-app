@@ -152,7 +152,20 @@ async def catalog_plans():
             logger.error(f"plan {p['id']} quote failed: {e}")
     plans = ok
     svc = {s["id"]: s["name"] async for s in db.services.find({}, {"id": 1, "name": 1})}
+    try:
+        from backend.home_plan import rate_card, unit_kind
+    except ModuleNotFoundError:
+        from home_plan import rate_card, unit_kind
+    card = await rate_card()
+    freqs = [{"key": k, "label": v["label"], "visits_per_month": v["visits_per_month"]} for k, v in card["frequencies"].items()]
+    full = {s["id"]: s async for s in db.services.find({"active": True}, {"_id": 0})}
     for p in plans:
+        # services in this plan the customer can fit to their home (bathrooms, kitchens): what the plan covers and how many units are allowed
+        p["customizable_units"] = [{"service_id": e["service_id"], "name": e["name"], "unit_label": e.get("unit_label") or "unit", "kind": unit_kind(full[e["service_id"]]),
+                                    "covered_units": e["units_per_visit"], "covered_visits_per_month": e["visits_per_month"],
+                                    "max_units": int(full[e["service_id"]].get("max_units") or 10)}
+                                   for e in p["quote"]["entitlements"] if e["service_id"] in full and unit_kind(full[e["service_id"]]) in ("bathrooms", "kitchens")]
+        p["extras_frequencies"] = freqs
         p["included_services"] = [{"id": i, "name": svc.get(i, "Service")} for i in p.get("included_service_ids", [])]
         p["gst_amount"] = p["quote"]["gst"]
         p["total"] = p["quote"]["due_today"]

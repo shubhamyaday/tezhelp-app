@@ -13,7 +13,7 @@ import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Inpu
 export default function ChooseMembership() {
   const { colors } = useTheme();
   const router = useRouter();
-  const { plan: planParam } = useLocalSearchParams<{ plan?: string }>();
+  const { plan: planParam, units: unitsParam, freq: freqParam } = useLocalSearchParams<{ plan?: string; units?: string; freq?: string }>();
   const { user, ready, isMember, refresh } = useAuth();
   const { pay, element } = usePayment();
   const [plans, setPlans] = useState<any[] | null>(null);
@@ -22,6 +22,8 @@ export default function ChooseMembership() {
   const [pick, setPick] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"plans" | "compare">("plans");
+  const [fit, setFit] = useState<Record<string, { units: number; freq: string }>>({});   // per service: units and how often, fitted to the home
+  const [fitQuote, setFitQuote] = useState<any>(null);
   const [a, setA] = useState({ name: "", flat: "", society: "", locality: "", city: "Gurugram", pincode: "", bathrooms: "1" });
   const idem = useRef(newKey());
 
@@ -34,10 +36,36 @@ export default function ChooseMembership() {
   }, [user]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const startPick = (p: any) => {
+    idem.current = newKey();
+    const home = homes[0]?.bathrooms ? Number(homes[0].bathrooms) : 0;
+    const init: Record<string, { units: number; freq: string }> = {};
+    (p.customizable_units || []).forEach((u: any) => {
+      const want = u.kind === "bathrooms" ? (Number(unitsParam) || home || u.covered_units) : u.covered_units;
+      init[u.service_id] = { units: Math.max(u.covered_units, Math.min(want, u.max_units)), freq: freqParam || "monthly" };
+    });
+    setFit(init);
+    setFitQuote(null);
+    setPick(p);
+  };
   useEffect(() => {
     const p = plans?.find((x: any) => x.id === planParam);
-    if (p && p.home?.tier && !isMember) { idem.current = newKey(); setPick(p); }
-  }, [plans, planParam]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (p && p.home?.tier && !isMember && !pick) startPick(p);
+  }, [plans, planParam, homes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // what we send: only the services where the customer asked for more than the plan already covers
+  const extrasBody = (p: any) => (p?.customizable_units || []).flatMap((u: any) => {
+    const f = fit[u.service_id];
+    return f && (f.units > u.covered_units || f.freq !== "monthly") ? [{ service_id: u.service_id, units: f.units, frequency: f.freq }] : [];
+  });
+  useEffect(() => {
+    if (!pick) return;
+    const extras = extrasBody(pick);
+    if (!extras.length) { setFitQuote(null); return; }
+    let live = true;
+    api("/memberships/quote", { auth: false, body: { plan_id: pick.id, extras } }).then((q) => { if (live) setFitQuote(q); }).catch(() => { if (live) setFitQuote(null); });
+    return () => { live = false; };
+  }, [pick, fit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready) return <Loading />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/membership/choose" } }} />;
@@ -52,7 +80,7 @@ export default function ChooseMembership() {
   const buy = async () => {
     setBusy(true);
     try {
-      const r = await api("/memberships/purchase", { body: { plan_id: pick.id, config: null, household_id: null, idempotency_key: idem.current,
+      const r = await api("/memberships/purchase", { body: { plan_id: pick.id, config: null, extras: extrasBody(pick), household_id: null, idempotency_key: idem.current,
         address: needsAddress ? { ...a, bathrooms: Math.max(1, Number(a.bathrooms) || 1) } : null } });
       if (r.payment) {
         const out = await pay(r.payment);
@@ -65,7 +93,7 @@ export default function ChooseMembership() {
   };
 
   if (pick) {
-    const q = pick.quote;
+    const q = fitQuote || pick.quote;
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface }}>
         <Header title="Confirm & pay" />
@@ -76,6 +104,37 @@ export default function ChooseMembership() {
             <Row label="Includes GST" value={money(q.gst)} />
             <Row label="Renews" value={q.billing === "monthly" ? "Every month, automatically" : `Every ${q.commitment_months} months`} />
           </Card>
+          {(pick.customizable_units || []).length ? (
+            <Card style={{ gap: space.md }} testID="choose-fit">
+              <T v="h3">Fit it to your home</T>
+              <T v="small" color={colors.muted}>{pick.name} covers {(pick.customizable_units || []).map((u: any) => `${u.covered_units} ${u.unit_label}${u.covered_units === 1 ? "" : "s"}`).join(" and ")}. Add the rest of your home at member rates. It is all collected in one payment.</T>
+              {(pick.customizable_units || []).map((u: any) => {
+                const f = fit[u.service_id] || { units: u.covered_units, freq: "monthly" };
+                const set = (patch: any) => setFit({ ...fit, [u.service_id]: { ...f, ...patch } });
+                return (
+                  <View key={u.service_id} style={{ gap: space.sm }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <T weight="semibold" style={{ flex: 1 }}>{u.name} · {f.units} {u.unit_label}{f.units === 1 ? "" : "s"}</T>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                        <Button small variant="outline" title="−" disabled={f.units <= u.covered_units} onPress={() => set({ units: f.units - 1 })} testID={`fit-minus-${u.service_id}`} />
+                        <T v="h3">{f.units}</T>
+                        <Button small variant="outline" title="+" disabled={f.units >= u.max_units} onPress={() => set({ units: f.units + 1 })} testID={`fit-plus-${u.service_id}`} />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+                      {(pick.extras_frequencies || []).map((fr: any) => <Chip key={fr.key} label={fr.label} selected={f.freq === fr.key} onPress={() => set({ freq: fr.key })} testID={`fit-freq-${u.service_id}-${fr.key}`} />)}
+                    </View>
+                  </View>
+                );
+              })}
+              {fitQuote ? (
+                <View style={{ gap: 4 }}>
+                  {fitQuote.lines.map((l: any) => <Row key={l.name} label={l.name} value={money(l.amount)} />)}
+                  <T v="caption" color={colors.muted}>Plus GST. The same amount is collected each month by autopay.</T>
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
           <Card style={{ gap: space.sm }}>
             <T v="h3">Your account</T>
             <T v="small">{user.name} · {user.mobile}</T>
@@ -107,8 +166,7 @@ export default function ChooseMembership() {
 
   const choose = (p: any) => {
     if (!p.home?.tier) return router.push(`/membership/${p.id}` as any);
-    idem.current = newKey();
-    setPick(p);
+    startPick(p);
   };
   const visitsOf = (p: any) => (p.quote?.entitlements || []).reduce((a: number, e: any) => a + (e.visits_total || 0), 0);
   const months = (p: any) => Math.max(1, Math.round((p.duration_days || 30) / 30));

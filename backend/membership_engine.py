@@ -53,6 +53,7 @@ class ConfigIn(BaseModel):
 class MQuoteIn(BaseModel):
     plan_id: Optional[str] = None
     config: Optional[ConfigIn] = None
+    extras: List[ItemIn] = Field(default_factory=list, max_length=6)   # fit a fixed plan to the home: target units x frequency per service
 
 
 def _period(months: int, billing: str) -> tuple[int, int]:
@@ -61,7 +62,7 @@ def _period(months: int, billing: str) -> tuple[int, int]:
     return pm, 30 * pm
 
 
-async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict:
+async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras: List[ItemIn] | None = None) -> dict:
     rules = await custom_rules()
     plan = await db.plans.find_one({"id": plan_id, "active": True, "archived": {"$ne": True}}, {"_id": 0}) if plan_id else None
     if plan_id and not plan:
@@ -89,12 +90,36 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
         if plan.get("price_includes_gst"):  # e.g. "₹99/month" all-inclusive
             base = r2(base / (1 + float(plan.get("gst_rate", 18)) / 100))
         lines.append({"name": f"{plan['name']} ({pm} month{'s' if pm > 1 else ''})", "amount": base})
+        applied, extra_ex = [], 0.0
+        if extras:     # extra units / a higher frequency, priced like the Customise screen, bought and collected together with the plan
+            try:
+                from backend.home_plan import AdjItem, pseudo_membership, quote_adjustment
+            except ModuleNotFoundError:
+                from home_plan import AdjItem, pseudo_membership, quote_adjustment
+            adj = await quote_adjustment(pseudo_membership(ents), [AdjItem(**x.model_dump()) for x in extras], "renewal")
+            for ln, x in zip(adj["lines"], extras):
+                if ln["already_covered"]:
+                    continue
+                amt = r2(ln["monthly_extra_ex_gst"] * pm)
+                lines.append({"name": f"For your home: {ln['name']} · {ln['target_units']} {ln['unit_label']}(s) · {ln['frequency_label']}", "amount": amt})
+                e = next((e for e in ents if e["service_id"] == ln["service_id"]), None)
+                if e is None:
+                    e = {"service_id": ln["service_id"], "name": ln["name"], "unit_label": ln["unit_label"], "units_per_visit": 1, "visits_per_month": 0.0, "visits_total": 0}
+                    ents.append(e)
+                e["units_per_visit"] = max(int(e["units_per_visit"]), ln["target_units"])
+                e["visits_per_month"] = max(float(e["visits_per_month"]), ln["visits_per_month"])
+                e["visits_total"] = int(round(e["visits_per_month"] * pm))
+                extra_ex += amt
+                applied.append(x.model_dump())
+            base = r2(base + extra_ex)
         sub, value = base, sum(services[e["service_id"]]["price"] * e["units_per_visit"] * e["visits_per_month"] for e in ents if e["service_id"] in services)
         gst_rate = float(plan.get("gst_rate", 18))
         products = plan.get("products") or []
         complimentary = plan.get("complimentary") or []
         terms = plan.get("terms", "")
         period_price = plan["price"]
+        if applied:   # keep the plan's own price basis (GST-inclusive or not) and add the extras per billing month
+            period_price = r2(plan["price"] + extra_ex / pm * ((1 + gst_rate / 100) if plan.get("price_includes_gst") else 1))
         discount = 0.0
     else:
         if not config or not config.items:
@@ -156,7 +181,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None) -> dict
             "commitment_months": months, "billing": billing, "period_days": days, "entitlements": ents,
             "complimentary": complimentary, "products": products, "terms": terms, "period_price": period_price,
             "savings": max(0.0, r2(one_time_value - due)),
-            "config": config.model_dump() if config else None}
+            "config": config.model_dump() if config else None, "extras": applied if not (not plan or (config and plan.get("customizable"))) else []}
 
 
 def pretty_date(iso: str) -> str:
@@ -182,7 +207,7 @@ async def builder_options():
 
 @membership_router.post("/memberships/quote")
 async def membership_quote(body: MQuoteIn):
-    return await quote_membership(body.plan_id, body.config)
+    return await quote_membership(body.plan_id, body.config, body.extras)
 
 
 class CheckoutAddress(BaseModel):
@@ -226,7 +251,9 @@ async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_use
             raise HTTPException(409, "Autopay renews this membership automatically. Cancel autopay first to renew manually.")
         if current.get("config") and not body.config:
             body.config = ConfigIn(**current["config"])
-    q = await quote_membership(body.plan_id, body.config)
+        if current.get("extras") and not body.extras:      # a renewal keeps what the customer fitted to their home
+            body.extras = [ItemIn(**x) for x in current["extras"]]
+    q = await quote_membership(body.plan_id, body.config, body.extras)
     intent = {"plan_id": q["plan_id"], "household_id": hh["id"], "renewal": renewal, "membership_id": current["id"] if current else None, "quote": q,
               "address": body.address.model_dump() if body.address else None}
     if q["due_today"] <= 0:
@@ -277,7 +304,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
                            "commitment_months": q["commitment_months"], "billing": q["billing"],
                            "cancel_cutoff_hours": (plan or {}).get("cancel_cutoff_hours", 4), "reschedule_cutoff_hours": (plan or {}).get("reschedule_cutoff_hours", 4),
                            "household_bound": (plan or {}).get("household_bound", True), "home": (plan or {}).get("home")},
-         "entitlements": q["entitlements"], "config": q.get("config"), "commitment_end": (start + timedelta(days=30 * q["commitment_months"] - 1)).isoformat(),
+         "entitlements": q["entitlements"], "config": q.get("config"), "extras": q.get("extras") or [], "commitment_end": (start + timedelta(days=30 * q["commitment_months"] - 1)).isoformat(),
          "status": "active", "start_date": start.isoformat(), "end_date": (start + timedelta(days=q["period_days"] - 1)).isoformat(),
          "visits_total": visits, "visits_used_offset": 0, "renewals": 0, "renewal_order_ids": [], "source": source,
          "concierge_enabled": True, "history": [{"at": now_iso(), "event": "activated"}], "created_at": now_iso()}
