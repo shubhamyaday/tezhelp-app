@@ -87,3 +87,17 @@ async def test_plain_assignment_still_waits_for_the_partner(db):
     await db.users.insert_one({"id": "p9", "name": "Ravi Kumar", "role": "partner", "status": "active", "partner": {}})
     out = await AD.admin_update_booking("b1", AD.AdminBookingUpdate(assigned_to="p9"), admin={"id": "a1", "role": "admin"})
     assert out["partner_ack"]["status"] == "pending"
+
+
+async def test_regular_board_is_the_other_half(db):
+    out = await MV.regular_visits(view="today", q="", admin={})
+    assert [v["code"] for v in out["visits"]] == ["TH4"]
+    v = out["visits"][0]
+    assert v["kind"] == "paid" and v["membership"] is None and v["to_collect"] == 328 and v["past_completed"] == 1
+    assert "No partner yet" in v["flags"]
+
+
+async def test_cancelled_view(db):
+    await db.bookings.update_one({"id": "b4"}, {"$set": {"status": "cancelled"}})
+    out = await MV.regular_visits(view="cancelled", q="", admin={})
+    assert [v["code"] for v in out["visits"]] == ["TH4"]

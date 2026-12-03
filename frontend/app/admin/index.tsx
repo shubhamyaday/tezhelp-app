@@ -4,12 +4,12 @@ import { Redirect, useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
-import { BookingsSection, CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
+import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { ImportSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
 import { TeSection } from "@/src/admin/te";
 import { CasesSection } from "@/src/admin/cases";
-import { MemberVisitsSection } from "@/src/admin/visits";
+import { MemberVisitsSection, RegularBookingsSection } from "@/src/admin/visits";
 import { PayoutsSection, ReportsSection } from "@/src/admin/money";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { radius, space, useTheme } from "@/src/theme";
@@ -23,7 +23,7 @@ const DESK_GROUPS: [string, string[]][] = [
 ];
 
 const SECTIONS = [
-  ["overview", "Overview"], ["visits", "Member visits"], ["revenue", "Revenue"], ["bookings", "Bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["overview", "Overview"], ["visits", "Member visits"], ["revenue", "Revenue"], ["bookings", "Regular bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
   ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["cases", "Vendor jobs"], ["payouts", "Vendor payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
@@ -56,7 +56,7 @@ export default function Admin() {
       {section === "partners" ? <PartnersSection {...props} /> : null}
       {section === "reviews" ? <ReviewsSection {...props} /> : null}
       {section === "visits" ? <MemberVisitsSection {...props} /> : null}
-      {section === "bookings" ? <BookingsSection {...props} /> : null}
+      {section === "bookings" ? <RegularBookingsSection {...props} /> : null}
       {section === "customers" ? <CustomersSection {...props} /> : null}
       {section === "memberships" ? <MembershipsSection {...props} /> : null}
       {section === "catalog" ? <CatalogSection {...props} /> : null}

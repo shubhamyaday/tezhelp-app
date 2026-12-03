@@ -47,6 +47,16 @@ def flags_for(b: dict, review: Optional[dict], today: str, tomorrow: str) -> lis
 
 @visits_router.get("/member-visits")
 async def member_visits(view: str = "today", q: str = "", admin: dict = Depends(admin_user)):
+    return await board(view, q, "member")
+
+
+@visits_router.get("/regular-visits")
+async def regular_visits(view: str = "today", q: str = "", admin: dict = Depends(admin_user)):
+    """Same live board for customers without a membership: one-time paid bookings."""
+    return await board(view, q, "regular")
+
+
+async def board(view: str, q: str, who: str) -> dict:
     today = today_ist().isoformat()
     tomorrow = (today_ist() + timedelta(days=1)).isoformat()
     await expire_stale_pending()
@@ -54,13 +64,17 @@ async def member_visits(view: str = "today", q: str = "", admin: dict = Depends(
     if q:
         f["$or"] = [{"code": {"$regex": q, "$options": "i"}}, {"customer_name": {"$regex": q, "$options": "i"}}, {"customer_mobile": {"$regex": q.replace("+", r"\+")}}]
     rows = await mark_members(await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(400))
-    rows = [b for b in rows if b["member"]]
+    rows = [b for b in rows if b["member"] == (who == "member")]
+    past = {}
+    if who == "regular":      # how often this customer has already booked: the first-time vs returning signal
+        async for u in db.bookings.aggregate([{"$match": {"status": "completed", "user_id": {"$in": list({b["user_id"] for b in rows})}}}, {"$group": {"_id": "$user_id", "n": {"$sum": 1}}}]):
+            past[u["_id"]] = u["n"]
     reviews = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": [b["id"] for b in rows]}}, {"_id": 0})}
     members: dict[str, dict] = {}
     out = []
     for b in rows:
         if b["user_id"] not in members:
-            m = await active_membership(b["user_id"])
+            m = await active_membership(b["user_id"]) if who == "member" else None
             if m:
                 mv = await membership_view(m)
                 cr = await addon_credits(m)
@@ -85,13 +99,15 @@ async def member_visits(view: str = "today", q: str = "", admin: dict = Depends(
                         "on_the_way_at": b.get("on_the_way_at"), "started_at": b.get("started_at"), "completed_at": b.get("completed_at")} if b.get("assigned_to") else None,
             "last_event": {"at": hist[0].get("at"), "event": hist[0].get("event")},
             "review": {"rating": r["rating"], "comment": r.get("comment", ""), "status": r.get("status")} if r else None,
-            "membership": members[b["user_id"]], "flags": flags_for(b, r, today, tomorrow)})
+            "membership": members[b["user_id"]], "past_completed": past.get(b["user_id"], 0), "flags": flags_for(b, r, today, tomorrow)})
     counts = {
         "today": sum(1 for v in out if v["date"] == today and v["status"] in OPEN + ("completed",)),
         "in_progress": sum(1 for v in out if v["status"] == "in_progress"),
         "unassigned": sum(1 for v in out if "No partner yet" in v["flags"]),
         "awaiting_accept": sum(1 for v in out if "Partner has not accepted" in v["flags"]),
         "attention": sum(1 for v in out if v["flags"] and v["status"] != "cancelled"),
+        "payment_due": sum(1 for v in out if "Payment pending" in v["flags"]),
+        "cancelled": sum(1 for v in out if v["status"] == "cancelled"),
         "completed_today": sum(1 for v in out if v["date"] == today and v["status"] == "completed"),
     }
     rated = [v["review"]["rating"] for v in out if v["review"]]
@@ -107,4 +123,6 @@ async def member_visits(view: str = "today", q: str = "", admin: dict = Depends(
         out.sort(key=lambda v: (v["date"], v["slot"]))
     elif view == "done":
         out = [v for v in out if v["status"] == "completed"]
+    elif view == "cancelled":
+        out = [v for v in out if v["status"] == "cancelled"]
     return {"counts": counts, "visits": out[:200], "as_of": now_iso()}

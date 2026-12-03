@@ -9,7 +9,8 @@ import { Split } from "@/src/admin/split";
 import { BookingDetail } from "@/app/admin/booking/[id]";
 import { Badge, Card, Chip, Empty, ErrorView, Icon, Input, Loading, T } from "@/src/ui";
 
-const VIEWS = [["today", "Today"], ["attention", "Needs attention"], ["upcoming", "Upcoming"], ["done", "Completed"]] as const;
+const VIEWS = [["today", "Today"], ["attention", "Needs attention"], ["upcoming", "Upcoming"], ["done", "Completed"], ["cancelled", "Cancelled"]] as const;
+type Who = "member" | "regular";
 const STEPS = [["assigned", "Assigned"], ["on_the_way", "On the way"], ["started", "Started"], ["completed", "Done"]] as const;
 const POLL_MS = 20000;
 
@@ -46,9 +47,9 @@ function Stars({ n }: { n: number }) {
   return <View style={{ flexDirection: "row", gap: 1 }}>{[1, 2, 3, 4, 5].map((i) => <Icon key={i} name="star" size={14} color={i <= n ? colors.brandPrimary : colors.border} />)}</View>;
 }
 
-function VisitCard({ v, on, onPress }: { v: any; on: boolean; onPress: () => void }) {
+function VisitCard({ v, on, onPress, who }: { v: any; on: boolean; onPress: () => void; who: Who }) {
   const { colors } = useTheme();
-  const kind = v.kind === "free" ? "Free visit (plan)" : v.kind === "free_plus_paid" ? `Free visit + ${money(v.to_collect)} extras` : `Paid at member rates · ${money(v.to_collect)}`;
+  const kind = who === "regular" ? `Paid booking · ${money(v.to_collect)}` : v.kind === "free" ? "Free visit (plan)" : v.kind === "free_plus_paid" ? `Free visit + ${money(v.to_collect)} extras` : `Paid at member rates · ${money(v.to_collect)}`;
   const unpaid = v.to_collect > 0 && v.payment_status !== "paid" && v.amount_paid < v.to_collect;
   const m = v.membership;
   return (
@@ -58,7 +59,7 @@ function VisitCard({ v, on, onPress }: { v: any; on: boolean; onPress: () => voi
         <Badge status={v.status} />
       </View>
       <T v="small">{fmtDate(v.date)} at {fmtSlot(v.slot)}{v.frequency && v.frequency !== "once" ? ` · repeats ${v.frequency === "weekly" ? "weekly" : "every 2 weeks"}` : ""}</T>
-      <T v="small" color={colors.muted}>{v.customer_name} · {v.customer_mobile}{m ? ` · ${m.plan}` : ""}</T>
+      <T v="small" color={colors.muted}>{v.customer_name} · {v.customer_mobile}{m ? ` · ${m.plan}` : ""}{who === "regular" ? (v.past_completed ? ` · ${v.past_completed} completed before` : " · first booking") : ""}</T>
       {m ? <T v="caption" color={colors.muted}>{m.visits_total ? `${m.visits_remaining} of ${m.visits_total} included visits left` : "Member rates"}{m.addon_credits_per_month ? ` · ${m.addon_credits_left} of ${m.addon_credits_per_month} free add-on left this cycle` : ""}</T> : null}
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, alignItems: "center" }}>
@@ -92,8 +93,11 @@ function VisitCard({ v, on, onPress }: { v: any; on: boolean; onPress: () => voi
   );
 }
 
-/** Live board of member visits. Refreshes itself every 20 seconds; tap a visit to assign, reschedule or change it in the booking screen. */
-export function MemberVisitsSection({ tick }: { tick: number }) {
+/** Live board of visits: members or regular customers. Refreshes itself every 20 seconds; tap a visit to assign, reschedule or change it in the booking screen. */
+export function MemberVisitsSection({ tick }: { tick: number }) { return <VisitsBoard tick={tick} who="member" />; }
+export function RegularBookingsSection({ tick }: { tick: number }) { return <VisitsBoard tick={tick} who="regular" />; }
+
+function VisitsBoard({ tick, who }: { tick: number; who: Who }) {
   const { colors } = useTheme();
   const router = useRouter();
   const wide = useWide();
@@ -107,17 +111,17 @@ export function MemberVisitsSection({ tick }: { tick: number }) {
   const load = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const r = await api(`/admin/member-visits?view=${view}&q=${encodeURIComponent(q)}`);
+      const r = await api(`/admin/${who === "member" ? "member" : "regular"}-visits?view=${view}&q=${encodeURIComponent(q)}`);
       if (n === seq.current) { setData(r); setError(""); }
     } catch (e: any) { if (n === seq.current) setError(e.message); }
-  }, [view, q]);
+  }, [view, q, who]);
   useEffect(() => { load(); }, [load, tick]);
   useEffect(() => { const t = setInterval(load, POLL_MS); return () => clearInterval(t); }, [load]);
 
   const c = data?.counts;
   const list = (
     <View style={{ gap: space.md }}>
-      {(data?.visits || []).map((v: any) => <VisitCard key={v.id} v={v} on={sel?.id === v.id} onPress={() => (wide ? setSel(v) : router.push(`/admin/booking/${v.id}`))} />)}
+      {(data?.visits || []).map((v: any) => <VisitCard key={v.id} v={v} who={who} on={sel?.id === v.id} onPress={() => (wide ? setSel(v) : router.push(`/admin/booking/${v.id}`))} />)}
     </View>
   );
   return (
@@ -132,6 +136,7 @@ export function MemberVisitsSection({ tick }: { tick: number }) {
           <Count label="In progress" value={c.in_progress} />
           <Count label="No partner yet" value={c.unassigned} warn={c.unassigned > 0} />
           <Count label="Awaiting accept" value={c.awaiting_accept} warn={c.awaiting_accept > 0} />
+          {who === "regular" ? <Count label="Payment due" value={c.payment_due} warn={c.payment_due > 0} /> : null}
           <Count label="Needs attention" value={c.attention} warn={c.attention > 0} />
           <Count label="Avg rating" value={c.avg_rating ?? "–"} />
         </View>
@@ -140,7 +145,7 @@ export function MemberVisitsSection({ tick }: { tick: number }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
         {VIEWS.map(([k, l]) => <Chip key={k} label={l} selected={view === k} onPress={() => { setView(k); setSel(null); }} testID={`admin-visits-view-${k}`} />)}
       </ScrollView>
-      {error && !data ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.visits.length ? <Empty title="No member visits here" /> : wide ? (
+      {error && !data ? <ErrorView message={error} onRetry={load} /> : !data ? <Loading /> : !data.visits.length ? <Empty title={who === "member" ? "No member visits here" : "No bookings here"} /> : wide ? (
         <Split list={list} detail={sel ? <BookingDetail key={sel.id} id={sel.id} embedded /> : null} onClose={() => setSel(null)} title={sel ? `${sel.code} · ${sel.service_name}` : ""} />
       ) : list}
     </View>
