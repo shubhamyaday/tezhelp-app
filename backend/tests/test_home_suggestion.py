@@ -27,6 +27,17 @@ async def db():
     return d
 
 
+async def test_pack_is_the_base_and_only_extras_are_priced(db):
+    await db.plans.insert_one({"id": "hc", "name": "Home Care", "active": True, "price": 999, "gst_rate": 18, "price_includes_gst": False,
+                               "items": [{"service_id": "bath", "units": 1, "visits_per_month": 1}]})
+    s = (await HP.suggestion("u1"))["suggestions"][0]
+    assert s["pack"]["name"] == "Home Care" and s["gap"] == 2
+    o = {x["frequency"]: x for x in s["options"]}["monthly"]
+    assert o["monthly_ex_gst"] == pytest.approx(328 * 2 * 0.9, abs=0.1)
+    assert o["with_pack_ex_gst"] == pytest.approx(999 + o["monthly_ex_gst"], abs=0.1)
+    assert o["with_pack_total"] == pytest.approx(o["with_pack_ex_gst"] * 1.18, abs=0.1)
+
+
 async def test_three_bathrooms_priced_per_frequency(db):
     out = await HP.suggestion("u1")
     assert out["default_frequency"] == "fortnightly"

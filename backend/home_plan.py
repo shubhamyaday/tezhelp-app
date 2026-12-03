@@ -277,6 +277,7 @@ async def suggestion(user_id: str) -> dict:
     m = await active_membership(user_id)
     for e in ((m or {}).get("entitlements") or []):
         covered[e["service_id"]] = int(e.get("units_per_visit", 1))
+    plans = [] if m else await db.plans.find({"active": True, "archived": {"$ne": True}, "customizable": {"$ne": True}}, {"_id": 0}).sort("price", 1).to_list(20)
     default = rules.get("suggest_frequency") or "fortnightly"
     out = []
     async for s in db.services.find({"active": True}, {"_id": 0}).sort("sort", 1):
@@ -285,18 +286,34 @@ async def suggestion(user_id: str) -> dict:
         if not n or (rules["service_ids"] and s["id"] not in rules["service_ids"]):
             continue
         n = min(int(n), int(s.get("max_units") or rules["max_units"]))
+        # Not a member yet: the cheapest pack that already covers this service is the base; we price only the extra units on top of it.
+        pack, in_pack = None, 0
+        for p in plans:
+            it = next((i for i in (p.get("items") or []) if i.get("service_id") == s["id"]), None)
+            if it:
+                pack, in_pack = p, int(it.get("units", 1))
+                break
+        have = covered.get(s["id"], in_pack if pack else 0)
+        gap = n - have
+        if gap <= 0:
+            continue
         options = []
         for f in rules["frequencies"]:
             try:
-                q = await quote_membership(None, ConfigIn(items=[ItemIn(service_id=s["id"], units=n, frequency=f["key"])], commitment_months=1, billing="monthly"))
+                q = await quote_membership(None, ConfigIn(items=[ItemIn(service_id=s["id"], units=gap, frequency=f["key"])], commitment_months=1, billing="monthly"))
             except HTTPException:
                 continue
             visits = float(f["visits_per_month"])
-            options.append({"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": q["subtotal"], "gst": q["gst"],
-                            "monthly_total": q["due_today"], "per_unit_visit_ex_gst": r2(q["subtotal"] / max(1.0, n * visits))})
+            o = {"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": q["subtotal"], "gst": q["gst"],
+                 "monthly_total": q["due_today"], "per_unit_visit_ex_gst": r2(q["subtotal"] / max(1.0, gap * visits))}
+            if pack:
+                g = float(pack.get("gst_rate", 18))
+                pack_ex = r2(float(pack["price"]) / (1 + g / 100)) if pack.get("price_includes_gst") else float(pack["price"])
+                o.update({"with_pack_ex_gst": r2(pack_ex + q["subtotal"]), "with_pack_total": r2(pack_ex * (1 + g / 100) + q["due_today"])})
+            options.append(o)
         if options:
-            out.append({"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "home_units": n,
-                        "covered_units": covered.get(s["id"], 0), "gap": max(0, n - covered.get(s["id"], 0)), "options": options})
+            out.append({"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "home_units": n, "covered_units": have,
+                        "gap": gap, "pack": {"id": pack["id"], "name": pack["name"], "covers": in_pack} if pack else None, "options": options})
     return {"household_id": hh["id"], "has_membership": bool(m), "default_frequency": default, "suggestions": out}
 
 
