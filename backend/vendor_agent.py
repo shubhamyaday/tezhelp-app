@@ -168,7 +168,8 @@ async def plan_booking(bid: str, now: Optional[datetime] = None) -> list[dict]:
         return []
     st = VO.slot_start(b["date"], b["slot"]) if b.get("date") and b.get("slot") else None
     pol = await VO.policy()
-    if not st or (now - st).total_seconds() > 3 * 3600 or (st - now).total_seconds() / 3600 > pol["unassigned_window_hours"]:
+    risky = (b.get("at_risk") or {}).get("reason")                      # the partner can't do it: replace them now, however far off it is
+    if not st or (now - st).total_seconds() > 3 * 3600 or ((st - now).total_seconds() / 3600 > pol["unassigned_window_hours"] and not risky):
         return []
     cur = b.get("assigned_to") or ""
     ack = (b.get("partner_ack") or {}).get("status")
@@ -176,6 +177,8 @@ async def plan_booking(bid: str, now: Optional[datetime] = None) -> list[dict]:
     reason = None
     if not cur:
         reason = "nobody is assigned"
+    elif risky:
+        reason = f"{b.get('assigned_name') or 'the partner'} can't do it ({risky})"
     elif ack == "pending" and "ack_escalate" in al:
         reason = f"{b.get('assigned_name') or 'the partner'} hasn't accepted"
     elif (b.get("progress") or "assigned") == "assigned" and "no_show_flag" in al:
@@ -183,11 +186,11 @@ async def plan_booking(bid: str, now: Optional[datetime] = None) -> list[dict]:
     if not reason:
         return []
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
-    p = await PT.pick_partner(svc, b["date"], b["slot"], bid, skip=set(b.get("declined_by") or []) | ({cur} if cur else set()))
+    p = await PT.pick_partner(svc, b["date"], b["slot"], bid, skip=set(b.get("declined_by") or []) | ({cur} if cur else set()), where=PT.place_of(b))
     base = {"rid": bid, "ref": b.get("code") or bid, "scope": "booking", "lid": ""}
     if p:
         return [{**base, "key": f"assign:{bid}:{cur}:{p['id']}", "skill": "assign_partner", "title": f"Give {b.get('service_name', 'this booking')} to {p['name']}" + (f" instead of {b['assigned_name']}" if cur else ""),
-                 "why": f"{b['date']} {b['slot']}: {reason}. {p['name']} does {_cat({'category': svc.get('category')})} work, is free then and has the lightest day. They'll be asked to accept.",
+                 "why": f"{b['date']} {b['slot']}: {reason}. {p['name']} does {_cat({'category': svc.get('category')})} work, is free then{(': ' + ', '.join(p['_why'])) if p.get('_why') else ''}. They'll be asked to accept.",
                  "action": {"type": "assign_partner", "booking_id": bid, "expect_old": cur, "partner_id": p["id"]}, "customer_message": None}]
     return [{**base, "key": f"escalate:{bid}:nopartner:{cur}", "skill": "no_vendor", "title": "No partner free for this booking",
              "why": f"{b['date']} {b['slot']}: {reason}, and no active partner is free for it. A person needs to sort this out.",

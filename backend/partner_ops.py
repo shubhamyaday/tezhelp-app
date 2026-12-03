@@ -143,6 +143,14 @@ async def partner_job_loop():
             await partner_tick()
         except Exception as e:  # noqa: BLE001
             logging.getLogger("partner_ops").error(f"partner tick failed: {e}")
+        try:
+            try:
+                from backend.capacity_watch import risk_scan
+            except ModuleNotFoundError:
+                from capacity_watch import risk_scan
+            await risk_scan()
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("partner_ops").error(f"risk scan failed: {e}")
         await asyncio.sleep(300)
 
 

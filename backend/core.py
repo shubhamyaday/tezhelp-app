@@ -357,17 +357,102 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
     return out
 
 
-async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None) -> dict | None:
-    """Free partner for this category and window with the fewest jobs that day."""
+# How a partner is chosen among those free. Higher is better; ties go to the lighter day, then the name.
+SCORE = {"base": 100, "per_job_today": 4, "same_area_adjacent": 15, "covers_area": 8, "no_show": 15, "late": 5, "decline": 3, "penalty_cap": 40,
+         "rating_per_star": 8, "rating_min": -10, "rating_max": 8, "experience_max": 5}
+
+
+def place_of(b: dict) -> tuple:
+    """(pincode, locality) of a booking's home, lower-cased, for matching nearby jobs and the areas a partner covers."""
+    h = (b or {}).get("household_snapshot") or {}
+    return (str(h.get("pincode") or "").strip().lower(), str(h.get("locality") or "").strip().lower())
+
+
+def _same_place(a: tuple, b: tuple) -> bool:
+    return bool((a[0] and a[0] == b[0]) or (a[1] and a[1] == b[1]))
+
+
+async def track_record(pids: list, days: int = 60) -> dict:
+    """What each partner has done lately: completed jobs, no-shows, lateness, declines and the average review."""
+    if not pids:
+        return {}
+    since = (today_ist() - timedelta(days=days)).isoformat()
+    rec = {p: {"done": 0, "no_show": 0, "late": 0, "decline": 0, "ratings": []} for p in pids}
+    ids = {}
+    async for b in db.bookings.find({"date": {"$gte": since}, "$or": [{"assigned_to": {"$in": pids}}, {"declined_by": {"$in": pids}}]},
+                                    {"_id": 0, "id": 1, "assigned_to": 1, "declined_by": 1, "status": 1, "palerts": 1}):
+        r = rec.get(b.get("assigned_to"))
+        if r:
+            r["done"] += 1 if b.get("status") == "completed" else 0
+            al = b.get("palerts") or {}
+            r["no_show"] += 1 if "no_show_flag" in al else 0
+            r["late"] += 1 if ("late_escalate" in al or "late_ping" in al) else 0
+            ids[b["id"]] = b["assigned_to"]
+        for p in b.get("declined_by") or []:
+            if p in rec:
+                rec[p]["decline"] += 1
+    if ids:
+        async for rv in db.reviews.find({"booking_id": {"$in": list(ids)}}, {"_id": 0, "booking_id": 1, "rating": 1}):
+            if rv.get("rating"):
+                rec[ids[rv["booking_id"]]]["ratings"].append(float(rv["rating"]))
+    return rec
+
+
+def score_partner(p: dict, day: list, t: str, duration: int, where: tuple, rec: dict) -> tuple:
+    """Score one free partner for a job. Returns (score, reasons) where reasons are plain-language and shown to the team."""
+    W, why = SCORE, []
+    mine = [b for b in day if b.get("assigned_to") == p["id"]]
+    s = float(W["base"]) - W["per_job_today"] * len(mine)
+    if len(mine) == 0:
+        why.append("no other jobs that day")
+    elif len(mine) <= 1:
+        why.append("a light day")
+    ts, te = _mins(t), _mins(t) + duration
+    near = [b for b in mine if _mins(b["slot"]) + int(b.get("duration_mins") or 60) <= ts or _mins(b["slot"]) >= te]
+    before = max((b for b in near if _mins(b["slot"]) < ts), key=lambda b: _mins(b["slot"]), default=None)
+    after = min((b for b in near if _mins(b["slot"]) >= te), key=lambda b: _mins(b["slot"]), default=None)
+    if any(b and _same_place(place_of(b), where) for b in (before, after)):
+        s += W["same_area_adjacent"]
+        why.append("already working nearby that day")
+    areas = (p.get("partner") or {}).get("areas") or []
+    if any(a and a in where for a in areas):
+        s += W["covers_area"]
+        why.append("covers this area")
+    pen = min(W["penalty_cap"], rec["no_show"] * W["no_show"] + rec["late"] * W["late"] + rec["decline"] * W["decline"])
+    s -= pen
+    if pen == 0 and rec["done"] >= 3:
+        why.append("clean record lately")
+    elif pen:
+        why.append("some missed or late jobs lately")
+    if len(rec["ratings"]) >= 3:
+        avg = sum(rec["ratings"]) / len(rec["ratings"])
+        s += max(W["rating_min"], min(W["rating_max"], (avg - 4.0) * W["rating_per_star"]))
+        if avg >= 4.5:
+            why.append(f"rated {avg:.1f}")
+    s += min(rec["done"], 50) / 50 * W["experience_max"]
+    return round(s, 2), why
+
+
+async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None, where: tuple | None = None) -> dict | None:
+    """The best free partner for this category and window: no clash (with the travel gap), then scored on workload, being close to their other
+    jobs that day, the areas they cover, their recent record and reviews. The result carries `_score` and `_why`."""
     duration = int(service.get("duration_mins") or 60)
     buf = _buffer(await get_settings())
     # unpaid holds count too: a partner reserved for a customer who is still paying is not free
     day = [b async for b in db.bookings.find({"date": ds, "id": {"$ne": exclude_booking}, **active_booking_filter()},
-                                             {"_id": 0, "slot": 1, "duration_mins": 1, "assigned_to": 1})]
+                                             {"_id": 0, "slot": 1, "duration_mins": 1, "assigned_to": 1, "household_snapshot.locality": 1, "household_snapshot.pincode": 1})]
     free = [p for p in await category_partners(service.get("category") or "") if partner_works(p, ds, t, duration)
             and p["id"] not in (skip or set()) and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in day)]
-    free.sort(key=lambda p: sum(1 for b in day if b.get("assigned_to") == p["id"]))
-    return free[0] if free else None
+    if not free:
+        return None
+    where = where or ("", "")
+    rec = await track_record([p["id"] for p in free])
+    ranked = []
+    for p in free:
+        sc, why = score_partner(p, day, t, duration, where, rec[p["id"]])
+        ranked.append((-sc, sum(1 for b in day if b.get("assigned_to") == p["id"]), p["name"], p["id"], {**p, "_score": sc, "_why": why}))
+    ranked.sort(key=lambda x: x[:4])
+    return ranked[0][4]
 
 
 async def partner_is_free(p: dict, ds: str, t: str, duration: int, exclude_booking: str = "") -> bool:
@@ -411,7 +496,7 @@ async def insert_reserved(b: dict, svc: dict) -> None:
         return
     skip: set = set()
     while True:
-        p = await pick_partner(svc, b["date"], b["slot"], "", skip)
+        p = await pick_partner(svc, b["date"], b["slot"], "", skip, where=place_of(b))
         if not p:
             raise HTTPException(409, "That slot was just taken. Please pick another time.")
         async with partner_lock(p["id"], b["date"]) as got:

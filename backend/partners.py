@@ -90,6 +90,7 @@ class PartnerIn(BaseModel):
     categories: List[str] = []
     weekly: Dict[str, DayHours] = {}
     leave_dates: List[str] = []
+    areas: List[str] = []                                           # localities or pincodes they like to work in (humans): a small boost when picking
     active: bool = True
     type: Literal["human", "vendor"] = "human"
     engagement: Literal["full_time", "part_time"] = "full_time"  # humans: direct relationship with TezHelp
@@ -145,10 +146,14 @@ def _check_dates(ds: List[str]) -> list:
     return sorted(set(ds))
 
 
+def _clean_areas(areas: List[str]) -> List[str]:
+    return sorted({a.strip().lower()[:60] for a in areas if a and a.strip()})[:40]
+
+
 def partner_card(u: dict) -> dict:
     pp = u.get("partner") or {}
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
-            "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []),
+            "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []), "areas": pp.get("areas", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
             "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}}, "salary": pp.get("salary"),
             "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement") == "part_time", "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
@@ -209,7 +214,7 @@ async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
     u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "pin_hash": hash_pin(body.pin), "role": "partner",
          "status": "active" if body.active else "inactive", "source": "admin", "notif_prefs": {}, "session_version": 0, "created_at": now_iso(),
          "partner": {"photo_url": body.photo_url, "categories": body.categories, "weekly": _check_hours(body.weekly),
-                     "leave_dates": _check_dates(body.leave_dates), "online": True, "type": body.type, "engagement": body.engagement}}
+                     "leave_dates": _check_dates(body.leave_dates), "areas": _clean_areas(body.areas), "online": True, "type": body.type, "engagement": body.engagement}}
     if body.type == "vendor":
         u["partner"].update({"categories": sorted({_slug(c) for c in body.categories if _slug(c)}), "vendor": _vendor_doc(body.vendor, None, admin)})
     elif body.engagement == "part_time":
@@ -241,7 +246,7 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
         raise HTTPException(400, "A partner's type can't be changed. Create a new one instead.")
     upd = {"name": body.name.strip(), "mobile": mobile, "status": "active" if body.active else "inactive",
            "partner.photo_url": body.photo_url, "partner.categories": body.categories, "partner.weekly": _check_hours(body.weekly),
-           "partner.leave_dates": _check_dates(body.leave_dates)}
+           "partner.leave_dates": _check_dates(body.leave_dates), "partner.areas": _clean_areas(body.areas)}
     if kind == "vendor":
         if not (body.vendor and body.vendor.business_name.strip()):
             raise HTTPException(400, "Enter the vendor's business name")
@@ -269,6 +274,7 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
     await db.users.update_one({"id": pid}, {"$set": upd, **({"$inc": inc} if inc else {}), **({"$unset": {"partner.salary": ""}} if kind != "vendor" and body.engagement == "part_time" else {})})
     if kind != "vendor":
         await _sal().sync(pid, admin)
+        await _watch(pid)                                  # leave, hours or status changed: look at the jobs they already hold
     await audit(admin, "partner_updated", "user", pid, {"pin_reset": bool(body.pin)})
     return partner_card(await db.users.find_one({"id": pid}, PUBLIC))
 
@@ -280,16 +286,29 @@ async def booking_partners(bid: str, admin: dict = Depends(admin_only)):
     if not b:
         raise HTTPException(404, "Booking not found")
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
-    free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid)}
+    free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b))}
     out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}}, PUBLIC)]
     out.sort(key=lambda p: (svc.get("category") not in p["categories"], not p["free"], p["name"]))
     return out
 
 
-async def free_partners(svc: dict, ds: str, t: str, exclude: str) -> list:
+async def _watch(pid: str) -> None:
+    """Re-check this partner's upcoming jobs right away. Never lets a failure here break the change that triggered it."""
+    try:
+        try:
+            from backend.capacity_watch import risk_scan
+        except ModuleNotFoundError:
+            from capacity_watch import risk_scan
+        await risk_scan(partner_id=pid)
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger("partners").error(f"risk scan for {pid} failed: {e}")
+
+
+async def free_partners(svc: dict, ds: str, t: str, exclude: str, where: tuple | None = None) -> list:
     found, seen = [], set()
     while True:
-        p = await pick_partner(svc, ds, t, exclude, skip=seen)
+        p = await pick_partner(svc, ds, t, exclude, skip=seen, where=where)
         if not p:
             return found
         found.append(p)
@@ -305,7 +324,7 @@ async def assign(b: dict, partner: dict | None, by: str, expect_old: str | None 
     flt: dict = {"id": b["id"]}
     if expect_old is not None:
         flt.update({"assigned_to": expect_old, "status": "confirmed"})
-    res = await db.bookings.update_one(flt, {"$set": upd, "$unset": {"palerts": ""}, "$push": {"history": {"at": now_iso(), "event": f"assigned to {upd['assigned_name'] or 'nobody'} ({by})"}}})
+    res = await db.bookings.update_one(flt, {"$set": upd, "$unset": {"palerts": "", "at_risk": ""}, "$push": {"history": {"at": now_iso(), "event": f"assigned to {upd['assigned_name'] or 'nobody'} ({by})"}}})
     if not res.modified_count:
         return False
     if partner:
@@ -322,12 +341,12 @@ async def recheck_assignment(bid: str) -> None:
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
     old = b.get("assigned_to")
     if old:
-        if old in {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid)}:
+        if old in {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid, place_of(b))}:
             await db.bookings.update_one({"id": bid}, {"$set": {"progress": "assigned"}})  # new day: start the steps again
             await notify(old, "booking_update", "Job rescheduled", f"{b['service_name']} is now on {b['date']} at {b['slot']}", "/partner")
             return
         await notify(old, "booking_update", "Job reassigned", f"{b['service_name']} ({b['code']}) was moved to a time you're not available, so it was reassigned.", "/partner")
-    p = await pick_partner(svc, b["date"], b["slot"], bid)
+    p = await pick_partner(svc, b["date"], b["slot"], bid, where=place_of(b))
     await assign(b, p, "auto after reschedule")
     if not p:
         await db.bookings.update_one({"id": bid}, {"$set": {"needs_admin": True, "needs_admin_reason": "Rescheduled, but no partner is free at the new time. Assign one or move the booking"}})
@@ -352,9 +371,9 @@ async def auto_assign(b: dict) -> None:
         lost = b["assigned_to"]                                   # they left between the hold and the payment: find someone else
         await db.bookings.update_one({"id": b["id"]}, {"$set": {"assigned_to": "", "assigned_name": "", "assigned_photo": "", "progress": ""}, "$unset": {"reserved": ""}})
         b = {**b, "assigned_to": ""}
-        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {lost})
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {lost}, where=place_of(b))
     else:
-        p = await pick_partner(svc, b["date"], b["slot"], b["id"])
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], where=place_of(b))
     if p:
         await assign(b, p, "auto")
     else:                                                          # paid but nobody free: tell the admin now, not on the day
@@ -374,6 +393,8 @@ class OnlineIn(BaseModel):
 @partners_router.put("/partner/online")
 async def set_online(body: OnlineIn, user: dict = Depends(partner_only)):
     await db.users.update_one({"id": user["id"]}, {"$set": {"partner.online": body.online}})
+    if not body.online:
+        await _watch(user["id"])
     return {"online": body.online}
 
 

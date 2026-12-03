@@ -37,7 +37,7 @@ export default function PartnerEditor() {
     api("/admin/partner-categories").then(setCats).catch(() => {});
     if (!isNew) api(`/admin/partners/${id}`).then((p) => {
       const v = p.vendor ? { ...blankVendor(), ...p.vendor, areas: (p.vendor.service_areas || []).join(", "), years_in_business: String(p.vendor.years_in_business ?? 0), commission_pct: String(p.vendor.commission_pct ?? 15), checks: p.vendor.verification?.checks || {}, verification_notes: p.vendor.verification?.notes || "", verified: p.vendor.verification?.status === "verified" } : blankVendor();
-      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", salary_monthly: p.salary?.monthly ? String(p.salary.monthly) : "", working_days: String(p.salary?.working_days ?? 26), tds_pct: p.salary?.tds_pct ? String(p.salary.tds_pct) : "", salary_start: p.salary?.start_date || "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), active: p.status === "active", vendor: v });
+      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", salary_monthly: p.salary?.monthly ? String(p.salary.monthly) : "", working_days: String(p.salary?.working_days ?? 26), tds_pct: p.salary?.tds_pct ? String(p.salary.tds_pct) : "", salary_start: p.salary?.start_date || "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), areas: (p.areas || []).join(", "), active: p.status === "active", vendor: v });
       setJobs(p.jobs || []);
     }).catch((e) => setError(e.message));
   }, [id, isNew]);
@@ -81,7 +81,7 @@ export default function PartnerEditor() {
         service_areas: vd.areas.split(",").map((x: string) => x.trim()).filter(Boolean), years_in_business: Number(vd.years_in_business) || 0, commission_pct: Number(vd.commission_pct) || 0,
         checks: vd.checks, verification_notes: vd.verification_notes, verified: !!vd.verified } : null;
       const body = { name: f.name, mobile: f.mobile, pin: f.pin || null, photo_url: f.photo_url, categories: f.categories, weekly: f.weekly,
-        leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor,
+        leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), areas: (f.areas || "").split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor,
         pay_per_job: f.engagement === "part_time" ? Number(f.pay_per_job) || 0 : 0,
         salary_monthly: f.engagement === "full_time" ? Number(f.salary_monthly) || 0 : 0, working_days: Number(f.working_days) || 26, tds_pct: Number(f.tds_pct) || 0, salary_start: isNew && /^\d{4}-\d{2}-\d{2}$/.test(f.salary_start) ? f.salary_start : null,
         pay_by_category: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_cat || {}).filter(([c, v]: any) => f.categories.includes(c) && Number(v) > 0).map(([c, v]: any) => [c, Number(v)])) : {} };
@@ -190,6 +190,7 @@ export default function PartnerEditor() {
             );
           })}
         </Card> : null}
+        {!isVendor ? <Input testID="partner-areas-input" label="Areas they cover (localities or pincodes, comma separated)" value={f.areas || ""} onChangeText={set("areas")} placeholder="Sector 49, 122018, Golf Course Road" /> : null}
         {!isVendor ? <Input testID="partner-leave-input" label="Leave dates (YYYY-MM-DD, comma separated)" value={f.leave} onChangeText={set("leave")} placeholder="2026-12-25, 2026-12-26" /> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <Switch testID="partner-active-switch" value={f.active} onValueChange={set("active")} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
