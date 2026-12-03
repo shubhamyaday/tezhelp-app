@@ -94,6 +94,7 @@ function JobExtras({ job, reload }: { job: any; reload: () => void }) {
             <T v="h3">{inr(x.customer_price_inr)}</T>
             {c.original_inr ? <T v="small" color={colors.muted}>Original job {inr(c.original_inr)}{c.ratio ? ` · this is ${Math.round(c.ratio * 100)}% more` : ""}{c.typical_inr ? ` · similar extras usually ${inr(c.typical_inr)}` : ""}</T> : null}
             {c.text ? <T v="small" color={tone}>Tez: {c.text}</T> : null}
+            {c.ai_note ? <T v="small" color={colors.muted}>{c.ai_note}</T> : null}
             {x.status === "pending_customer" ? (
               <View style={{ flexDirection: "row", gap: space.sm }}>
                 <Button title={`Approve & pay ${inr(x.customer_price_inr)}`} loading={busy === x.id} onPress={() => approve(x.id)} style={{ flex: 2 }} testID={`job-extra-approve-${x.id}`} />
@@ -201,7 +202,7 @@ function Job({ job, reload }: { job: any; reload: () => void }) {
 
       <JobExtras job={job} reload={reload} />
       {(job.photos || []).length ? <PhotoStrip photos={job.photos} testID="job-photos" /> : null}
-      {job.status === "won" ? (
+      {["won", "redo_requested"].includes(job.status) ? (
         <Card style={{ gap: space.sm }} testID="job-schedule">
           <T v="h3">Visit time</T>
           {job.schedule ? <T testID="job-schedule-time" weight="bold">{fmtWindow(job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Pick one below.</T>}

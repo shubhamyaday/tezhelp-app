@@ -39,6 +39,7 @@ function CrewExtras({ l, reload }: { l: any; reload: () => void }) {
         <View key={x.id} style={{ gap: 2, paddingVertical: 4, borderTopWidth: 1, borderTopColor: colors.border }}>
           <T v="small">Extra: {x.title} · vendor {inr(x.amount_inr)} · customer {inr(x.customer_price_inr)} · {String(x.status).replace(/_/g, " ")}</T>
           {x.comparison ? <T v="caption" color={colors.muted}>Original {inr(x.comparison.original_inr)}{x.comparison.ratio ? ` · ${Math.round(x.comparison.ratio * 100)}% of it` : ""} · {x.comparison.verdict}</T> : null}
+          {x.status === "paid" ? <Button small variant="ghost" title="Refund this extra" onPress={() => act(`/admin/lead-extras/${x.id}/refund`, { reason: "Refunded by TezHelp" }, "Refund sent")} style={{ alignSelf: "flex-start" }} testID={`admin-lead-extra-refund-${x.id}`} /> : null}
           {x.status === "pending_admin" ? (
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Button small title="Let the customer decide" onPress={() => act(`/admin/lead-extras/${x.id}/decision`, { approve: true }, "Sent to the customer")} testID={`admin-lead-extra-ok-${x.id}`} />

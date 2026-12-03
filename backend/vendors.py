@@ -503,7 +503,7 @@ async def job_view_for_customer(l: dict, with_otp: bool) -> dict:
            "redo_count": l.get("redo_count", 0), "feedback": l.get("feedback"), "can_feedback": l["status"] in ("work_done", "confirmed") and not l.get("feedback"),
            "can_confirm": l["status"] == "work_done", "otp": None, "otp_locked": False,
            "crew_name": l.get("crew_name"), "crew_photo": l.get("crew_photo"), "progress": l.get("progress"), "photos": l.get("photos") or [],
-           "schedule": l.get("schedule"), "proposal": l.get("schedule_proposal"), "can_cancel": l["status"] == "won", "can_schedule": l["status"] == "won",
+           "schedule": l.get("schedule"), "proposal": l.get("schedule_proposal"), "can_cancel": l["status"] == "won", "can_schedule": l["status"] in ("won", "redo_requested"),
            "events": [e async for e in db.case_events.find({"lead_id": l["id"], "customer_visible": True}, {"_id": 0, "at": 1, "summary": 1}).sort("at", 1)]}
     if with_otp and l["status"] == "won":
         exp = _parse(otp.get("expires_at"))

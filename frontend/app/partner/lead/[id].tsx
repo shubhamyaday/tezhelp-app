@@ -129,7 +129,7 @@ export default function VendorLead() {
           </Card>
         ) : null}
 
-        {l.status === "won" ? (
+        {["won", "redo_requested"].includes(l.status) ? (
           <Card style={{ gap: space.sm }} testID="vendor-schedule">
             <T v="h3">Visit time</T>
             {l.job?.schedule ? <T weight="bold" testID="vendor-schedule-time">{fmtWindow(l.job.schedule)}</T> : <T color={colors.warning}>No time agreed yet. Propose one.</T>}

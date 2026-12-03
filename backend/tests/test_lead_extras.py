@@ -80,3 +80,35 @@ async def test_vendor_cannot_finish_while_extra_pending(d):
     with pytest.raises(HTTPException) as e:
         await V.post_update("l1", V.UpdateIn(text="all done", done=True), VENDOR)
     assert e.value.status_code == 400
+
+
+async def test_refund_extra_takes_back_vendor_share_and_adjusts_if_paid_out(d):
+    import vendor_ops as O
+    x = await X.submit("l1", X.LeadExtraIn(title="New tap", amount_inr=200), CREW)
+    await d.orders.insert_one({"id": "o1", "status": "PAID", "razorpay_payment_id": "pay_1", "amount": 220.0})
+    await d.lead_extras.update_one({"id": x["id"]}, {"$set": {"order_id": "o1"}})
+    await X.apply_lead_extra_order({"ref_id": x["id"], "user_id": "c1", "amount": 220.0})
+    calls = []
+
+    async def fake(pid, paise, receipt):
+        calls.append((pid, paise))
+        return {"id": "rf_1"}
+    O.refund_fn = fake
+    await d.vendor_leads.update_one({"id": "l1"}, {"$set": {"payout": {"id": "p1"}}})
+    await X.refund_extra(x["id"], X.RefundIn(reason="Customer unhappy"), ADMIN)
+    assert calls == [("pay_1", 22000)]
+    assert (await d.lead_extras.find_one({"id": x["id"]}))["status"] == "refunded" and (await d.vendor_leads.find_one({"id": "l1"}))["extras_vendor_inr"] == 0
+    assert (await d.vendor_adjustments.find_one({"kind": "extra_refund"}))["amount_inr"] == -200
+    with pytest.raises(HTTPException):
+        await X.refund_extra(x["id"], X.RefundIn(reason="Again again"), ADMIN)
+
+
+async def test_ai_note_is_optional_and_never_blocks(d, monkeypatch):
+    import llm
+    x = await X.submit("l1", X.LeadExtraIn(title="New tap", amount_inr=200), CREW)
+    assert x["comparison"]["ai_note"] is None          # no API key in tests
+    async def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setattr("asyncio.wait_for", boom)
+    assert await llm.note("s", "f") is None

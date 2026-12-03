@@ -14,6 +14,10 @@ except ModuleNotFoundError:
     from core import *  # noqa
     from partners import admin_only, partner_only
     import vendors as V
+try:
+    from backend import llm
+except ModuleNotFoundError:
+    import llm
 
 lead_extras_router = APIRouter(prefix="/api")
 OPEN = ("pending_admin", "pending_customer")
@@ -44,7 +48,8 @@ async def compare(lead: dict, amount: float, customer_amount: int) -> dict:
         verdict = "fair"
     text = {"fair": "This looks reasonable next to your original job price.", "high": "This is on the high side. You can decline it or ask your provider to explain.",
             "very_high": "This is a big jump from your original price. TezHelp checks it before it reaches you."}[verdict]
-    return {"original_inr": orig, "ratio": ratio, "typical_inr": median, "verdict": verdict, "text": text, "customer_amount_inr": customer_amount}
+    out = {"original_inr": orig, "ratio": ratio, "typical_inr": median, "verdict": verdict, "text": text, "customer_amount_inr": customer_amount}
+    return out
 
 
 async def _can_act(lead: dict, user: dict) -> None:
@@ -66,6 +71,8 @@ async def submit(lid: str, body: LeadExtraIn, user: dict = Depends(partner_only)
     cmp = await compare(lead, body.amount_inr, price)
     r = await db.te_requests.find_one({"_id": lead["request_id"]}) or {}
     status = "pending_admin" if cmp["verdict"] == "very_high" else "pending_customer"
+    cmp["ai_note"] = await llm.note(llm.EXTRA_SYSTEM, f"Extra work: {body.title.strip()}. Provider's reason: {body.note.strip() or 'none given'}. Extra price for the customer: ₹{price}. Original job price: ₹{cmp['original_inr']:.0f}. "
+                                    f"Extra is {int(cmp['ratio'] * 100) if cmp['ratio'] else 'unknown'}% of the original. Similar extras usually cost: {('₹' + str(cmp['typical_inr'])) if cmp['typical_inr'] else 'not enough data'}.")
     x = {"id": uid(), "lead_id": lid, "request_id": lead["request_id"], "vendor_id": lead["vendor_id"], "by": user["id"], "by_name": user["name"], "user_id": r.get("customer_id"),
          "category": r.get("category"), "title": body.title.strip(), "note": body.note.strip(), "amount_inr": float(body.amount_inr), "customer_price_inr": price, "comparison": cmp,
          "status": status, "created_at": now_iso(), "history": [{"at": now_iso(), "event": "submitted by " + user["name"]}]}
@@ -190,4 +197,43 @@ async def decide(xid: str, body: DecisionIn, admin: dict = Depends(admin_only)):
     else:
         await notify(x["by"], "booking_update", "Extra work not approved", body.note.strip() or "TezHelp did not approve this extra.", "/partner")
     await audit(admin, "lead_extra_decision", "lead_extra", xid, {"approve": body.approve})
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ refund of a paid extra (admin)
+class RefundIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=200)
+
+
+@lead_extras_router.post("/admin/lead-extras/{xid}/refund")
+async def refund_extra(xid: str, body: RefundIn, admin: dict = Depends(admin_only)):
+    """Refund a paid extra in full to the customer. The vendor's share of it is taken back: removed from what's still owed, or deducted from the next payout if already paid."""
+    try:
+        import backend.vendor_ops as O
+    except ModuleNotFoundError:
+        import vendor_ops as O
+    x = await db.lead_extras.find_one({"id": xid}, {"_id": 0})
+    if not x or x["status"] != "paid":
+        raise HTTPException(409, "Only a paid extra can be refunded")
+    order = await db.orders.find_one({"id": x.get("order_id")})
+    if not order or order.get("status") != "PAID" or not order.get("razorpay_payment_id"):
+        raise HTTPException(400, "Payment is not captured")
+    claimed = await db.lead_extras.update_one({"id": xid, "status": "paid"}, {"$set": {"status": "refunding"}})
+    if not claimed.modified_count:
+        raise HTTPException(409, "Already being refunded")
+    try:
+        r = await O.refund_fn(order["razorpay_payment_id"], int(round(float(order["amount"]) * 100)), "lx_" + xid[:30])
+    except Exception as e:  # noqa: BLE001
+        await db.lead_extras.update_one({"id": xid}, {"$set": {"status": "paid"}})
+        raise HTTPException(502, f"Refund failed: {e}")
+    await db.lead_extras.update_one({"id": xid}, {"$set": {"status": "refunded", "refund": {"id": r.get("id"), "reason": body.reason.strip(), "at": now_iso(), "by": admin["id"]}}, "$push": {"history": {"at": now_iso(), "event": "refunded"}}})
+    await db.orders.update_one({"id": order["id"]}, {"$set": {"refund_id": r.get("id"), "refunded_at": now_iso()}})
+    lead = await db.vendor_leads.find_one({"id": x["lead_id"]}) or {}
+    await db.vendor_leads.update_one({"id": x["lead_id"]}, {"$inc": {"extras_vendor_inr": -x["amount_inr"], "extras_paid_inr": -float(order["amount"])}})
+    if lead.get("payout"):      # already paid out to the vendor: recover their share next time
+        await db.vendor_adjustments.insert_one({"id": uid(), "vendor_id": x["vendor_id"], "amount_inr": -float(x["amount_inr"]), "kind": "extra_refund", "lead_id": x["lead_id"], "status": "open",
+                                                "reason": f"Refunded extra work on a job already paid: {x['title']}", "created_at": now_iso(), "created_by": admin["id"]})
+    await V.log_event(x["request_id"], "admin", "extra_refund", f"Extra work refunded: {x['title']} (₹{float(order['amount']):,.0f})", x["lead_id"], customer_visible=True)
+    await notify(x["user_id"], "payment", "Extra work refunded", f"₹{float(order['amount']):,.0f} is being refunded to your original payment method.", "/te-requests")
+    await audit(admin, "lead_extra_refund", "lead_extra", xid, {"reason": body.reason})
     return {"ok": True}

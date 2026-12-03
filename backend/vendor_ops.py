@@ -79,7 +79,7 @@ class RespondIn(BaseModel):
 
 
 async def propose(lead: dict, body: SlotIn, by: str) -> dict:
-    if lead["status"] != "won":
+    if lead["status"] not in ("won", "redo_requested"):
         raise HTTPException(409, "The time can only be changed before the work starts")
     pol = await policy()
     s = sched_doc(body.date, body.time, pol["arrival_window_mins"], by)
@@ -106,7 +106,7 @@ async def respond(lead: dict, accept: bool, by: str) -> None:
         raise HTTPException(409, "There's no proposed time to answer")
     if p["by"] == by:
         raise HTTPException(403, "The other side has to answer your proposal")
-    if lead["status"] != "won":
+    if lead["status"] not in ("won", "redo_requested"):
         raise HTTPException(409, "The time can only be changed before the work starts")
     rid = lead["request_id"]
     who = "Customer" if by == "customer" else "Vendor"
@@ -120,7 +120,7 @@ async def respond(lead: dict, accept: bool, by: str) -> None:
         return
     changed = bool(lead.get("schedule"))
     otp_expiry = V._iso(datetime.fromisoformat(p["end_at"].replace("Z", "+00:00")) + timedelta(hours=2))
-    await db.vendor_leads.update_one({"id": lead["id"], "status": "won"}, {"$set": {"schedule": p, "otp.expires_at": otp_expiry, "alerts": {}}, "$unset": {"schedule_proposal": ""},
+    await db.vendor_leads.update_one({"id": lead["id"], "status": {"$in": ["won", "redo_requested"]}}, {"$set": {"schedule": p, "otp.expires_at": otp_expiry, "alerts": {}}, "$unset": {"schedule_proposal": ""},
                                                                          **({"$inc": {"reschedules": 1}} if changed else {})})
     await db.te_requests.update_one({"_id": rid}, {"$set": {"scheduled_for": _label(p)}})
     await V.log_event(rid, by, "rescheduled" if changed else "scheduled", f"{'Rescheduled to' if changed else 'Scheduled for'} {_label(p)} (agreed by {who.lower()})", lead["id"], customer_visible=True)

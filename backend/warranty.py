@@ -15,6 +15,10 @@ except ModuleNotFoundError:
     from core import *  # noqa
     import vendors as V
     import vendor_ops as O
+try:
+    from backend import llm
+except ModuleNotFoundError:
+    import llm
 
 warranty_router = APIRouter(prefix="/api")
 AUTO_VISITS = 1       # automatic warranty visits per job; anything beyond goes to admin
@@ -127,10 +131,15 @@ async def start(lid: str, body: StartIn, user: dict = Depends(current_user)):
     pick = next((i for i in _issues(r.get("category")) if i[0] == body.issue), None)
     if not pick:
         raise HTTPException(400, "Choose one of the listed problems")
-    w = {"status": "triage", "started_at": now_iso(), "issue": pick[0], "issue_label": pick[1], "details": body.details.strip(), "tips": pick[2]}
+    tips = list(pick[2])
+    if body.details.strip():
+        extra = await llm.note(llm.TIP_SYSTEM, f"Service: {(r.get('category') or 'home service').replace('_', ' ')}. Problem: {pick[1]}. Customer says: {body.details.strip()}", 120)
+        if extra:
+            tips.append(extra)
+    w = {"status": "triage", "started_at": now_iso(), "issue": pick[0], "issue_label": pick[1], "details": body.details.strip(), "tips": tips}
     await db.vendor_leads.update_one({"id": lid}, {"$set": {"warranty": w}})
     await V.log_event(lead["request_id"], "customer", "warranty_claim", f"Customer reported: {pick[1]}" + (f" ({body.details.strip()[:80]})" if body.details.strip() else ""), lid, customer_visible=True)
-    return {"state": "triage", "issue_label": pick[1], "tips": pick[2], "question": "Did that sort it out?" if pick[2] else "Thanks. Tez has noted this and will arrange a free re-visit.", "can_skip": not pick[2]}
+    return {"state": "triage", "issue_label": pick[1], "tips": tips, "question": "Did that sort it out?" if tips else "Thanks. Tez has noted this and will arrange a free re-visit.", "can_skip": not tips}
 
 
 @warranty_router.post("/te/jobs/{lid}/warranty/answer")

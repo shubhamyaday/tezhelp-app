@@ -92,3 +92,15 @@ async def test_window_closed_and_not_my_job(d):
     with pytest.raises(HTTPException) as e:
         await W.start("l1", W.StartIn(issue="leak"), {"id": "zz", "role": "customer"})
     assert e.value.status_code == 404
+
+
+async def test_vendor_can_propose_new_warranty_time_and_customer_accepts(d):
+    await W.start("l1", W.StartIn(issue="leak"), CUST)
+    await W.answer("l1", W.AnswerIn(fixed=False), CUST)
+    lead = await d.vendor_leads.find_one({"id": "l1"})
+    day = (datetime.now(O.IST) + timedelta(days=2)).date().isoformat()
+    await O.propose(lead, O.SlotIn(date=day, time="15:00"), "vendor")
+    lead = await d.vendor_leads.find_one({"id": "l1"})
+    await O.respond(lead, True, "customer")
+    l = await d.vendor_leads.find_one({"id": "l1"})
+    assert l["status"] == "redo_requested" and l["schedule"]["date"] == day and l["schedule"]["time"] == "15:00"
