@@ -568,6 +568,17 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
     if not upd:
         return b
     await db.bookings.update_one({"id": bid}, {"$set": upd, "$push": {"history": {"$each": [{"at": now_iso(), "event": e + " (admin)"} for e in events]}}})
+    if upd.get("status") == "completed" and b.get("assigned_to"):        # an admin-completed visit still earns a part-time partner their per-job pay
+        try:
+            try:
+                from backend.partner_pay import record_job_pay
+            except ModuleNotFoundError:
+                from partner_pay import record_job_pay
+            pu = await db.users.find_one({"id": b["assigned_to"]})
+            if pu:
+                await record_job_pay(b, pu)
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"partner pay not recorded for {bid}: {e}")
     if events and any(not e.startswith(("assigned", "accepted")) for e in events):
         msg = {"completed": "Your visit is complete. Thank you for choosing TezHelp.", "cancelled": "Your booking was cancelled by TezHelp."}.get(
             upd.get("status", ""), "; ".join(e for e in events if not e.startswith(("assigned", "accepted"))).capitalize() + ".")

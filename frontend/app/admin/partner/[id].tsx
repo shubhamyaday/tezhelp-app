@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import ImageField from "@/src/components/ImageField";
 import BanCard from "@/src/admin/BanCard";
+import PartnerPay from "@/src/admin/PartnerPay";
 import { PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, PhoneInput, T, toast } from "@/src/ui";
@@ -23,7 +24,7 @@ export default function PartnerEditor() {
   const router = useRouter();
   const { id, type: typeParam } = useLocalSearchParams<{ id: string; type?: string }>();
   const isNew = id === "new";
-  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
+  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", pay_per_job: "", pay_cat: {} as Record<string, string>, name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
   const [extraCat, setExtraCat] = useState("");
   const [jobs, setJobs] = useState<any[]>([]);
   const [cats, setCats] = useState<string[]>([]);
@@ -35,7 +36,7 @@ export default function PartnerEditor() {
     api("/admin/partner-categories").then(setCats).catch(() => {});
     if (!isNew) api(`/admin/partners/${id}`).then((p) => {
       const v = p.vendor ? { ...blankVendor(), ...p.vendor, areas: (p.vendor.service_areas || []).join(", "), years_in_business: String(p.vendor.years_in_business ?? 0), commission_pct: String(p.vendor.commission_pct ?? 15), checks: p.vendor.verification?.checks || {}, verification_notes: p.vendor.verification?.notes || "", verified: p.vendor.verification?.status === "verified" } : blankVendor();
-      setF({ ...p, pin: "", leave: (p.leave_dates || []).join(", "), active: p.status === "active", vendor: v });
+      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), active: p.status === "active", vendor: v });
       setJobs(p.jobs || []);
     }).catch((e) => setError(e.message));
   }, [id, isNew]);
@@ -67,6 +68,7 @@ export default function PartnerEditor() {
 
   const save = async () => {
     if (isNew && !/^\d{4}$/.test(f.pin)) return toast("Set a 4-digit login PIN", "error");
+    if (!isVendor && f.engagement === "part_time" && !(Number(f.pay_per_job) > 0)) return toast("Set the pay per job for a part-time partner", "error");
     if (!f.categories.length) return toast(isVendor ? "Add at least one service the vendor provides" : "Assign at least one service category", "error");
     if (isVendor && !f.vendor.business_name.trim()) return toast("Enter the business name", "error");
     setSaving(true);
@@ -76,7 +78,9 @@ export default function PartnerEditor() {
         service_areas: vd.areas.split(",").map((x: string) => x.trim()).filter(Boolean), years_in_business: Number(vd.years_in_business) || 0, commission_pct: Number(vd.commission_pct) || 0,
         checks: vd.checks, verification_notes: vd.verification_notes, verified: !!vd.verified } : null;
       const body = { name: f.name, mobile: f.mobile, pin: f.pin || null, photo_url: f.photo_url, categories: f.categories, weekly: f.weekly,
-        leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor };
+        leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor,
+        pay_per_job: f.engagement === "part_time" ? Number(f.pay_per_job) || 0 : 0,
+        pay_by_category: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_cat || {}).filter(([c, v]: any) => f.categories.includes(c) && Number(v) > 0).map(([c, v]: any) => [c, Number(v)])) : {} };
       await api(isNew ? "/admin/partners" : `/admin/partners/${id}`, { method: isNew ? "POST" : "PUT", body });
       toast(isNew ? (isVendor ? "Vendor added" : "Partner added") : "Saved");
       router.canGoBack() ? router.back() : router.replace("/admin");
@@ -98,6 +102,14 @@ export default function PartnerEditor() {
               <Chip label="Full-time" selected={f.engagement === "full_time"} onPress={() => set("engagement")("full_time")} testID="partner-engagement-full" />
               <Chip label="Part-time" selected={f.engagement === "part_time"} onPress={() => set("engagement")("part_time")} testID="partner-engagement-part" />
             </View>
+            {f.engagement === "part_time" ? (
+              <View style={{ gap: space.sm }} testID="partner-pay-fields">
+                <T v="caption" color={colors.muted}>Part-time partners are paid per completed job and can see their earnings in the app. Full-time partners are on a monthly salary and don't see earnings.</T>
+                <Input label="Pay per job ₹ (default)" value={f.pay_per_job} onChangeText={(v: string) => set("pay_per_job")(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" testID="partner-pay-per-job" />
+                {f.categories.length ? <T v="label" color={colors.muted}>DIFFERENT RATE FOR A SERVICE (optional)</T> : null}
+                {f.categories.map((c: string) => <Input key={c} label={`${c.replace(/_/g, " ")} ₹`} value={(f.pay_cat || {})[c] || ""} onChangeText={(v: string) => set("pay_cat")({ ...(f.pay_cat || {}), [c]: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" />)}
+              </View>
+            ) : null}
           </View>
         ) : (
           <>
@@ -165,6 +177,7 @@ export default function PartnerEditor() {
           <Switch testID="partner-active-switch" value={f.active} onValueChange={set("active")} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
           <T style={{ flex: 1 }}>{f.active ? (isVendor ? "Active — can log in and quote" : "Active — can log in and get jobs") : "Inactive — signed out, gets nothing new"}</T>
         </View>
+        {!isNew && !isVendor && f.shows_earnings ? <PartnerPay pid={String(id)} /> : null}
         {!isNew ? <BanCard p={f} onDone={reload} /> : null}
         <Button testID="partner-save-button" title={isNew ? (isVendor ? "Add vendor" : "Add partner") : "Save changes"} loading={saving} onPress={save} />
         {!isVendor && jobs.length ? (

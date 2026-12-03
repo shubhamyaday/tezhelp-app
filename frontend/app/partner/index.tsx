@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import PartnerEarnings from "@/src/components/PartnerEarnings";
 import VendorHome from "@/src/components/VendorHome";
 import { Avatar, PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
@@ -20,7 +21,7 @@ export function JobCard({ j }: { j: any }) {
         {j.ack === "pending" ? <Badge label="Needs your reply" status="paused" /> : <Badge label={PROGRESS_LABEL[j.progress] || j.status} status={j.status === "completed" ? "completed" : "active"} />}
       </View>
       <T v="small" color={colors.muted} numberOfLines={1}>{j.customer_name} · {j.address}</T>
-      <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}</T>
+      <T v="caption" color={colors.muted}>{fmtDate(j.date)} · {j.code}{j.pay && j.status === "completed" ? ` · You earned ₹${Number(j.pay).toLocaleString("en-IN")}` : ""}</T>
     </Card>
   );
 }
@@ -82,6 +83,7 @@ export default function PartnerHome() {
         ) : null}
         {!jobs ? <Loading /> : (
           <>
+            {me?.shows_earnings ? <PartnerEarnings /> : null}
             <Section title={`Today · ${jobs.today.length} job${jobs.today.length === 1 ? "" : "s"}`}>
               {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title="No jobs today" text="Enjoy your day — new jobs show here." />}
             </Section>

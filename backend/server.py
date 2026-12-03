@@ -803,6 +803,11 @@ try:
 except ModuleNotFoundError:
     from revenue import revenue_router
 app.include_router(revenue_router)
+try:
+    from backend.partner_pay import pay_router
+except ModuleNotFoundError:
+    from partner_pay import pay_router
+app.include_router(pay_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)

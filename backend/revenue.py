@@ -60,8 +60,8 @@ async def rows() -> list[dict]:
         lines = [{"name": l["name"] + (f" × {l['qty']}" if l.get("qty", 1) > 1 else "") + (" (covered)" if l.get("covered") else ""), "amount": l.get("amount", 0), "gst": l.get("gst", 0), "kind": l.get("kind")} for l in b.get("lines") or []]
         fee = _r(sum(l["amount"] for l in b.get("lines") or [] if l.get("kind") == "platform_fee"))
         out.append({"id": b["id"], "at": b["created_at"], "month": _month(b["created_at"]), "source": "visit", "title": f"{b.get('service_name', 'Visit')} · {b.get('code', '')}".strip(" ·"),
-                    "customer_id": b.get("user_id"), "customer_name": b.get("customer_name"), "gross": _r(total), "gst": _r(b.get("gst") or 0), "net": _r(b.get("subtotal") or 0), "partner_cost": 0.0, "tez_net": _r(b.get("subtotal") or 0),
-                    "platform_fee": fee, "extras": _r(b.get("extras_total") or 0), "breakup": lines, "partner": b.get("assigned_name")})
+                    "customer_id": b.get("user_id"), "customer_name": b.get("customer_name"), "gross": _r(total), "gst": _r(b.get("gst") or 0), "net": _r(b.get("subtotal") or 0), "partner_cost": _r((b.get("partner_pay") or {}).get("amount") or 0), "tez_net": _r((b.get("subtotal") or 0) - ((b.get("partner_pay") or {}).get("amount") or 0)),
+                    "platform_fee": fee, "extras": _r(b.get("extras_total") or 0), "breakup": lines + ([{"name": f"Part-time partner pay ({b.get('assigned_name')})", "amount": -_r(b['partner_pay']['amount'])}] if b.get("partner_pay") else []), "partner": b.get("assigned_name")})
     # ---- vendor jobs: the customer pays quote + margin; the vendor's quote is paid out
     async for l in db.vendor_leads.find({"payment": {"$ne": None}}, {"_id": 0}):
         pay = l.get("payment") or {}

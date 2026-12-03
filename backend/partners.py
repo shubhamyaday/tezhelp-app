@@ -93,7 +93,25 @@ class PartnerIn(BaseModel):
     active: bool = True
     type: Literal["human", "vendor"] = "human"
     engagement: Literal["full_time", "part_time"] = "full_time"  # humans: direct relationship with TezHelp
+    pay_per_job: float = Field(default=0, ge=0, le=100000)          # part-time humans only: paid per completed job
+    pay_by_category: Dict[str, float] = {}                          # optional different rate for a service category
     vendor: Optional[VendorIn] = None
+
+
+def _pp():
+    try:
+        from backend import partner_pay as m
+    except ModuleNotFoundError:
+        import partner_pay as m
+    return m
+
+
+def clean_pay(per_job, by_category, categories):
+    return _pp().clean_pay(per_job, by_category, categories)
+
+
+async def record_job_pay(b, partner):
+    await _pp().record_job_pay(b, partner)
 
 
 def _check_hours(weekly: Dict[str, DayHours]) -> dict:
@@ -120,7 +138,8 @@ def partner_card(u: dict) -> dict:
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
-            "engagement": pp.get("engagement", "full_time"), "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
+            "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}},
+            "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement") == "part_time", "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
 
 # ------------------------------------------------------------------ admin
@@ -181,6 +200,10 @@ async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
                      "leave_dates": _check_dates(body.leave_dates), "online": True, "type": body.type, "engagement": body.engagement}}
     if body.type == "vendor":
         u["partner"].update({"categories": sorted({_slug(c) for c in body.categories if _slug(c)}), "vendor": _vendor_doc(body.vendor, None, admin)})
+    elif body.engagement == "part_time":
+        if body.pay_per_job <= 0:
+            raise HTTPException(400, "Set the pay per job for a part-time partner")
+        u["partner"]["pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
     await db.users.insert_one(u)
     await audit(admin, "partner_created", "user", u["id"])
     return partner_card(u)
@@ -209,6 +232,12 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
         upd["partner.vendor"] = _vendor_doc(body.vendor, (u.get("partner") or {}).get("vendor"), admin)
     else:
         upd["partner.engagement"] = body.engagement
+        if body.engagement == "part_time":
+            if body.pay_per_job <= 0:
+                raise HTTPException(400, "Set the pay per job for a part-time partner")
+            upd["partner.pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
+        else:
+            upd["partner.pay"] = {"per_job": 0, "by_category": {}}          # full-time is on salary: no per-job pay (jobs already earned keep their pay)
     inc = {}
     if body.pin:
         upd["pin_hash"] = hash_pin(body.pin)
@@ -312,6 +341,8 @@ def job_view(b: dict) -> dict:
             "otp_locked": int((b.get("site_otp") or {}).get("attempts", 0)) >= 5}
     if done:
         out["breakup"] = C.booking_breakup(b.get("lines"))
+    if (b.get("partner_pay") or {}).get("amount"):        # only recorded for part-time partners
+        out["pay"] = b["partner_pay"]["amount"]
     return out
 
 
@@ -382,6 +413,8 @@ async def job_progress(bid: str, body: ProgressIn, user: dict = Depends(partner_
     if body.step == "completed":
         upd.update({"status": "completed", "completed_at": now_iso()})
     await db.bookings.update_one({"id": bid}, {"$set": upd, "$push": {"history": {"at": now_iso(), "event": f"{body.step.replace('_', ' ')} (partner {user['name']})"}}})
+    if body.step == "completed":
+        await record_job_pay(b, user)
     title, msg = STEP_MSG[body.step]
     await notify(b["user_id"], "booking_update", title, msg.format(name=user["name"].split(" ")[0], svc=b["service_name"]), f"/bookings/{bid}",
                  dedupe=f"progress:{bid}:{body.step}")
