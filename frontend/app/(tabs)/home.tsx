@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { ServiceCard } from "@/src/components/ServiceCard";
+import { TezBadge } from "@/src/components/TezAiBanner";
 import { planPrice, useMembershipPlan } from "@/src/membershipPlan";
 import { useTabBarSpace } from "@/src/navigation";
 import { LOGO_URL, radius, space, useTheme } from "@/src/theme";
@@ -130,11 +131,9 @@ export default function Home() {
 
         {user ? (
           <Card testID="home-ask-te-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
-              <Icon name="sparkles" size={20} color={colors.brandPrimary} />
-            </View>
+            <TezBadge size={44} />
             <View style={{ flex: 1 }}>
-              <T v="h3">Ask Tez</T>
+              <T v="h3">Ask Tez AI</T>
               <T v="small" color={colors.muted}>Tell Tez what your home needs. It keeps track for you.</T>
             </View>
             <Icon name="chevron-right" size={20} color={colors.muted} />

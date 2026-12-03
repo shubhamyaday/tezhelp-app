@@ -10,6 +10,7 @@ import { useTabBarSpace } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
 import CoverHomeCard from "@/src/components/CoverHomeCard";
 import PlanCard from "@/src/components/PlanCard";
+import TezAiBanner from "@/src/components/TezAiBanner";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 
 function confirmAction(title: string, body: string, onYes: () => void) {
@@ -86,7 +87,7 @@ export default function Membership() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.lg, paddingBottom: space.md }}>
-        <T v="display">TezHelp Membership</T>
+        <T v="display">Tez AI</T>
       </View>
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.xl, paddingBottom: (showFooter ? space.lg : bottom + space.lg) }}
@@ -94,6 +95,7 @@ export default function Membership() {
       >
         {error || planError ? <ErrorView message={error || planError} onRetry={() => { load(); loadPlan(); }} /> : null}
         {plan === null || (user && !data && !error) ? <Loading /> : null}
+        {plan !== null && !(user && !data && !error) ? <TezAiBanner member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
 
         {m ? (
           <>
