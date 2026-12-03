@@ -506,6 +506,7 @@ class AdminBookingUpdate(BaseModel):
     date: Optional[str] = None
     slot: Optional[str] = None
     admin_note: Optional[str] = None
+    accept_for_partner: bool = False    # the admin has already agreed this with the partner (a call, a message): skip the accept tap
 
 
 @admin_router.patch("/bookings/{bid}")
@@ -549,16 +550,27 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
                     "assigned_photo": (partner.get("partner") or {}).get("photo_url", "") if partner else "",
                     "partner_ack": {"status": "pending", "asked_at": now_iso()} if partner else None, "palerts": {}, "needs_admin": False})
         events.append(f"assigned to {partner['name'] if partner else 'nobody'}")
-        if partner:
+        if partner and body.accept_for_partner:
+            upd["partner_ack"] = {"status": "accepted", "asked_at": now_iso(), "at": now_iso(), "by": "admin"}
+            events.append(f"accepted on behalf of {partner['name']}")
+            await notify(pid, "booking_update", "Job confirmed for you", f"{b['service_name']} on {b['date']} at {b['slot']} is confirmed with you by TezHelp.", "/partner")
+            await notify(b["user_id"], "booking_update", "Your TezHelp partner is confirmed", f"{partner['name'].split(' ')[0]} will do your {b['service_name']}.", f"/bookings/{bid}",
+                         dedupe=f"ack:{bid}:{pid}")
+        elif partner:
             await notify(pid, "booking_update", "New job assigned", f"{b['service_name']} on {b['date']} at {b['slot']}. Please accept it.", "/partner")
+    elif body.accept_for_partner and b.get("assigned_to") and (b.get("partner_ack") or {}).get("status") == "pending" and (upd.get("status") or b["status"]) == "confirmed":
+        upd["partner_ack"] = {**(b.get("partner_ack") or {}), "status": "accepted", "at": now_iso(), "by": "admin"}    # already assigned and waiting: accept it for them
+        events.append(f"accepted on behalf of {b.get('assigned_name') or 'partner'}")
+        await notify(b["user_id"], "booking_update", "Your TezHelp partner is confirmed", f"{(b.get('assigned_name') or 'Your partner').split(' ')[0]} will do your {b['service_name']}.", f"/bookings/{bid}",
+                     dedupe=f"ack:{bid}:{b['assigned_to']}")
     if body.admin_note is not None:
         upd["admin_note"] = body.admin_note
     if not upd:
         return b
     await db.bookings.update_one({"id": bid}, {"$set": upd, "$push": {"history": {"$each": [{"at": now_iso(), "event": e + " (admin)"} for e in events]}}})
-    if events and any(not e.startswith("assigned") for e in events):
+    if events and any(not e.startswith(("assigned", "accepted")) for e in events):
         msg = {"completed": "Your visit is complete. Thank you for choosing TezHelp.", "cancelled": "Your booking was cancelled by TezHelp."}.get(
-            upd.get("status", ""), "; ".join(e for e in events if not e.startswith("assigned")).capitalize() + ".")
+            upd.get("status", ""), "; ".join(e for e in events if not e.startswith(("assigned", "accepted"))).capitalize() + ".")
         await notify(b["user_id"], "booking_update", f"Booking {b['code']} updated", msg, f"/bookings/{bid}")
     await audit(admin, "booking_updated", "booking", bid, upd)
     if "date" in upd and "assigned_to" not in upd:

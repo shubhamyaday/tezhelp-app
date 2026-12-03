@@ -65,3 +65,25 @@ async def test_attention_flags_and_counts(db):
 async def test_search_filters(db):
     out = await MV.member_visits(view="today", q="TH2", admin={})
     assert [v["code"] for v in out["visits"]] == ["TH2"]
+
+
+async def test_admin_assigns_and_accepts_in_one_step(db):
+    await db.users.insert_one({"id": "p9", "name": "Ravi Kumar", "role": "partner", "status": "active", "partner": {}})
+    await db.services.insert_one({"id": "s1", "name": "Bathroom Care"})
+    await db.bookings.update_one({"id": "b1"}, {"$set": {"service_id": "s1", "user_id": "u1"}})
+    out = await AD.admin_update_booking("b1", AD.AdminBookingUpdate(assigned_to="p9", accept_for_partner=True), admin={"id": "a1", "role": "admin"})
+    assert out["assigned_to"] == "p9" and out["partner_ack"]["status"] == "accepted" and out["partner_ack"]["by"] == "admin"
+    assert any("accepted on behalf" in h["event"] for h in out["history"])
+    assert await db.notifications.count_documents({"user_id": "u1", "title": "Booking TH1 updated"}) == 0     # no generic "updated" note on top
+
+
+async def test_accepting_for_an_already_assigned_pending_job(db):
+    await db.bookings.update_one({"id": "b1"}, {"$set": {"assigned_to": "p9", "assigned_name": "Ravi Kumar", "partner_ack": {"status": "pending"}}})
+    out = await AD.admin_update_booking("b1", AD.AdminBookingUpdate(accept_for_partner=True), admin={"id": "a1", "role": "admin"})
+    assert out["partner_ack"]["status"] == "accepted"
+
+
+async def test_plain_assignment_still_waits_for_the_partner(db):
+    await db.users.insert_one({"id": "p9", "name": "Ravi Kumar", "role": "partner", "status": "active", "partner": {}})
+    out = await AD.admin_update_booking("b1", AD.AdminBookingUpdate(assigned_to="p9"), admin={"id": "a1", "role": "admin"})
+    assert out["partner_ack"]["status"] == "pending"

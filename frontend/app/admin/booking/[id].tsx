@@ -96,6 +96,13 @@ export function BookingDetail({ id, embedded }: { id: string; embedded?: boolean
           <PhotoStrip photos={b.photos} testID="admin-booking-photos" />
           <Input label="Internal note" value={note} onChangeText={setNote} multiline />
           <Button small variant="secondary" title={b.status === "confirmed" ? "Save partner & note" : "Save note"} loading={busy === "assign"} onPress={() => update(b.status === "confirmed" ? { assigned_to: assign, admin_note: note } : { admin_note: note }, "assign")} testID="admin-booking-assign-save" />
+          {b.status === "confirmed" && assign && (assign !== b.assigned_to || b.partner_ack?.status === "pending") ? (
+            <View style={{ gap: 4 }}>
+              <Button small title={assign === b.assigned_to ? "Mark accepted for partner" : "Assign & mark accepted"} loading={busy === "accept"}
+                onPress={() => update({ assigned_to: assign, admin_note: note, accept_for_partner: true }, "accept")} testID="admin-booking-assign-accept" />
+              <T v="caption" color={colors.muted}>Use this when you have already agreed it with the partner. They are told it is confirmed and the customer sees their partner straight away.</T>
+            </View>
+          ) : null}
           {active ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
               {b.status === "confirmed" ? <Button small variant="secondary" title="Start visit" loading={busy === "in_progress"} onPress={() => update({ status: "in_progress" }, "in_progress")} testID="admin-booking-start" /> : null}
