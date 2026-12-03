@@ -92,7 +92,7 @@ export function PartnerTypeTag({ p }: { p: any }) {
   return (
     <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: vendor ? colors.warningSoft : colors.brandTertiary }}>
       <Icon name={vendor ? "building-2" : "user-round"} size={12} color={vendor ? colors.warning : colors.brandPrimary} />
-      <T v="caption" weight="bold" color={vendor ? colors.warning : colors.brandPrimary}>{vendor ? "Vendor" : `Human · ${ENGAGEMENT[p.engagement] || "Full-time"}`}</T>
+      <T v="caption" weight="bold" color={vendor ? colors.warning : colors.brandPrimary}>{vendor ? "Vendor" : p.type === "crew" ? `Crew · ${ENGAGEMENT[p.engagement] || "Full-time"}` : `Human · ${ENGAGEMENT[p.engagement] || "Full-time"}`}</T>
     </View>
   );
 }
@@ -104,7 +104,7 @@ export function PartnersSection({ tick }: P) {
   const [pick, setPick] = useState(false);
   const { data, error, load } = useLoad<any[]>(`/admin/partners?type=${type}`, [tick, type]);
   const all = useLoad<any[]>("/admin/partners", [tick]);
-  const count = (t: string) => (all.data || []).filter((p) => (t === "vendor" ? p.type === "vendor" : p.type !== "vendor")).length;
+  const count = (t: string) => (all.data || []).filter((p) => (t === "vendor" ? p.type === "vendor" : t === "crew" ? p.type === "crew" : p.type !== "vendor" && p.type !== "crew")).length;
   return (
     <View style={{ gap: space.md }}>
       <Button small icon="plus" title="Add partner" onPress={() => setPick(true)} testID="admin-partner-create" />
@@ -112,6 +112,7 @@ export function PartnersSection({ tick }: P) {
         <Chip label={`All${all.data ? ` (${all.data.length})` : ""}`} selected={!type} onPress={() => setType("")} testID="admin-partners-all" />
         <Chip label={`Human${all.data ? ` (${count("human")})` : ""}`} selected={type === "human"} onPress={() => setType("human")} testID="admin-partners-human" />
         <Chip label={`Vendors${all.data ? ` (${count("vendor")})` : ""}`} selected={type === "vendor"} onPress={() => setType("vendor")} testID="admin-partners-vendor" />
+        <Chip label={`Crew${all.data ? ` (${count("crew")})` : ""}`} selected={type === "crew"} onPress={() => setType("crew")} testID="admin-partners-crew" />
       </View>
       <T v="caption" color={colors.muted}>
         {type === "vendor"
@@ -132,7 +133,7 @@ export function PartnersSection({ tick }: P) {
               <T v="small" color={colors.muted}>{vendor ? `${p.name} · ` : ""}{(p.categories || []).map((c: string) => c.replace(/_/g, " ")).join(", ") || "No category"} · {p.mobile}</T>
               <T v="caption" color={colors.muted}>{vendor ? `${p.open_leads || 0} active lead(s)` : `${p.jobs_today} job(s) today`}</T>
             </View>
-            {vendor ? <Badge label={p.status !== "active" ? "inactive" : ver === "verified" ? "verified" : "pending check"} status={p.status === "active" && ver === "verified" ? "active" : "paused"} /> : <Badge label={p.status !== "active" ? "inactive" : p.online ? "online" : "offline"} status={p.status === "active" && p.online ? "active" : "inactive"} />}
+            {vendor ? <Badge label={p.status !== "active" ? "inactive" : ver === "verified" ? "verified" : "pending check"} status={p.status === "active" && ver === "verified" ? "active" : "paused"} /> : <Badge label={p.status === "banned" ? "suspended" : p.status !== "active" ? "inactive" : p.online ? "online" : "offline"} status={p.status === "active" && p.online ? "active" : "inactive"} />}
           </Card>
         );
       })}

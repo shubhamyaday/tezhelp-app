@@ -28,6 +28,7 @@ export default function VendorLead() {
   const [excl, setExcl] = useState("");
   const [valid, setValid] = useState(48);
   const [otp, setOtp] = useState("");
+  const [crew, setCrew] = useState<any[]>([]);
   const [picking, setPicking] = useState(false);
   const [cx, setCx] = useState(false);
   const [why, setWhy] = useState("");
@@ -39,6 +40,7 @@ export default function VendorLead() {
     try {
       const x = await api(`/vendor/leads/${id}`);
       setL(x);
+      if (["won", "redo_requested"].includes(x.status)) api("/vendor/crew").then(setCrew).catch(() => {});
       if (x.quote) { setAmount(String(x.quote.amount_inr)); setNote(x.quote.note); setFrom(x.quote.available_from || ""); setExcl(x.quote.excluded || ""); }
     } catch (e: any) { setError(e.message); }
   }, [id]);
@@ -98,6 +100,14 @@ export default function VendorLead() {
             <Button title={l.quote ? "Update quote" : "Send quote"} disabled={!(Number(amount) > 0) || note.trim().length < 5} loading={busy === "q"} testID="vendor-quote-send"
               onPress={() => post("q", "quote", { amount_inr: Number(amount), note: note.trim(), excluded: excl.trim(), available_from: from.trim(), valid_hours: valid }, "Quote sent to TezHelp")} />
             <Button variant="ghost" title="Can't do this one" loading={busy === "d"} onPress={() => post("d", "decline", { reason: "" }, "Marked as declined")} testID="vendor-decline" />
+          </Card>
+        ) : null}
+
+        {["won", "redo_requested"].includes(l.status) ? (
+          <Card style={{ gap: space.sm }} testID="vendor-crew-assign">
+            <T v="h3">Who is doing this job?</T>
+            {l.job?.crew_name ? <T>{l.job.crew_name} · {l.job.crew_ack === "pending" ? "has not accepted yet" : l.job.progress && l.job.progress !== "assigned" ? `status: ${String(l.job.progress).replace(/_/g, " ")}` : "accepted"}</T> : <T color={colors.muted}>Not assigned. You can do it yourself with the customer's code, or give it to one of your crew.</T>}
+            {crew.length ? <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{crew.filter((c) => c.status === "active").map((c) => <Chip key={c.id} label={c.name} selected={l.job?.crew_id === c.id} onPress={() => post("crew", "assign", { crew_id: c.id }, `Sent to ${c.name}`)} testID={`vendor-assign-${c.id}`} />)}</View> : <T v="caption" color={colors.muted}>Add crew from the My crew tab on your home screen.</T>}
           </Card>
         ) : null}
 

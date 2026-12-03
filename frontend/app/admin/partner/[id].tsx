@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import ImageField from "@/src/components/ImageField";
+import BanCard from "@/src/admin/BanCard";
 import { PROGRESS_LABEL } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Header, Input, Loading, PhoneInput, T, toast } from "@/src/ui";
@@ -29,6 +30,7 @@ export default function PartnerEditor() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const reload = () => api(`/admin/partners/${id}`).then((p) => setF((x: any) => ({ ...(x || {}), ...p, pin: "", active: p.status === "active", vendor: x?.vendor || blankVendor(), leave: x?.leave || "" }))).catch((e) => setError(e.message));
   useEffect(() => {
     api("/admin/partner-categories").then(setCats).catch(() => {});
     if (!isNew) api(`/admin/partners/${id}`).then((p) => {
@@ -43,6 +45,21 @@ export default function PartnerEditor() {
   const set = (k: string) => (v: any) => setF((p: any) => ({ ...p, [k]: v }));
   const setDay = (d: string, k: string, v: any) => setF((p: any) => ({ ...p, weekly: { ...p.weekly, [d]: { ...p.weekly[d], [k]: v } } }));
   const isVendor = f.type === "vendor";
+  if (f.type === "crew") {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.surface }}>
+        <Header title={f.name} subtitle={`Crew · ${f.vendor_name || "vendor"} · ${f.engagement === "part_time" ? "part-time" : "full-time"}`} />
+        <KeyboardAwareScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
+          <Card style={{ gap: 4 }}><T v="small" color={colors.muted}>Created and managed by their vendor, {f.vendor_name}. You can see their jobs and suspend them here.</T><T>{f.mobile}</T></Card>
+          <BanCard p={f} onDone={reload} />
+          <T v="h3">Their jobs</T>
+          {(f.leads || []).length ? f.leads.map((l: any) => (
+            <Card key={l.id} style={{ gap: 2 }}><T weight="semibold">{l.booking_code || l.id.slice(0, 8)}</T><T v="small" color={colors.muted}>{l.status.replace(/_/g, " ")}{l.progress ? ` · ${String(l.progress).replace(/_/g, " ")}` : ""}</T></Card>
+          )) : <T v="small" color={colors.muted}>No jobs yet.</T>}
+        </KeyboardAwareScrollView>
+      </View>
+    );
+  }
   const setV = (k: string, v: any) => setF((p: any) => ({ ...p, vendor: { ...p.vendor, [k]: v } }));
   const allChecked = Object.keys(VCHECKS).every((k) => f.vendor.checks[k]);
   const addCat = () => { const c = extraCat.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""); if (c && !f.categories.includes(c)) set("categories")([...f.categories, c]); setExtraCat(""); };
@@ -148,6 +165,7 @@ export default function PartnerEditor() {
           <Switch testID="partner-active-switch" value={f.active} onValueChange={set("active")} trackColor={{ true: colors.brandPrimary, false: colors.border }} />
           <T style={{ flex: 1 }}>{f.active ? (isVendor ? "Active — can log in and quote" : "Active — can log in and get jobs") : "Inactive — signed out, gets nothing new"}</T>
         </View>
+        {!isNew ? <BanCard p={f} onDone={reload} /> : null}
         <Button testID="partner-save-button" title={isNew ? (isVendor ? "Add vendor" : "Add partner") : "Save changes"} loading={saving} onPress={save} />
         {!isVendor && jobs.length ? (
           <View style={{ gap: space.sm }}>

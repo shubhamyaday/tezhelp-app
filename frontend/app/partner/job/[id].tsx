@@ -53,10 +53,12 @@ export default function PartnerJob() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
   useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);   // extras and the customer's reply show up without a refresh
 
+  const base = j?.kind === "lead" ? `/partner/leads/${id}` : `/partner/jobs/${id}`;
+  const otpLen = j?.otp_len || 4;
   const step = async (s: string) => {
     setBusy(s);
     try {
-      const out = await api(`/partner/jobs/${id}/progress`, { body: { step: s, otp: s === "started" ? otp.trim() : undefined } });
+      const out = await api(`${base}/progress`, { body: { step: s, otp: s === "started" ? otp.trim() : undefined } });
       setJ((x: any) => ({ ...x, ...out })); setOtp(""); toast("Customer updated"); load();
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
@@ -81,11 +83,11 @@ export default function PartnerJob() {
 
   const accept = async () => {
     setBusy("accept");
-    try { setJ(await api(`/partner/jobs/${id}/accept`, { method: "POST" })); toast("Job accepted"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+    try { setJ(await api(`${base}/accept`, { method: "POST" })); toast("Job accepted"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
   const decline = async () => {
     setBusy("decline");
-    try { await api(`/partner/jobs/${id}/decline`, { method: "POST", body: { reason: why } }); toast("Thanks, we'll find someone else"); setError("This job is no longer assigned to you."); }
+    try { await api(`${base}/decline`, { method: "POST", body: { reason: why } }); toast("Thanks, we'll find someone else"); setError("This job is no longer assigned to you."); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
@@ -104,7 +106,7 @@ export default function PartnerJob() {
     try {
       const token = await loadToken();
       if (!token) throw new Error("Please sign in again.");
-      const r = await uploadForm(`${BACKEND_URL}/api/partner/jobs/${id}/photos?kind=${kind}`, {
+      const r = await uploadForm(`${BACKEND_URL}/api${base}/photos?kind=${kind}`, {
         headers: { Authorization: `Bearer ${token}` }, files: { file: { uri: a.uri, name: a.fileName ?? "job.jpg", mimeType: a.mimeType ?? "image/jpeg" } },
       });
       const body = await r.json().catch(() => ({}));
@@ -122,7 +124,7 @@ export default function PartnerJob() {
   const has = (k: string) => (j.photos || []).some((p: any) => p.kind === k);
   const atDoor = ["arrived", "started"].includes(j.progress || "") && j.status !== "completed";
   const waiting = (j.extras || []).some((x: any) => ["pending_admin", "pending_customer"].includes(x.status));
-  const blockedBy = next?.step === "started" ? (!has("before") ? "Add a before photo first." : otp.trim().length !== 4 ? "Ask the customer for their 4-digit start code." : j.otp_locked ? "Code locked. Ask the customer to make a new one." : "")
+  const blockedBy = next?.step === "started" ? (!has("before") ? "Add a before photo first." : otp.trim().length !== otpLen ? `Ask the customer for their ${otpLen}-digit start code.` : j.otp_locked ? "Code locked. Ask the customer to make a new one." : "")
     : next?.step === "completed" ? (!has("after") ? "Add an after photo first." : waiting ? "Extra work is still waiting for approval." : "") : "";
 
   return (
@@ -179,10 +181,10 @@ export default function PartnerJob() {
           <Card style={{ gap: space.sm }} testID="partner-job-otp">
             <T v="h3">Start code</T>
             <T v="small" color={colors.muted}>Ask the customer for the 4-digit code shown in their TezHelp app. Take a before photo, then start.</T>
-            <Input label="Customer's code" value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" maxLength={4} testID="partner-otp-input" />
+            <Input label="Customer's code" value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, otpLen))} keyboardType="number-pad" maxLength={otpLen} testID="partner-otp-input" />
           </Card>
         ) : null}
-        {atDoor || (j.extras || []).length ? (
+        {j.kind !== "lead" && (atDoor || (j.extras || []).length) ? (
           <Card style={{ gap: space.sm }} testID="partner-job-extras">
             <T v="h3">Extra work</T>
             {(j.extras || []).map((x: any) => (

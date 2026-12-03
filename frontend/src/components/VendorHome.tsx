@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtDateTime } from "@/src/api";
 import { Avatar } from "@/src/components/Partner";
 import { space, useTheme } from "@/src/theme";
+import CrewTab from "@/src/components/CrewTab";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Icon, Loading, T } from "@/src/ui";
 
 export const LEAD_LABEL: Record<string, string> = { open: "Needs your quote", quoted: "Quote sent", declined: "Declined", won: "Booked: start with code", started: "In progress", lost: "Not selected", work_done: "Work done", confirmed: "Completed", redo_requested: "Re-do requested", cancelled: "Cancelled", vendor_cancelled: "You cancelled", no_show: "No-show" };
@@ -33,7 +34,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"new" | "quoted" | "jobs" | "earn">("new");
+  const [tab, setTab] = useState<"new" | "quoted" | "jobs" | "crew" | "earn">("new");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => { setError(""); try { setData(await api("/vendor/leads")); } catch (e: any) { setError(e.message); } }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -44,7 +45,7 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
     quoted: leads.filter((l) => ["quoted", "declined", "lost", "cancelled", "vendor_cancelled", "no_show"].includes(l.status)),
     jobs: leads.filter((l) => ["won", "started", "work_done", "confirmed", "redo_requested"].includes(l.status)),
   };
-  const list = tab === "earn" ? [] : groups[tab];
+  const list = tab === "earn" || tab === "crew" ? [] : groups[tab];
   const v = me?.vendor || {};
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -72,9 +73,10 @@ export default function VendorHome({ me, user, signOut }: { me: any; user: any; 
           <Chip label={`New (${groups.new.length})`} selected={tab === "new"} onPress={() => setTab("new")} testID="vendor-tab-new" />
           <Chip label={`Quoted (${groups.quoted.length})`} selected={tab === "quoted"} onPress={() => setTab("quoted")} testID="vendor-tab-quoted" />
           <Chip label={`My jobs (${groups.jobs.length})`} selected={tab === "jobs"} onPress={() => setTab("jobs")} testID="vendor-tab-jobs" />
+          <Chip label="My crew" selected={tab === "crew"} onPress={() => setTab("crew")} testID="vendor-tab-crew" />
           <Chip label="Earnings" selected={tab === "earn"} onPress={() => setTab("earn")} testID="vendor-tab-earn" />
         </View>
-        {tab === "earn" ? <Earnings /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
+        {tab === "earn" ? <Earnings /> : tab === "crew" ? <CrewTab verified={!!data?.verified} /> : !data ? <Loading /> : list.length ? list.map((l) => <LeadCard key={l.id} l={l} />) : (
           <Empty icon={tab === "jobs" ? "briefcase" : "inbox"} title={tab === "new" ? "No new requests" : tab === "quoted" ? "No quotes yet" : "No jobs yet"}
             text={tab === "new" ? "When TezHelp has a customer request that fits your services, it shows up here." : tab === "quoted" ? "Quotes you've sent show here until TezHelp picks a provider." : "Jobs you win show here with the customer's details."} />
         )}

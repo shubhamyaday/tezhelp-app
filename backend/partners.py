@@ -153,7 +153,13 @@ async def get_partner(pid: str, admin: dict = Depends(admin_only)):
     jobs = await db.bookings.find({"assigned_to": pid, "status": {"$in": ["confirmed", "in_progress", "completed"]},
                                    "date": {"$gte": (today_ist() - timedelta(days=7)).isoformat()}},
                                   {"_id": 0, "idempotency_key": 0}).sort([("date", 1), ("slot", 1)]).to_list(100)
-    return {**partner_card(u), "jobs": jobs}
+    extra = {}
+    pp = u.get("partner") or {}
+    if pp.get("type") == "crew":
+        vu = await db.users.find_one({"id": pp.get("vendor_id")}, {"_id": 0, "name": 1, "partner.vendor.business_name": 1}) or {}
+        extra["vendor_name"] = ((vu.get("partner") or {}).get("vendor") or {}).get("business_name") or vu.get("name")
+        extra["leads"] = await db.vendor_leads.find({"crew_id": pid}, {"_id": 0, "id": 1, "request_id": 1, "status": 1, "progress": 1, "booking_code": 1, "schedule": 1}).sort("awarded_at", -1).to_list(50)
+    return {**partner_card(u), "jobs": jobs, **extra}
 
 
 @partners_router.post("/admin/partners")
