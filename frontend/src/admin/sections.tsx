@@ -288,8 +288,8 @@ function RateCard() {
   return (
     <Card style={{ gap: space.sm }} testID="admin-rate-card">
       <T v="h3">Customisation rate card</T>
-      <T v="caption" color={colors.muted}>When a member adds units or visits to their plan, each extra unit is priced from the service price (or its member price), less these discounts. Set to 0 for none.</T>
-      <Input testID="rate-member-discount" label="Member discount % on extras" value={val("member", cm.member_discount_pct ?? 10)} keyboardType="decimal-pad" onChangeText={(x) => setF({ ...(f || {}), member: x })} />
+      <T v="caption" color={colors.muted}>The default member discount applies to every service that has no member price of its own, for bookings and for plan extras alike. A service with its own member price (set on the service) keeps that price. When a member adds units or visits to a plan, each extra unit also gets the visit-frequency discount below. Set to 0 for none.</T>
+      <Input testID="rate-member-discount" label="Default member discount % (services without their own member price)" value={val("member", cm.member_discount_pct ?? 10)} keyboardType="decimal-pad" onChangeText={(x) => setF({ ...(f || {}), member: x })} />
       {freqs.map((x) => <Input key={x.key} testID={`rate-freq-${x.key}`} label={`${x.label} (${x.visits_per_month} visit/month): extra discount %`} value={val(`f-${x.key}`, x.discount_pct ?? 0)} keyboardType="decimal-pad" onChangeText={(v) => setF({ ...(f || {}), [`f-${x.key}`]: v })} />)}
       {f ? <Button small title="Save rate card" loading={saving} onPress={save} testID="rate-save" /> : null}
     </Card>
