@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
+import PriceBreakup from "@/src/components/PriceBreakup";
 import { api, money, newKey, unitName } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
@@ -101,9 +102,9 @@ export default function ChooseMembership() {
           <Card tone="sage" style={{ gap: space.xs }} testID="choose-summary">
             <T v="label" color={colors.brandPrimary}>{pick.name.toUpperCase()}</T>
             <T v="display" color={colors.brandPrimary}>{money(q.due_today)}<T v="h3" color={colors.muted}> / {pick.billing_label || "month"}</T></T>
-            <Row label="Includes GST" value={money(q.gst)} />
             <Row label="Renews" value={q.billing === "monthly" ? "Every month, automatically" : `Every ${q.commitment_months} months`} />
           </Card>
+          {q.breakup ? <Card testID="choose-breakup"><PriceBreakup b={q.breakup} title="Price breakup" totalLabel="Pay today" zeroLabel="Pay today" /></Card> : <Row label="Includes GST" value={money(q.gst)} />}
           {(pick.customizable_units || []).length ? (
             <Card style={{ gap: space.md }} testID="choose-fit">
               <T v="h3">Fit it to your home</T>
@@ -130,7 +131,7 @@ export default function ChooseMembership() {
               {fitQuote ? (
                 <View style={{ gap: 4 }}>
                   {fitQuote.lines.map((l: any) => <Row key={l.name} label={l.name} value={money(l.amount)} />)}
-                  <T v="caption" color={colors.muted}>Plus GST. The same amount is collected each month by autopay.</T>
+                  <T v="caption" color={colors.muted}>These are added to the price breakup below, with GST. The same amount is collected each month by autopay.</T>
                 </View>
               ) : null}
             </Card>

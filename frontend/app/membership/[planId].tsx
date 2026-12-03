@@ -6,6 +6,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { api, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Household, HouseholdForm, HouseholdOption } from "@/src/components/Household";
+import PriceBreakup from "@/src/components/PriceBreakup";
 import { space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Button, Card, Chip, ErrorView, Footer, Header, Icon, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
@@ -163,10 +164,14 @@ export default function MembershipCheckout() {
       <T v="h3" style={{ marginBottom: space.sm }}>{quote.name}</T>
       {quote.entitlements.map((e: any) => <Row key={e.service_id} label={`${e.name} · ${e.units_per_visit} ${e.unit_label}(s)${e.frequency_label ? ` · ${e.frequency_label}` : ""}`} value={`${e.visits_total} visit(s)`} />)}
       <View style={{ height: 1, backgroundColor: colors.divider, marginVertical: space.sm }} />
-      {quote.lines.map((l: any, i: number) => <Row key={i} label={l.name} value={money(l.amount)} />)}
-      {quote.discount > 0 ? <Row label="Membership discount" value={`− ${money(quote.discount)}`} color={colors.success} testID="membership-discount" /> : null}
-      <Row label={`GST (${quote.gst_rate}%)`} value={money(quote.gst)} />
-      <Row label="Due today" value={money(quote.due_today)} bold testID="membership-total" />
+      {quote.breakup ? <PriceBreakup b={quote.breakup} title="Price details" totalLabel="Due today" zeroLabel="Due today" /> : (
+        <>
+          {quote.lines.map((l: any, i: number) => <Row key={i} label={l.name} value={money(l.amount)} />)}
+          {quote.discount > 0 ? <Row label="Membership discount" value={`− ${money(quote.discount)}`} color={colors.success} testID="membership-discount" /> : null}
+          <Row label={`GST (${quote.gst_rate}%)`} value={money(quote.gst)} />
+          <Row label="Due today" value={money(quote.due_today)} bold testID="membership-total" />
+        </>
+      )}
       {quote.future_note ? <T v="caption" color={colors.muted} testID="membership-future">{quote.future_note}</T> : null}
       <Row label="Commitment" value={`${quote.commitment_months} month(s) · ${quote.billing === "upfront" ? "paid upfront" : "billed monthly"}`} />
       {quote.billing === "monthly" && !renewal ? <T v="caption" color={colors.muted} testID="membership-autopay-note">Monthly payments are collected automatically with UPI Autopay, card or bank mandate. You can cancel autopay anytime from the Membership tab.</T> : null}

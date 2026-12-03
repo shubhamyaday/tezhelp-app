@@ -4,9 +4,10 @@ import { Redirect, useFocusEffect, useRouter } from "expo-router";
 
 import { api, fmtDate, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import PriceBreakup from "@/src/components/PriceBreakup";
 import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
-import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Loading, T, toast } from "@/src/ui";
+import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Loading, Row, T, toast } from "@/src/ui";
 
 type Sel = { units: number; frequency: string };
 
@@ -129,6 +130,16 @@ export default function CustomizePlan() {
           <Chip label="Add now (prorated)" selected={when === "now"} onPress={() => setWhen("now")} testID="cust-when-now" />
         </View>
         {shown ? <T v="caption" color={colors.muted}>{shown.note}</T> : null}
+        {shown && when === "now" && shown.breakup ? <Card testID="cust-breakup"><PriceBreakup b={shown.breakup} title="Price breakup (due now)" totalLabel="Pay now" zeroLabel="Nothing to pay" /></Card> : null}
+        {shown && (when === "renewal" || !shown.breakup) ? (
+          <Card testID="cust-monthly-breakup" style={{ gap: 2 }}>
+            <T v="h3" style={{ marginBottom: space.xs }}>Extra each month</T>
+            <Row label="Price before GST" value={money(shown.monthly_ex_gst)} />
+            <Row label="GST" value={money(shown.monthly_gst)} />
+            <Row label="Total each month" value={money(shown.monthly_total)} bold />
+            <T v="caption" color={colors.muted}>{when === "renewal" ? "Nothing is charged now. This is added when your plan renews." : "Billed each month once added."}</T>
+          </Card>
+        ) : null}
         <T v="caption" color={colors.muted}>Extras are billed separately from your plan, and only when you pay. You can change this any time before renewal.</T>
       </ScrollView>
       <Footer>

@@ -6,6 +6,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { api, fmtDate, fmtSlot, money, newKey } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Household, HouseholdForm, HouseholdOption, householdLine } from "@/src/components/Household";
+import PriceBreakup from "@/src/components/PriceBreakup";
 import SlotPicker from "@/src/components/SlotPicker";
 import { Stars } from "@/src/components/ReviewCard";
 import { radius, space, useTheme } from "@/src/theme";
@@ -16,6 +17,7 @@ const STEPS = ["Household", "Date & time", "Units & add-ons", "Summary"];
 
 export function PriceBreakdown({ q }: { q: any }) {
   const { colors } = useTheme();
+  if (q.breakup) return <PriceBreakup b={q.breakup} />;                      // the itemised version; older bookings fall back to the plain one below
   return (
     <View style={{ gap: 2 }}>
       {q.lines.map((l: any, i: number) => (

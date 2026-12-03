@@ -27,6 +27,7 @@ try:
     from backend.te.routes import include_te, te_deliver_reminders, te_startup
     from backend.home_engine import home_loop_pass, include_home
     from backend.home_plan import apply_addon_order, home_plan_router
+    from backend.price_breakup import booking_breakup
     from backend.booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
                                         propose_series_visits, recurring_info, series_router)
     from backend.home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
@@ -42,6 +43,7 @@ except ModuleNotFoundError:
     from te.routes import include_te, te_deliver_reminders, te_startup
     from home_engine import home_loop_pass, include_home
     from home_plan import apply_addon_order, home_plan_router
+    from price_breakup import booking_breakup
     from booking_series import (activate_for as activate_series_for, create_pending as create_pending_series, link_occurrence,
                                 propose_series_visits, recurring_info, series_router)
     from home_engine.service import ensure_home_indexes, ensure_home_plan_drafts
@@ -324,20 +326,21 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             free_by_addon[sel.id], left = n, left - n
 
     def price_lines(member: bool) -> list[dict]:
-        price = float(service["member_price"]) if member and service.get("member_price") else float(service["price"])
+        list_price = float(service["price"])
+        price = float(service["member_price"]) if member and service.get("member_price") else list_price
         out = [line(f"{service['name']} · {covered_units or body.units} {unit}(s)", price, covered_units or body.units,
-                    service.get("gst_rate", 0), "service", covered, service["id"])]
+                    service.get("gst_rate", 0), "service", covered, service["id"], list_price)]
         if covered and body.units > covered_units:
-            out.append(line(f"Extra {unit}(s) beyond membership", price, body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"]))
+            out.append(line(f"Extra {unit}(s) beyond membership", price, body.units - covered_units, service.get("gst_rate", 0), "extra_units", False, service["id"], list_price))
         for sel in body.addons:
             a = eligible[sel.id]
             free = free_by_addon.get(sel.id, 0) if member and is_member else 0
             if free:
-                out.append(line(f"{a['name']} (free with your plan)", a["price"], free, a.get("gst_rate", 0), "addon", True, a["id"]))
+                out.append(line(f"{a['name']} (free with your plan)", a["price"], free, a.get("gst_rate", 0), "addon", True, a["id"], a["price"]))
             if sel.qty > free:
-                out.append(line(a["name"], a["price"], sel.qty - free, a.get("gst_rate", 0), "addon", False, a["id"]))
+                out.append(line(a["name"], a["price"], sel.qty - free, a.get("gst_rate", 0), "addon", False, a["id"], a["price"]))
         if not member and fee > 0:
-            out.append(line("Platform fee", fee, 1, fee_gst, "platform_fee", False, "platform_fee"))
+            out.append(line("Platform fee", fee, 1, fee_gst, "platform_fee", False, "platform_fee", fee))
         return out
 
     lines = price_lines(is_member)
@@ -345,7 +348,7 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
     q = totals(lines)
     if body.frequency != "once" and service.get("allow_repeat") is False:
         raise HTTPException(400, "This service can only be booked once at a time.")
-    return {**q, "recurring": recurring_info(body.frequency), "service": public_service(service), "household": household, "covered": covered,
+    return {**q, "breakup": booking_breakup(lines, q["total"]), "recurring": recurring_info(body.frequency), "service": public_service(service), "household": household, "covered": covered,
             "membership_note": note, "membership_id": m["id"] if covered else None,
             "visits_remaining": mv["visits_remaining"] if mv else None, "units": body.units, "is_member": is_member,
             "free_addons": sum(free_by_addon.values()), "addon_credits": {**credits, "remaining_after": left},
@@ -415,7 +418,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
          "household_id": q["household"]["id"], "household_snapshot": q["household"], "service_id": body.service_id,
          "service_name": q["service"]["name"], "type": "membership" if q["covered"] else "one_time",
          "membership_id": q["membership_id"], "covered": q["covered"], "date": body.date, "slot": body.slot,
-         "duration_mins": q["duration_mins"], "lines": q["lines"], "subtotal": q["subtotal"], "gst": q["gst"],
+         "duration_mins": q["duration_mins"], "lines": q["lines"], "breakup": q["breakup"], "subtotal": q["subtotal"], "gst": q["gst"],
          "total": q["total"], "amount_paid": 0, "status": "pending_payment" if paid_needed else "confirmed",
          "payment_status": "pending" if paid_needed else "not_required", "notes": body.notes,
          "idempotency_key": body.idempotency_key, "assigned_to": "", "history": [{"at": now_iso(), "event": "created"}],

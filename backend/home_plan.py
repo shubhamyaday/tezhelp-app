@@ -16,8 +16,10 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.core import *  # noqa
+    from backend.price_breakup import topup_breakup
 except ModuleNotFoundError:
     from core import *  # noqa
+    from price_breakup import topup_breakup
 
 home_plan_router = APIRouter(prefix="/api/home-plan")
 
@@ -139,6 +141,7 @@ async def quote_adjustment(m: dict, items: List[AdjItem], when: str = "renewal")
     if when == "now":
         frac = min(1.0, remaining_days / max(1, period_days))
         out.update({"due_today": r2(monthly_total * frac), "remaining_days": remaining_days,
+                    "breakup": topup_breakup(lines, frac, r2(monthly_total * frac), remaining_days, period_days),
                     "note": f"Prorated for the {remaining_days} day(s) left in this cycle. Extra visits are added to this cycle."})
     else:
         out.update({"due_today": 0.0, "note": "Nothing is charged now. You'll be asked to pay this when your membership renews, and can change it any time before then."})

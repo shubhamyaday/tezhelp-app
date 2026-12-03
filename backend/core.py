@@ -230,11 +230,15 @@ def r2(x: float) -> float:
     return round(float(x) + 1e-9, 2)
 
 
-def line(name: str, unit_price: float, qty: int, gst_rate: float, kind: str, covered: bool = False, ref_id: str = "") -> dict:
+def line(name: str, unit_price: float, qty: int, gst_rate: float, kind: str, covered: bool = False, ref_id: str = "", list_price: float | None = None) -> dict:
+    """One priced line. `list_price` is the normal price per unit when a lower one is charged (member price), so a discount can be shown."""
     base = 0.0 if covered else r2(unit_price * qty)
     gst = r2(base * gst_rate / 100)
-    return {"ref_id": ref_id, "kind": kind, "name": name, "qty": qty, "unit_price": r2(unit_price),
-            "gst_rate": gst_rate, "amount": base, "gst": gst, "covered": covered}
+    out = {"ref_id": ref_id, "kind": kind, "name": name, "qty": qty, "unit_price": r2(unit_price),
+           "gst_rate": gst_rate, "amount": base, "gst": gst, "covered": covered}
+    if list_price is not None:
+        out["list_unit_price"] = r2(list_price)
+    return out
 
 
 def totals(lines: list[dict]) -> dict:

@@ -7,8 +7,10 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.core import *  # noqa
+    from backend.price_breakup import membership_breakup
 except ModuleNotFoundError:
     from core import *  # noqa
+    from price_breakup import membership_breakup
 
 membership_router = APIRouter(prefix="/api")
 
@@ -120,7 +122,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
         period_price = plan["price"]
         if applied:   # keep the plan's own price basis (GST-inclusive or not) and add the extras per billing month
             period_price = r2(plan["price"] + extra_ex / pm * ((1 + gst_rate / 100) if plan.get("price_includes_gst") else 1))
-        discount = 0.0
+        discount, parts, capped_note = 0.0, [], ""
     else:
         if not config or not config.items:
             raise HTTPException(400, "Choose at least one service")
@@ -168,7 +170,13 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
         gross = r2(sum(l["amount"] for l in lines))
         pct = float(rules["member_discount_pct"]) + float(commits[months].get("discount_pct", 0)) + \
             (float(rules["upfront_extra_discount_pct"]) if billing == "upfront" and months > 1 else 0) + float((plan or {}).get("discount_pct", 0))
-        discount = r2(gross * min(pct, 60, max_pct) / 100)
+        eff = min(pct, 60, max_pct)
+        discount = r2(gross * eff / 100)
+        parts = [("Member discount", float(rules["member_discount_pct"]), "Taken off every TezHelp membership"),
+                 (f"{months}-month commitment", float(commits[months].get("discount_pct", 0)), f"For committing to {months} month(s)"),
+                 ("Paying upfront", float(rules["upfront_extra_discount_pct"]) if billing == "upfront" and months > 1 else 0.0, "For paying the whole commitment in one go"),
+                 ("Plan offer", float((plan or {}).get("discount_pct", 0)), "A discount that comes with this plan")]
+        capped_note = f"Your discounts add up to {pct:g}%, but they are limited to {eff:g}% for the services you chose." if eff < pct - 0.001 else ""
         sub = r2(gross - discount)
         period_price = r2(sub / pm)
         gst_rate = float((plan or {}).get("gst_rate", 18))
@@ -179,7 +187,7 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
     due = r2(sub + gst)
     future = r2(due * (months // pm - 1)) if billing == "monthly" and months > 1 else 0.0
     one_time_value = r2(sum(services[e["service_id"]]["price"] * e["units_per_visit"] * e["visits_total"] for e in ents if e["service_id"] in services) * (1 + gst_rate / 100))
-    return {"plan_id": plan["id"] if plan else None, "name": plan["name"] if plan else "Custom household membership",
+    out = {"plan_id": plan["id"] if plan else None, "name": plan["name"] if plan else "Custom household membership",
             "custom": not plan or bool(config and plan.get("customizable")), "lines": lines, "discount": discount, "subtotal": sub,
             "gst_rate": gst_rate, "gst": gst, "due_today": due, "future_payments": future,
             "future_note": f"then {money_str(due)} every month for {months - 1} more month(s)" if future else "",
@@ -187,6 +195,8 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
             "complimentary": complimentary, "products": products, "terms": terms, "period_price": period_price,
             "savings": max(0.0, r2(one_time_value - due)),
             "config": config.model_dump() if config else None, "extras": applied if not (not plan or (config and plan.get("customizable"))) else []}
+    out["breakup"] = membership_breakup(out, plan, parts, capped_note)
+    return out
 
 
 def pretty_date(iso: str) -> str:
