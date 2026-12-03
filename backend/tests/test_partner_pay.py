@@ -76,9 +76,9 @@ async def test_admin_saves_pay_for_part_time_only(d):
     with pytest.raises(HTTPException):
         await P.create_partner(body, ADMIN)
     c = await P.create_partner(P.PartnerIn(name="New Part", mobile="9000000077", pin="1234", categories=["bathroom"], engagement="part_time", pay_per_job=250, pay_by_category={"bathroom": 300, "other": 99}), ADMIN)
-    assert c["pay"] == {"per_job": 250.0, "by_category": {"bathroom": 300.0}}
+    assert c["pay"] == {"per_job": 250.0, "by_category": {"bathroom": 300.0}, "by_service": {}}
     f = await P.create_partner(P.PartnerIn(name="Full One", mobile="9000000078", pin="1234", categories=["bathroom"], engagement="full_time", pay_per_job=500, salary_monthly=30000), ADMIN)
-    assert f["pay"] == {"per_job": 0, "by_category": {}}
+    assert f["pay"] == {"per_job": 0, "by_category": {}, "by_service": {}}
 
 
 # ---------------------------------------------------------------- per-unit incentive for full-time partners
@@ -121,3 +121,32 @@ async def test_job_view_shows_the_incentive_before_and_after(d):
     assert v["incentive"] == {"per_unit": 50.0, "units": 3, "amount": 150.0}
     assert "incentive" not in P.job_view({"id": "b", "lines": lines(3)}, ft)                                  # no rate on the service
     assert "incentive" not in P.job_view({"id": "b", "lines": lines(3), "incentive_per_unit": 50}, pt)       # part-time partners are paid per job instead
+
+
+# ---------------------------------------------------------------- part-time pay per service: per visit + per unit
+async def test_service_rate_is_per_visit_plus_per_unit_and_beats_category_and_default(d):
+    await d.users.update_one({"id": "pt"}, {"$set": {"partner.pay.by_service": {"s1": {"per_visit": 100, "per_unit": 60}}}})
+    await d.bookings.update_one({"id": "b0"}, {"$set": {"lines": lines(3)}})
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b0"}), await d.users.find_one({"id": "pt"}))
+    p = (await d.bookings.find_one({"id": "b0"}))["partner_pay"]
+    assert p["amount"] == 280 and p["source"] == "service" and p["units"] == 3 and p["per_visit"] == 100 and p["per_unit"] == 60     # 100 + 3 x 60
+    await PP.record_job_pay(await d.bookings.find_one({"id": "b1"}), await d.users.find_one({"id": "pt"}))                         # s2 has no service rate: category rate
+    assert (await d.bookings.find_one({"id": "b1"}))["partner_pay"]["amount"] == 450
+
+
+async def test_visit_only_and_unit_only_rates(d):
+    for rates, want in (({"per_visit": 150, "per_unit": 0}, 150), ({"per_visit": 0, "per_unit": 70}, 140)):
+        await d.bookings.update_one({"id": "b0"}, {"$set": {"lines": lines(2)}, "$unset": {"partner_pay": ""}})
+        await d.users.update_one({"id": "pt"}, {"$set": {"partner.pay.by_service": {"s1": rates}}})
+        await PP.record_job_pay(await d.bookings.find_one({"id": "b0"}), await d.users.find_one({"id": "pt"}))
+        assert (await d.bookings.find_one({"id": "b0"}))["partner_pay"]["amount"] == want
+
+
+async def test_admin_can_save_service_rates_without_a_default_and_bad_ones_are_dropped(d):
+    await d.services.insert_one({"id": "s9", "category": "garden"})
+    body = P.PartnerIn(name="Per Svc", mobile="9000000055", pin="1234", categories=["bathroom"], engagement="part_time",
+                       pay_by_service={"s1": P.ServiceRate(per_visit=100, per_unit=50), "s9": P.ServiceRate(per_unit=10), "zz": P.ServiceRate(per_visit=5)})
+    c = await P.create_partner(body, ADMIN)
+    assert c["pay"]["per_job"] == 0 and c["pay"]["by_service"] == {"s1": {"per_visit": 100.0, "per_unit": 50.0}}      # s9 is not in their categories, zz does not exist
+    with pytest.raises(HTTPException):
+        await P.create_partner(P.PartnerIn(name="Nothing", mobile="9000000056", pin="1234", categories=["bathroom"], engagement="part_time"), ADMIN)

@@ -82,6 +82,11 @@ def _vendor_doc(v: VendorIn, old: Optional[dict] = None, admin: Optional[dict] =
                              "verified_by": (was.get("verified_by") if was.get("status") == "verified" and verified else (admin or {}).get("name") if verified else None)}}
 
 
+class ServiceRate(BaseModel):
+    per_visit: float = Field(default=0, ge=0, le=100000)
+    per_unit: float = Field(default=0, ge=0, le=100000)
+
+
 class PartnerIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     mobile: str = Field(min_length=10, max_length=16)
@@ -96,6 +101,7 @@ class PartnerIn(BaseModel):
     engagement: Literal["full_time", "part_time"] = "full_time"  # humans: direct relationship with TezHelp
     pay_per_job: float = Field(default=0, ge=0, le=100000)          # part-time humans only: paid per completed job
     pay_by_category: Dict[str, float] = {}                          # optional different rate for a service category
+    pay_by_service: Dict[str, "ServiceRate"] = {}                   # part-time: per service, a rate per visit and a rate per unit
     salary_monthly: float = Field(default=0, ge=0, le=1_000_000)    # full-time humans: monthly salary, saved as a recurring expense (no GST)
     working_days: int = Field(default=26, ge=1, le=31)              # the month's working days; per-day rate = salary / this (26 = 4 days off)
     tds_pct: float = Field(default=0, ge=0, le=30)                  # optional TDS withheld from the salary
@@ -119,8 +125,17 @@ def _pp():
     return m
 
 
-def clean_pay(per_job, by_category, categories):
-    return _pp().clean_pay(per_job, by_category, categories)
+def clean_pay(per_job, by_category, categories, by_service=None, service_ids=None):
+    return _pp().clean_pay(per_job, by_category, categories, by_service, service_ids)
+
+
+async def _pay_doc(body) -> dict:
+    """Validate and clean a part-time partner's pay: at least a default rate or one service rate, services must be ones in the partner's categories."""
+    ids = {s["id"] async for s in db.services.find({"category": {"$in": list(body.categories)}}, {"id": 1})}
+    pay = clean_pay(body.pay_per_job, body.pay_by_category, body.categories, body.pay_by_service, ids)
+    if pay["per_job"] <= 0 and not pay["by_service"]:
+        raise HTTPException(400, "Set the pay for a part-time partner: a rate per job, or a per-visit / per-unit rate for their services")
+    return pay
 
 
 async def record_job_pay(b, partner):
@@ -158,7 +173,7 @@ def partner_card(u: dict) -> dict:
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []), "areas": pp.get("areas", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
-            "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}}, "salary": pp.get("salary"),
+            "engagement": pp.get("engagement", "full_time"), "pay": pp.get("pay") or {"per_job": 0, "by_category": {}, "by_service": {}}, "salary": pp.get("salary"),
             "language": pp.get("language") if pp.get("language") in LANGUAGES else None,        # None until they choose one
             "shows_earnings": pp.get("type", "human") == "human" and pp.get("engagement", "full_time") in ("part_time", "full_time"), "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
@@ -222,9 +237,7 @@ async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
     if body.type == "vendor":
         u["partner"].update({"categories": sorted({_slug(c) for c in body.categories if _slug(c)}), "vendor": _vendor_doc(body.vendor, None, admin)})
     elif body.engagement == "part_time":
-        if body.pay_per_job <= 0:
-            raise HTTPException(400, "Set the pay per job for a part-time partner")
-        u["partner"]["pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
+        u["partner"]["pay"] = await _pay_doc(body)
     else:                                                                # full-time human: on a monthly salary
         if body.salary_monthly <= 0:
             raise HTTPException(400, "Set the monthly salary for a full-time partner")
@@ -259,11 +272,9 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
     else:
         upd["partner.engagement"] = body.engagement
         if body.engagement == "part_time":
-            if body.pay_per_job <= 0:
-                raise HTTPException(400, "Set the pay per job for a part-time partner")
-            upd["partner.pay"] = clean_pay(body.pay_per_job, body.pay_by_category, body.categories)
+            upd["partner.pay"] = await _pay_doc(body)
         else:
-            upd["partner.pay"] = {"per_job": 0, "by_category": {}}          # full-time is on salary: no per-job pay (jobs already earned keep their pay)
+            upd["partner.pay"] = {"per_job": 0, "by_category": {}, "by_service": {}}          # full-time is on salary: no per-job pay (jobs already earned keep their pay)
             old = (u.get("partner") or {}).get("salary")
             if body.salary_monthly > 0:
                 upd["partner.salary"] = _sal().clean_salary(body.salary_monthly, body.working_days, body.tds_pct, (old or {}).get("start_date") or body.salary_start)

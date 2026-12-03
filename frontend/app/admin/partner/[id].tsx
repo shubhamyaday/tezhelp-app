@@ -25,19 +25,21 @@ export default function PartnerEditor() {
   const router = useRouter();
   const { id, type: typeParam } = useLocalSearchParams<{ id: string; type?: string }>();
   const isNew = id === "new";
-  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", pay_per_job: "", salary_monthly: "", working_days: "26", tds_pct: "", salary_start: "", pay_cat: {} as Record<string, string>, name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
+  const [f, setF] = useState<any>(isNew ? { type: typeParam === "vendor" ? "vendor" : "human", engagement: "full_time", pay_per_job: "", salary_monthly: "", working_days: "26", tds_pct: "", salary_start: "", pay_cat: {} as Record<string, string>, pay_svc: {} as Record<string, { per_visit: string; per_unit: string }>, name: "", mobile: "", pin: "", photo_url: "", categories: [], weekly: blankWeek(), leave: "", active: true, vendor: blankVendor() } : null);
   const [extraCat, setExtraCat] = useState("");
   const [jobs, setJobs] = useState<any[]>([]);
   const [cats, setCats] = useState<string[]>([]);
+  const [services, setServices] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const reload = () => api(`/admin/partners/${id}`).then((p) => setF((x: any) => ({ ...(x || {}), ...p, pin: "", active: p.status === "active", vendor: x?.vendor || blankVendor(), leave: x?.leave || "" }))).catch((e) => setError(e.message));
   useEffect(() => {
     api("/admin/partner-categories").then(setCats).catch(() => {});
+    api("/catalog/services").then(setServices).catch(() => {});
     if (!isNew) api(`/admin/partners/${id}`).then((p) => {
       const v = p.vendor ? { ...blankVendor(), ...p.vendor, areas: (p.vendor.service_areas || []).join(", "), years_in_business: String(p.vendor.years_in_business ?? 0), commission_pct: String(p.vendor.commission_pct ?? 15), checks: p.vendor.verification?.checks || {}, verification_notes: p.vendor.verification?.notes || "", verified: p.vendor.verification?.status === "verified" } : blankVendor();
-      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", salary_monthly: p.salary?.monthly ? String(p.salary.monthly) : "", working_days: String(p.salary?.working_days ?? 26), tds_pct: p.salary?.tds_pct ? String(p.salary.tds_pct) : "", salary_start: p.salary?.start_date || "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pin: "", leave: (p.leave_dates || []).join(", "), areas: (p.areas || []).join(", "), active: p.status === "active", vendor: v });
+      setF({ ...p, pay_per_job: p.pay?.per_job ? String(p.pay.per_job) : "", salary_monthly: p.salary?.monthly ? String(p.salary.monthly) : "", working_days: String(p.salary?.working_days ?? 26), tds_pct: p.salary?.tds_pct ? String(p.salary.tds_pct) : "", salary_start: p.salary?.start_date || "", pay_cat: Object.fromEntries(Object.entries(p.pay?.by_category || {}).map(([k, v]: any) => [k, String(v)])), pay_svc: Object.fromEntries(Object.entries(p.pay?.by_service || {}).map(([k, v]: any) => [k, { per_visit: v.per_visit ? String(v.per_visit) : "", per_unit: v.per_unit ? String(v.per_unit) : "" }])), pin: "", leave: (p.leave_dates || []).join(", "), areas: (p.areas || []).join(", "), active: p.status === "active", vendor: v });
       setJobs(p.jobs || []);
     }).catch((e) => setError(e.message));
   }, [id, isNew]);
@@ -69,7 +71,7 @@ export default function PartnerEditor() {
 
   const save = async () => {
     if (isNew && !/^\d{4}$/.test(f.pin)) return toast("Set a 4-digit login PIN", "error");
-    if (!isVendor && f.engagement === "part_time" && !(Number(f.pay_per_job) > 0)) return toast("Set the pay per job for a part-time partner", "error");
+    if (!isVendor && f.engagement === "part_time" && !(Number(f.pay_per_job) > 0) && !Object.values(f.pay_svc || {}).some((r: any) => Number(r.per_visit) > 0 || Number(r.per_unit) > 0)) return toast("Set the pay for a part-time partner: a rate per job, or a per-visit / per-unit rate for their services", "error");
     if (f.type === "human" && f.engagement === "full_time" && (isNew || f.salary) && !(Number(f.salary_monthly) > 0)) return toast("Enter the monthly salary for a full-time partner", "error");
     if (f.type === "human" && f.engagement === "full_time" && (Number(f.working_days) < 1 || Number(f.working_days) > 31)) return toast("Working days a month must be between 1 and 31", "error");
     if (!f.categories.length) return toast(isVendor ? "Add at least one service the vendor provides" : "Assign at least one service category", "error");
@@ -84,7 +86,8 @@ export default function PartnerEditor() {
         leave_dates: f.leave.split(",").map((s: string) => s.trim()).filter(Boolean), areas: (f.areas || "").split(",").map((s: string) => s.trim()).filter(Boolean), active: f.active, type: f.type, engagement: f.engagement, vendor,
         pay_per_job: f.engagement === "part_time" ? Number(f.pay_per_job) || 0 : 0,
         salary_monthly: f.engagement === "full_time" ? Number(f.salary_monthly) || 0 : 0, working_days: Number(f.working_days) || 26, tds_pct: Number(f.tds_pct) || 0, salary_start: isNew && /^\d{4}-\d{2}-\d{2}$/.test(f.salary_start) ? f.salary_start : null,
-        pay_by_category: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_cat || {}).filter(([c, v]: any) => f.categories.includes(c) && Number(v) > 0).map(([c, v]: any) => [c, Number(v)])) : {} };
+        pay_by_category: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_cat || {}).filter(([c, v]: any) => f.categories.includes(c) && Number(v) > 0).map(([c, v]: any) => [c, Number(v)])) : {},
+        pay_by_service: f.engagement === "part_time" ? Object.fromEntries(Object.entries(f.pay_svc || {}).filter(([sid, r]: any) => services.some((x) => x.id === sid && f.categories.includes(x.category)) && (Number(r.per_visit) > 0 || Number(r.per_unit) > 0)).map(([sid, r]: any) => [sid, { per_visit: Number(r.per_visit) || 0, per_unit: Number(r.per_unit) || 0 }])) : {} };
       await api(isNew ? "/admin/partners" : `/admin/partners/${id}`, { method: isNew ? "POST" : "PUT", body });
       toast(isNew ? (isVendor ? "Vendor added" : "Partner added") : "Saved");
       router.canGoBack() ? router.back() : router.replace("/admin");
@@ -108,10 +111,25 @@ export default function PartnerEditor() {
             </View>
             {f.engagement === "part_time" ? (
               <View style={{ gap: space.sm }} testID="partner-pay-fields">
-                <T v="caption" color={colors.muted}>Part-time partners are paid per completed job and can see their earnings in the app. Full-time partners are on a monthly salary and don't see earnings.</T>
-                <Input label="Pay per job ₹ (default)" value={f.pay_per_job} onChangeText={(v: string) => set("pay_per_job")(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" testID="partner-pay-per-job" />
-                {f.categories.length ? <T v="label" color={colors.muted}>DIFFERENT RATE FOR A SERVICE (optional)</T> : null}
-                {f.categories.map((c: string) => <Input key={c} label={`${c.replace(/_/g, " ")} ₹`} value={(f.pay_cat || {})[c] || ""} onChangeText={(v: string) => set("pay_cat")({ ...(f.pay_cat || {}), [c]: v.replace(/[^0-9.]/g, "") })} keyboardType="decimal-pad" />)}
+                <T v="caption" color={colors.muted}>Part-time partners are paid per completed job and can see their earnings in the app. Set what each service pays: a rate per visit plus a rate per unit (for example per bathroom). Full-time partners are on a monthly salary and earn the per-unit incentive set on each service.</T>
+                {services.filter((x) => f.categories.includes(x.category)).map((x) => {
+                  const r = (f.pay_svc || {})[x.id] || { per_visit: "", per_unit: "" };
+                  const setR = (k: string) => (v: string) => set("pay_svc")({ ...(f.pay_svc || {}), [x.id]: { ...r, [k]: v.replace(/[^0-9.]/g, "") } });
+                  const unit = String(x.unit_label || "unit").replace(/^per /, "");
+                  const visit = Number(r.per_visit) || 0, per = Number(r.per_unit) || 0;
+                  return (
+                    <View key={x.id} style={{ gap: 4 }} testID={`partner-pay-svc-${x.id}`}>
+                      <T weight="semibold">{x.name}</T>
+                      <View style={{ flexDirection: "row", gap: space.sm }}>
+                        <View style={{ flex: 1 }}><Input label="Per visit ₹" value={r.per_visit} onChangeText={setR("per_visit")} keyboardType="decimal-pad" testID={`partner-pay-visit-${x.id}`} /></View>
+                        <View style={{ flex: 1 }}><Input label={`Per ${unit} ₹`} value={r.per_unit} onChangeText={setR("per_unit")} keyboardType="decimal-pad" testID={`partner-pay-unit-${x.id}`} /></View>
+                      </View>
+                      {visit > 0 || per > 0 ? <T v="caption" color={colors.muted}>{`Example: 3 ${unit}s = ₹${(visit + per * 3).toLocaleString("en-IN")}`}</T> : null}
+                    </View>
+                  );
+                })}
+                {!f.categories.length ? <T v="caption" color={colors.muted}>Choose the service categories this partner covers to set pay for each service.</T> : null}
+                <Input label="Pay per job ₹ (used for any service without its own rate)" value={f.pay_per_job} onChangeText={(v: string) => set("pay_per_job")(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" testID="partner-pay-per-job" />
               </View>
             ) : null}
             {f.engagement === "full_time" && f.type === "human" ? (() => {

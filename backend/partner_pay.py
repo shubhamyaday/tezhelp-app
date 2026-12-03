@@ -1,6 +1,7 @@
 """Pay for human partners. Full-time partners are on a monthly salary and, on top of it, earn an incentive per unit on each completed job
 (for example 3 bathrooms at ₹50 a unit = ₹150): the admin sets the rate on the service, it is copied onto the booking, and it is paid out here like job pay.
-Part-time partners are paid per completed job: a default rate, with an optional rate per service category. The rate is copied onto the job when it is
+Part-time partners are paid per completed job. Pay can be set per service as a rate per visit plus a rate per unit (a bathroom, a room), which wins over a
+rate per service category, which wins over the default rate per job. The rate is copied onto the job when it is
 completed, so changing a rate later never changes what was already earned. Admin records each payout with a reference, like vendor payouts."""
 from typing import Optional
 
@@ -38,17 +39,30 @@ def job_units(b: dict) -> int:
     return sum(int(l.get("qty") or 0) for l in (b.get("lines") or []) if l.get("kind") in ("service", "extra_units"))
 
 
-def rate_for(u: dict, category: Optional[str]) -> tuple[float, str]:
+def rate_for(u: dict, category: Optional[str], service_id: Optional[str] = None, units: int = 1) -> tuple[float, str, dict]:
+    """What a part-time partner earns for one job: the service's own rates (per visit + per unit x units), else the category rate, else the default."""
     pay = (u.get("partner") or {}).get("pay") or {}
+    sv = (pay.get("by_service") or {}).get(service_id or "")
+    if sv and (float(sv.get("per_visit") or 0) > 0 or float(sv.get("per_unit") or 0) > 0):
+        per_visit, per_unit = float(sv.get("per_visit") or 0), float(sv.get("per_unit") or 0)
+        return round(per_visit + per_unit * max(1, units), 2), "service", {"per_visit": per_visit, "per_unit": per_unit, "units": max(1, units)}
     by = pay.get("by_category") or {}
     if category and float(by.get(category) or 0) > 0:
-        return float(by[category]), "category"
-    return float(pay.get("per_job") or 0), "default"
+        return float(by[category]), "category", {}
+    return float(pay.get("per_job") or 0), "default", {}
 
 
-def clean_pay(per_job: float, by_category: dict, categories: list) -> dict:
-    """Only rates for categories the partner actually covers, and only positive ones."""
-    return {"per_job": round(float(per_job or 0), 2), "by_category": {c: round(float(v), 2) for c, v in (by_category or {}).items() if c in categories and float(v or 0) > 0}}
+def clean_pay(per_job: float, by_category: dict, categories: list, by_service: Optional[dict] = None, service_ids: Optional[set] = None) -> dict:
+    """Only rates for categories the partner actually covers, and only positive ones. Service rates keep only services that exist (when given) and non-zero rates."""
+    out = {"per_job": round(float(per_job or 0), 2), "by_category": {c: round(float(v), 2) for c, v in (by_category or {}).items() if c in categories and float(v or 0) > 0}}
+    svc = {}
+    for sid, r in (by_service or {}).items():
+        r = r if isinstance(r, dict) else r.model_dump()
+        pv, pu = round(float(r.get("per_visit") or 0), 2), round(float(r.get("per_unit") or 0), 2)
+        if (pv > 0 or pu > 0) and (service_ids is None or sid in service_ids):
+            svc[sid] = {"per_visit": pv, "per_unit": pu}
+    out["by_service"] = svc
+    return out
 
 
 async def record_job_pay(b: dict, partner: dict) -> None:
@@ -57,8 +71,7 @@ async def record_job_pay(b: dict, partner: dict) -> None:
         return
     if is_part_time(partner):
         svc = await db.services.find_one({"id": b.get("service_id")}, {"category": 1}) or {}
-        amount, source = rate_for(partner, svc.get("category"))
-        extra = {}
+        amount, source, extra = rate_for(partner, svc.get("category"), b.get("service_id"), job_units(b))
     elif is_full_time(partner):
         per_unit = b.get("incentive_per_unit")
         if per_unit is None:                                  # booked before the rate was copied onto bookings
@@ -79,7 +92,7 @@ def _row(b: dict, processing: set) -> dict:
     state = ("processing" if p.get("payout_id") in processing else "paid") if claimed else "due"
     return {"booking_id": b["id"], "code": b.get("code"), "service_name": b.get("service_name"), "date": b.get("date"), "amount": p["amount"], "paid": state == "paid", "state": state,
             "paid_at": p.get("paid_at"), "payout_id": p.get("payout_id"), "adjusted": bool(p.get("note")),
-            "source": p.get("source"), "units": p.get("units"), "per_unit": p.get("per_unit")}
+            "source": p.get("source"), "units": p.get("units"), "per_unit": p.get("per_unit"), "per_visit": p.get("per_visit")}
 
 
 async def ledger(pid: str) -> dict:

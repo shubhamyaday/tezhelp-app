@@ -35,7 +35,7 @@ export default function PartnerEarnings({ incentive = false }: { incentive?: boo
       {open ? (
         <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
           {d.adjustments.map((a: any) => <Row key={a.id} label={a.reason} value={money(a.amount)} />)}
-          {d.jobs.length ? d.jobs.slice(0, 30).map((j: any) => <Row key={j.booking_id} label={`${j.service_name}${j.source === "incentive" && j.units ? ` · ${j.units} × ${money(j.per_unit)}` : ""} · ${fmtDate(j.date)}${j.state === "paid" ? ` · ${t("paid")}` : j.state === "processing" ? ` · ${t("processing")}` : ""}`} value={money(j.amount)} />) : <T v="small" color={colors.muted}>{t("Completed jobs will show here with your pay for each.")}</T>}
+          {d.jobs.length ? d.jobs.slice(0, 30).map((j: any) => <Row key={j.booking_id} label={`${j.service_name}${(j.source === "incentive" || j.source === "service") && j.units ? ` · ${[j.per_visit > 0 ? money(j.per_visit) : "", j.per_unit > 0 ? `${j.units} × ${money(j.per_unit)}` : ""].filter(Boolean).join(" + ")}` : ""} · ${fmtDate(j.date)}${j.state === "paid" ? ` · ${t("paid")}` : j.state === "processing" ? ` · ${t("processing")}` : ""}`} value={money(j.amount)} />) : <T v="small" color={colors.muted}>{t("Completed jobs will show here with your pay for each.")}</T>}
           {d.payouts.length ? <T v="h3" style={{ marginTop: space.sm }}>{t("Payments")}</T> : null}
           {d.payouts.map((p: any) => <Row key={p.id} label={p.status === "processing" ? `${fmtDate(p.started_at.slice(0, 10))} · ${p.method.toUpperCase()} · ${t("processing")}` : `${fmtDate(p.paid_at.slice(0, 10))} · ${p.method.toUpperCase()} · ${p.reference}`} value={money(p.amount)} />)}
         </View>
