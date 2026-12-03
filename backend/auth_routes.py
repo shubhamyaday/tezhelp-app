@@ -74,6 +74,8 @@ async def login(body: LoginIn, request: Request):
     rate_limit(request, f"login:{(user or {}).get('id') or body.identifier.strip().lower()}", 20, 900)
     if user and user["status"] == "pending_activation":
         raise HTTPException(403, "ACTIVATION_REQUIRED")
+    if user and user["status"] == "banned":
+        raise HTTPException(403, "This account has been suspended. Please contact TezHelp support.")
     if user and user["status"] == "inactive":
         raise HTTPException(403, "This account is inactive. Please contact TezHelp support.")
     if user and pin_failures(request, user["id"]) >= 5:
@@ -228,8 +230,8 @@ async def google_auth(body: GoogleIn, request: Request):
         raise HTTPException(401, "Google did not share an email address")
     user = await db.users.find_one({"email": email})
     if user:
-        if user["status"] == "inactive":
-            raise HTTPException(403, "This account is inactive. Please contact TezHelp support.")
+        if user["status"] in ("inactive", "banned"):
+            raise HTTPException(403, "This account is not active. Please contact TezHelp support.")
         upd = {"google_linked": True, "email_verified": True, "last_login_at": now_iso()}
         if user["status"] == "pending_activation":
             # Google proves ownership of the email the admin registered; account becomes active, PIN set later.
@@ -258,8 +260,8 @@ async def set_pin(body: SetPinIn, request: Request):
     if not user or not user.get("access_code_hash") or user.get("access_code_expires", "") < now_iso() \
             or user.get("access_code_attempts", 0) >= 5:
         raise bad
-    if user["status"] == "inactive":
-        raise HTTPException(403, "This account is inactive. Please contact TezHelp support.")
+    if user["status"] in ("inactive", "banned"):
+        raise HTTPException(403, "This account is not active. Please contact TezHelp support.")
     if not check_pin(body.code, user["access_code_hash"]):
         await db.users.update_one({"id": user["id"]}, {"$inc": {"access_code_attempts": 1}})
         raise bad

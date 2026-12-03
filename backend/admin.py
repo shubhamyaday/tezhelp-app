@@ -543,7 +543,7 @@ async def admin_update_booking(bid: str, body: AdminBookingUpdate, admin: dict =
         pid = body.assigned_to.strip()
         if (upd.get("status") or b["status"]) != "confirmed":
             raise HTTPException(400, "Partners can be changed only on confirmed bookings that haven't started")
-        partner = await db.users.find_one({"id": pid, "role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}}, {"_id": 0}) if pid else None
+        partner = await db.users.find_one({"id": pid, "role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}}, {"_id": 0}) if pid else None
         if pid and not partner:
             raise HTTPException(400, "Choose an active service partner")
         upd.update({"assigned_to": pid, "assigned_name": partner["name"] if partner else "", "progress": "assigned" if partner else "",

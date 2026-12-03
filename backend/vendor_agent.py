@@ -272,7 +272,7 @@ async def _execute(d: dict, approver: str, message: Optional[str]) -> str:
         return "Customer told their quotes are ready"
     if a["type"] == "assign_partner":
         b = await db.bookings.find_one({"id": a["booking_id"]}, {"_id": 0})
-        p = await db.users.find_one({"id": a["partner_id"], "role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}})
+        p = await db.users.find_one({"id": a["partner_id"], "role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}})
         if not b or not p:
             raise HTTPException(409, "That booking or partner is no longer available")
         ok = await PT.assign(b, p, who, expect_old=a["expect_old"])

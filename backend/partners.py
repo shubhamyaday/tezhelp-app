@@ -118,7 +118,7 @@ def partner_card(u: dict) -> dict:
     return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u.get("status"), "photo_url": pp.get("photo_url", ""),
             "categories": pp.get("categories", []), "weekly": pp.get("weekly") or DEFAULT_WEEK, "leave_dates": pp.get("leave_dates", []),
             "online": pp.get("online", True), "created_at": u.get("created_at"), "type": pp.get("type", "human"),
-            "engagement": pp.get("engagement", "full_time"), "vendor": pp.get("vendor")}
+            "engagement": pp.get("engagement", "full_time"), "vendor": pp.get("vendor"), "vendor_id": pp.get("vendor_id"), "ban": pp.get("ban")}
 
 
 # ------------------------------------------------------------------ admin
@@ -127,10 +127,10 @@ async def list_partners(type: str = "", admin: dict = Depends(admin_only)):
     today = today_ist().isoformat()
     out = []
     q = {"role": "partner"}
-    if type == "vendor":
-        q["partner.type"] = "vendor"
+    if type in ("vendor", "crew"):
+        q["partner.type"] = type
     elif type == "human":
-        q["partner.type"] = {"$ne": "vendor"}
+        q["partner.type"] = {"$nin": ["vendor", "crew"]}
     async for u in db.users.find(q, PUBLIC).sort("name", 1):
         c = partner_card(u)
         if c["type"] == "vendor":
@@ -163,6 +163,8 @@ async def create_partner(body: PartnerIn, admin: dict = Depends(admin_only)):
     if body.type == "vendor" and not (body.vendor and body.vendor.business_name.strip()):
         raise HTTPException(400, "Enter the vendor's business name")
     mobile = normalize_mobile(body.mobile)
+    if await db.blacklist.find_one({"mobile": mobile}):
+        raise HTTPException(403, "This number is blacklisted. Remove it from the blacklist before adding it again.")
     if await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "Someone already uses this mobile number")
     u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "pin_hash": hash_pin(body.pin), "role": "partner",
@@ -181,6 +183,8 @@ async def update_partner(pid: str, body: PartnerIn, admin: dict = Depends(admin_
     u = await db.users.find_one({"id": pid, "role": "partner"})
     if not u:
         raise HTTPException(404, "Partner not found")
+    if u["status"] == "banned":
+        raise HTTPException(409, "This partner is banned. Restore them first.")
     mobile = normalize_mobile(body.mobile)
     if mobile != u["mobile"] and await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "Someone already uses this mobile number")
@@ -216,7 +220,7 @@ async def booking_partners(bid: str, admin: dict = Depends(admin_only)):
         raise HTTPException(404, "Booking not found")
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
     free = {p["id"] for p in await free_partners(svc, b["date"], b["slot"], bid)}
-    out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active", "partner.type": {"$ne": "vendor"}}, PUBLIC)]
+    out = [partner_card(u) | {"free": u["id"] in free} async for u in db.users.find({"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}}, PUBLIC)]
     out.sort(key=lambda p: (svc.get("category") not in p["categories"], not p["free"], p["name"]))
     return out
 
