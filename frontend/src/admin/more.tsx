@@ -197,6 +197,7 @@ export function TezSection({ tick }: P) {
         slot_times: f.slot_times.split(",").map((x: string) => x.trim()).filter(Boolean),
         blocked_dates: f.blocked_dates.split(",").map((x: string) => x.trim()).filter(Boolean),
         knowledge: f.knowledge.split("\n").filter((l: string) => l.includes("|")).map((l: string) => ({ q: l.split("|")[0].trim(), a: l.split("|").slice(1).join("|").trim() })),
+        travel_buffer_mins: Number(f.travel_buffer_mins) || 0, sell_target_pct: Number(f.sell_target_pct) || 100,
         slot_capacity: Number(f.slot_capacity) || 1, booking_days_ahead: Number(f.booking_days_ahead) || 7, min_lead_hours: Number(f.min_lead_hours) || 0,
         cancel_cutoff_hours: Number(f.cancel_cutoff_hours) || 0, reschedule_cutoff_hours: Number(f.reschedule_cutoff_hours) || 0,
         platform_fee: Number(f.platform_fee) || 0, platform_fee_gst_rate: Number(f.platform_fee_gst_rate) || 0,
@@ -267,6 +268,11 @@ export function TezSection({ tick }: P) {
           <View style={{ flex: 1 }}><Input label="Bookings per slot" value={String(f.slot_capacity)} onChangeText={set("slot_capacity")} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><Input label="Days bookable ahead" value={String(f.booking_days_ahead)} onChangeText={set("booking_days_ahead")} keyboardType="number-pad" /></View>
         </View>
+        <View style={{ flexDirection: "row", gap: space.sm }} testID="admin-settings-capacity">
+          <View style={{ flex: 1 }}><Input label="Travel gap after each job (min)" value={String(f.travel_buffer_mins ?? 30)} onChangeText={set("travel_buffer_mins")} keyboardType="number-pad" /></View>
+          <View style={{ flex: 1 }}><Input label="Sell up to (% of partner time)" value={String(f.sell_target_pct ?? 80)} onChangeText={set("sell_target_pct")} keyboardType="number-pad" /></View>
+        </View>
+        <T v="caption" color={colors.muted}>With partners set up, slots come from real partner time. The gap keeps travel between jobs, and the % keeps the rest of each day free for overruns, no-shows and same-day changes. 100 sells everything.</T>
         <View style={{ flexDirection: "row", gap: space.sm }}>
           <View style={{ flex: 1 }}><Input label="Min lead (hours)" value={String(f.min_lead_hours)} onChangeText={set("min_lead_hours")} keyboardType="number-pad" /></View>
           <View style={{ flex: 1 }}><Input label="Cancel cut-off (h)" value={String(f.cancel_cutoff_hours)} onChangeText={set("cancel_cutoff_hours")} keyboardType="number-pad" /></View>

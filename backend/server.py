@@ -405,7 +405,8 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
     if existing:
         return await booking_with_payment(existing, user)
     q = await build_quote(user, body)
-    if not await slot_is_free(await db.services.find_one({"id": body.service_id}, {"_id": 0}), body.date, body.slot):
+    svc = await db.services.find_one({"id": body.service_id}, {"_id": 0})
+    if not await slot_is_free(svc, body.date, body.slot):
         raise HTTPException(409, "That slot was just taken. Please pick another time.")
     paid_needed = q["total"] > 0
     if paid_needed:
@@ -426,7 +427,7 @@ async def create_booking(body: BookingIn, user: dict = Depends(current_user)):
         await link_occurrence(user, body.series_id, body.date)
         b["series_id"] = body.series_id
     try:
-        await db.bookings.insert_one(b)
+        await insert_reserved(b, svc)                  # holds a specific partner for the slot, so a paid booking always has someone
     except DuplicateKeyError:
         b = await db.bookings.find_one({"idempotency_key": body.idempotency_key}, {"_id": 0})
         return await booking_with_payment(b, user)

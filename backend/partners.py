@@ -327,16 +327,38 @@ async def recheck_assignment(bid: str) -> None:
             await notify(old, "booking_update", "Job rescheduled", f"{b['service_name']} is now on {b['date']} at {b['slot']}", "/partner")
             return
         await notify(old, "booking_update", "Job reassigned", f"{b['service_name']} ({b['code']}) was moved to a time you're not available, so it was reassigned.", "/partner")
-    await assign(b, await pick_partner(svc, b["date"], b["slot"], bid), "auto after reschedule")
+    p = await pick_partner(svc, b["date"], b["slot"], bid)
+    await assign(b, p, "auto after reschedule")
+    if not p:
+        await db.bookings.update_one({"id": bid}, {"$set": {"needs_admin": True, "needs_admin_reason": "Rescheduled, but no partner is free at the new time. Assign one or move the booking"}})
 
 
 async def auto_assign(b: dict) -> None:
-    if b.get("assigned_to"):
-        return
+    """On confirmation: a booking that already holds a partner (reserved when it was made) hands the job to them; otherwise find one now."""
     svc = await db.services.find_one({"id": b["service_id"]}, {"_id": 0}) or {}
-    p = await pick_partner(svc, b["date"], b["slot"], b["id"])
+    if b.get("assigned_to"):
+        if not b.get("reserved"):
+            return
+        u = await db.users.find_one({"id": b["assigned_to"]}, {"_id": 0, "pin_hash": 0})
+        pp = (u or {}).get("partner") or {}
+        if u and u.get("status") == "active" and b["date"] not in (pp.get("leave_dates") or []):
+            res = await db.bookings.update_one({"id": b["id"], "reserved": True},
+                                               {"$set": {"progress": "assigned", "partner_ack": {"status": "pending", "asked_at": now_iso()}, "needs_admin": False},
+                                                "$unset": {"reserved": ""}, "$push": {"history": {"at": now_iso(), "event": f"assigned to {u['name']} (held at booking)"}}})
+            if res.modified_count:
+                await notify(u["id"], "booking_update", "New job assigned",
+                             f"{b['service_name']} on {b['date']} at {b['slot']} · {b.get('household_snapshot', {}).get('locality', '')}. Please accept it.", "/partner")
+            return
+        lost = b["assigned_to"]                                   # they left between the hold and the payment: find someone else
+        await db.bookings.update_one({"id": b["id"]}, {"$set": {"assigned_to": "", "assigned_name": "", "assigned_photo": "", "progress": ""}, "$unset": {"reserved": ""}})
+        b = {**b, "assigned_to": ""}
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"], {lost})
+    else:
+        p = await pick_partner(svc, b["date"], b["slot"], b["id"])
     if p:
         await assign(b, p, "auto")
+    else:                                                          # paid but nobody free: tell the admin now, not on the day
+        await db.bookings.update_one({"id": b["id"], "assigned_to": ""}, {"$set": {"needs_admin": True, "needs_admin_reason": "Confirmed, but no partner was free. Assign one or move the booking"}})
 
 
 # ------------------------------------------------------------------ partner app

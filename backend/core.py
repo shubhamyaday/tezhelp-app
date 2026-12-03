@@ -1,10 +1,12 @@
 """Shared core: db, security, pricing, availability, entitlements, notifications."""
+import asyncio
 import logging
 import os
 import re
 import time
 import uuid
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -15,6 +17,7 @@ import razorpay
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.errors import DuplicateKeyError
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -162,6 +165,8 @@ DEFAULT_SETTINGS = {
     "id": "global",
     "slot_times": ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"],
     "slot_capacity": 3,
+    "travel_buffer_mins": 30,       # gap kept after every job for travel and overruns; a partner can't be booked into it
+    "sell_target_pct": 80,          # most of a category's working time that is sold in a day; the rest stays free for overruns, no-shows and same-day changes
     "booking_days_ahead": 14,
     "min_lead_hours": 3,
     "blocked_dates": [],
@@ -248,7 +253,7 @@ def active_booking_filter() -> dict:
 async def expire_stale_pending() -> None:
     cutoff = (now() - timedelta(minutes=PENDING_HOLD_MINUTES)).isoformat()
     await db.bookings.update_many({"status": "pending_payment", "created_at": {"$lt": cutoff}},
-                                  {"$set": {"status": "expired", "payment_status": "expired"}})
+                                  {"$set": {"status": "expired", "payment_status": "expired", "assigned_to": "", "assigned_name": "", "reserved": False}})
 
 
 def _mins(t: str) -> int:
@@ -269,9 +274,33 @@ async def category_partners(category: str) -> list[dict]:
     return await db.users.find({"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor", "crew"]}, "partner.categories": category}, {"_id": 0, "pin_hash": 0}).to_list(500)
 
 
-def _overlaps(b: dict, t: str, duration: int) -> bool:
+def _overlaps(b: dict, t: str, duration: int, buf: int = 0) -> bool:
+    """Two visits clash when they overlap, counting the travel buffer after each one."""
     s = _mins(b["slot"])
-    return s < _mins(t) + duration and _mins(t) < s + int(b.get("duration_mins") or 60)
+    return s < _mins(t) + duration + buf and _mins(t) < s + int(b.get("duration_mins") or 60) + buf
+
+
+def _buffer(s: dict) -> int:
+    try:
+        return max(0, min(240, int(s.get("travel_buffer_mins") or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _target(s: dict) -> int:
+    try:
+        return max(10, min(100, int(s.get("sell_target_pct") if s.get("sell_target_pct") is not None else 100)))
+    except (TypeError, ValueError):
+        return 100
+
+
+def day_minutes(p: dict, ds: str) -> int:
+    """Minutes this partner is working on that date (0 when off, on leave or offline)."""
+    pp = p.get("partner") or {}
+    if not pp.get("online", True) or ds in (pp.get("leave_dates") or []):
+        return 0
+    wk = (pp.get("weekly") or {}).get(str(date.fromisoformat(ds).weekday())) or {}
+    return max(0, _mins(wk.get("end", "18:00")) - _mins(wk.get("start", "09:00"))) if wk.get("on") else 0
 
 
 async def availability(service: dict, days: int | None = None) -> list[dict]:
@@ -280,6 +309,7 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
     lead = int(service.get("min_lead_hours") or s["min_lead_hours"])
     cap = int(service.get("slot_capacity") or s["slot_capacity"])
     duration = int(service.get("duration_mins") or 60)
+    buf, target = _buffer(s), _target(s)
     blocked = set(s.get("blocked_dates") or []) | set(service.get("blocked_dates") or [])
     allowed_days = service.get("available_weekdays") or [0, 1, 2, 3, 4, 5, 6]
     start = today_ist()
@@ -300,6 +330,11 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
         if ds in blocked or d.weekday() not in allowed_days:
             continue
         slots = []
+        day_cap = sum(day_minutes(p, ds) for p in pool)                  # everything this category can do that day
+        day_booked = sum(int(b.get("duration_mins") or 60) + buf for b in by_date[ds]
+                         if b.get("assigned_to") in pool_ids or (not b.get("assigned_to") and b.get("service_id") in same_cat))
+        # keep part of the day unsold: always allow at least one more visit so a small team is never closed outright
+        sellable = max(day_cap * target / 100, duration + buf) if pool else 0
         for t in s["slot_times"]:
             hh, mm = map(int, t.split(":"))
             dt = datetime(d.year, d.month, d.day, hh, mm, tzinfo=IST)
@@ -307,10 +342,12 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
                 continue
             if pool:
                 free = [p for p in pool if partner_works(p, ds, t, duration)
-                        and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration) for b in by_date[ds])]
+                        and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in by_date[ds])]
                 # unassigned jobs of this category in the same window still need one of these partners
-                waiting = sum(1 for b in by_date[ds] if b.get("service_id") in same_cat and b.get("assigned_to") not in pool_ids and _overlaps(b, t, duration))
+                waiting = sum(1 for b in by_date[ds] if b.get("service_id") in same_cat and b.get("assigned_to") not in pool_ids and _overlaps(b, t, duration, buf))
                 left = len(free) - waiting
+                if target < 100 and day_booked + duration + buf > sellable:
+                    left = 0                                              # the day has reached its sell target
             else:
                 left = cap - sum(1 for b in by_date[ds] if b["slot"] == t)
             if left > 0:
@@ -323,12 +360,66 @@ async def availability(service: dict, days: int | None = None) -> list[dict]:
 async def pick_partner(service: dict, ds: str, t: str, exclude_booking: str = "", skip: set | None = None) -> dict | None:
     """Free partner for this category and window with the fewest jobs that day."""
     duration = int(service.get("duration_mins") or 60)
-    day = [b async for b in db.bookings.find({"date": ds, "id": {"$ne": exclude_booking}, "status": {"$in": ["confirmed", "in_progress"]}},
+    buf = _buffer(await get_settings())
+    # unpaid holds count too: a partner reserved for a customer who is still paying is not free
+    day = [b async for b in db.bookings.find({"date": ds, "id": {"$ne": exclude_booking}, **active_booking_filter()},
                                              {"_id": 0, "slot": 1, "duration_mins": 1, "assigned_to": 1})]
     free = [p for p in await category_partners(service.get("category") or "") if partner_works(p, ds, t, duration)
-            and p["id"] not in (skip or set()) and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration) for b in day)]
+            and p["id"] not in (skip or set()) and not any(b.get("assigned_to") == p["id"] and _overlaps(b, t, duration, buf) for b in day)]
     free.sort(key=lambda p: sum(1 for b in day if b.get("assigned_to") == p["id"]))
     return free[0] if free else None
+
+
+async def partner_is_free(p: dict, ds: str, t: str, duration: int, exclude_booking: str = "") -> bool:
+    """Final check for one partner, run while holding their lock: still working then, and nothing already booked in that window."""
+    if not partner_works(p, ds, t, duration):
+        return False
+    buf = _buffer(await get_settings())
+    async for b in db.bookings.find({"date": ds, "assigned_to": p["id"], "id": {"$ne": exclude_booking}, **active_booking_filter()}, {"_id": 0, "slot": 1, "duration_mins": 1}):
+        if _overlaps(b, t, duration, buf):
+            return False
+    return True
+
+
+@asynccontextmanager
+async def partner_lock(pid: str, ds: str, wait: float = 2.0):
+    """A short lock on one partner's day, so two customers can't be given the same partner at the same moment. Yields whether it was obtained.
+    It lives in the database (a document with a unique id), so it holds across several server processes; one left behind by a crash expires after 30 seconds."""
+    key, got, end = f"{pid}:{ds}", False, time.monotonic() + wait
+    while True:
+        await db.slot_locks.delete_many({"_id": key, "at": {"$lt": (now() - timedelta(seconds=30)).isoformat()}})
+        try:
+            await db.slot_locks.insert_one({"_id": key, "at": now_iso()})
+            got = True
+            break
+        except DuplicateKeyError:
+            if time.monotonic() >= end:
+                break
+            await asyncio.sleep(0.05)
+    try:
+        yield got
+    finally:
+        if got:
+            await db.slot_locks.delete_one({"_id": key})
+
+
+async def insert_reserved(b: dict, svc: dict) -> None:
+    """Insert a new booking that already holds a specific partner, so a paid booking always has someone to do it. Raises 409 when no partner can
+    be held for that time. Where the category has no partners set up yet there is nothing to hold and the booking is inserted as before."""
+    if not await category_partners(svc.get("category") or ""):
+        await db.bookings.insert_one(b)
+        return
+    skip: set = set()
+    while True:
+        p = await pick_partner(svc, b["date"], b["slot"], "", skip)
+        if not p:
+            raise HTTPException(409, "That slot was just taken. Please pick another time.")
+        async with partner_lock(p["id"], b["date"]) as got:
+            if got and await partner_is_free(p, b["date"], b["slot"], int(b.get("duration_mins") or 60)):
+                b.update({"assigned_to": p["id"], "assigned_name": p["name"], "assigned_photo": (p.get("partner") or {}).get("photo_url", ""), "reserved": True})
+                await db.bookings.insert_one(b)       # a duplicate-key error here is the caller's idempotency case; the lock is released either way
+                return
+        skip.add(p["id"])
 
 
 async def slot_is_free(service: dict, ds: str, slot: str, exclude_booking: str | None = None) -> bool:

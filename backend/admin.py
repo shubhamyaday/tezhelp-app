@@ -643,6 +643,13 @@ async def settings_put(body: dict, admin: dict = A):
                 assert 0 <= data[k] <= 5000
             except (TypeError, ValueError, AssertionError):
                 raise HTTPException(400, f"Invalid value for {k}")
+    for k, lo, hi in (("travel_buffer_mins", 0, 240), ("sell_target_pct", 10, 100)):
+        if k in data:
+            try:
+                data[k] = int(data[k])
+                assert lo <= data[k] <= hi
+            except (TypeError, ValueError, AssertionError):
+                raise HTTPException(400, f"{k.replace('_', ' ').capitalize()} must be between {lo} and {hi}")
     if "slot_times" in data:
         import re as _re
         if not all(_re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in data["slot_times"]):
