@@ -776,6 +776,7 @@ try:
     from backend.vendors import vendors_router
     from backend.vendor_ops import ops_router, vendor_job_loop
     from backend.vendor_agent import agent_router, agent_loop
+    from backend.ops_center import center_router
     from backend.vendor_calendar import cal_router
     from backend.vendor_chat import chat_router
     from backend.partner_ops import pjobs_router, partner_job_loop
@@ -788,6 +789,7 @@ except ModuleNotFoundError:
     from vendors import vendors_router
     from vendor_ops import ops_router, vendor_job_loop
     from vendor_agent import agent_router, agent_loop
+    from ops_center import center_router
     from vendor_calendar import cal_router
     from vendor_chat import chat_router
     from partner_ops import pjobs_router, partner_job_loop
@@ -856,6 +858,7 @@ app.include_router(cost_router)
 app.include_router(vendors_router)
 app.include_router(ops_router)
 app.include_router(agent_router)
+app.include_router(center_router)
 app.include_router(pjobs_router)
 app.include_router(push_router)
 app.include_router(money_router)

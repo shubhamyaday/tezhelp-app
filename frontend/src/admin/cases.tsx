@@ -52,7 +52,7 @@ function CrewExtras({ l, reload }: { l: any; reload: () => void }) {
   );
 }
 
-function CaseDetail({ id }: { id: string }) {
+export function CaseDetail({ id }: { id: string }) {
   const { colors } = useTheme();
   const d = useLoad<any>(`/admin/cases/${id}`, [id]);
   const [reason, setReason] = useState("");

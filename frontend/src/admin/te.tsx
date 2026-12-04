@@ -66,7 +66,7 @@ function VendorQuotes({ rid, onAwarded }: { rid: string; onAwarded: (a: any) => 
   );
 }
 
-function Detail({ id, onBack }: { id: string; onBack: () => void }) {
+export function Detail({ id, onBack }: { id: string; onBack?: () => void }) {
   const { colors } = useTheme();
   const d = useLoad<any>(`/admin/te/requests/${id}`, [id]);
   const [owner, setOwner] = useState("");
@@ -98,7 +98,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
 
   return (
     <View style={{ gap: space.md }}>
-      <Button small variant="ghost" icon="chevron-left" title="Queue" onPress={onBack} testID="admin-te-back" style={{ alignSelf: "flex-start" }} />
+      {onBack ? <Button small variant="ghost" icon="chevron-left" title="Queue" onPress={onBack} testID="admin-te-back" style={{ alignSelf: "flex-start" }} /> : null}
       <Card style={{ gap: 4 }} testID="admin-te-detail">
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
           <T v="h3" style={{ flex: 1 }}>{prettyCategory(r.subcategory || r.category)}</T>

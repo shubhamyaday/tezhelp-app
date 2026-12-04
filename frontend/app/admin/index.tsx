@@ -7,6 +7,7 @@ import { useAuth } from "@/src/auth";
 import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { ImportSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
+import { OpsSection } from "@/src/admin/ops";
 import { TeSection } from "@/src/admin/te";
 import { CasesSection } from "@/src/admin/cases";
 import { MemberVisitsSection, RegularBookingsSection } from "@/src/admin/visits";
@@ -18,14 +19,14 @@ import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["overview", "visits", "bookings", "customers", "partners", "homes", "te", "cases", "reports"]],
+  ["Operate", ["ops", "overview", "visits", "bookings", "customers", "partners", "homes", "te", "cases", "reports"]],
   ["Money", ["revenue", "payouts", "memberships", "reviews"]],
   ["Setup", ["catalog", "import", "tez"]],
 ];
 
 const SECTIONS = [
-  ["overview", "Overview"], ["visits", "Member visits"], ["revenue", "Revenue"], ["bookings", "Regular bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests"], ["cases", "Vendor jobs"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
+  ["ops", "Operations"], ["overview", "Overview"], ["visits", "Member visits"], ["revenue", "Revenue"], ["bookings", "Regular bookings"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests (all)"], ["cases", "Vendor jobs (all)"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
 export default function Admin() {
@@ -34,7 +35,7 @@ export default function Admin() {
   const router = useRouter();
   const { user, ready, signOut } = useAuth();
   const wide = useWide();
-  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("overview");
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("ops");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => setTick((t) => t + 1), []));
@@ -52,6 +53,7 @@ export default function Admin() {
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}
     >
       {wide ? <T v="h1">{label(section)}</T> : null}
+      {section === "ops" ? <OpsSection {...props} /> : null}
       {section === "overview" ? <Overview {...props} /> : null}
       {section === "revenue" ? <RevenueSection {...props} /> : null}
       {section === "partners" ? <PartnersSection {...props} /> : null}
