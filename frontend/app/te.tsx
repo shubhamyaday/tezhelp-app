@@ -167,6 +167,7 @@ export default function Tez() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       {header}
+      <View style={{ flex: 1, width: "100%", maxWidth: 680, alignSelf: "center" }}>
       <FlatList
         ref={list}
         testID="te-chat-list"
@@ -218,7 +219,7 @@ export default function Tez() {
             <View style={{ marginTop: firstInGroup ? space.sm : 0, gap: space.sm }}>
               <View style={{ flexDirection: "row", justifyContent: mine ? "flex-end" : "flex-start", alignItems: "flex-end", gap: 8 }}>
                 {!mine ? (lastInGroup ? <TezBadge size={28} /> : <View style={{ width: 28 }} />) : null}
-                <View style={{ maxWidth: "84%" }}>
+                <View style={{ maxWidth: "82%", flexShrink: 1 }}>
                   <View style={[bubble, mine ? { backgroundColor: colors.brandPrimary } : [{ backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border }, softShadow]]}>
                     {item.photo ? <Image source={{ uri: item.photo }} style={{ width: 200, height: 160, borderRadius: radius.md, marginBottom: item.text ? space.sm : 0 }} accessibilityLabel="Photo you sent" /> : null}
                     {mine ? <T color={colors.onBrandPrimary} style={{ lineHeight: 22 }}>{item.text}</T> : <RichText text={item.text} color={colors.onSurface} />}
@@ -232,7 +233,7 @@ export default function Tez() {
                   <T v="small" weight="bold" color={colors.error}>Not sent. Tap to retry</T>
                 </Pressable>
               ) : null}
-              <View style={{ paddingLeft: mine ? 0 : 36, gap: space.sm }}>
+              <View style={{ paddingLeft: mine ? 0 : 36, gap: space.sm, maxWidth: 440 }}>
                 {(item.requests || []).map((r) => <TeRequestCard key={r.request_id} request={r} />)}
                 {(item.options || []).map((o) => <TeOptionCard key={o.option_id} option={o} onPick={(x) => send(`I'd like to go with ${x.provider_name}. Please ask TezHelp to check it and quote.`)} />)}
                 {(item.proposals || []).map((p) => <TeProposalCard key={p.proposal_id} proposal={p} onEdit={(x) => send(x)} />)}
@@ -287,6 +288,7 @@ export default function Tez() {
           <T v="caption" color={colors.muted} style={{ textAlign: "center", marginTop: 6, paddingHorizontal: space.lg, fontSize: 11 }}>Tez is AI. Bookings and payments always wait for your approval.</T>
         </View>
       </KeyboardStickyView>
+      </View>
     </View>
   );
 }
