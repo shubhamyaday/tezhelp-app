@@ -13,7 +13,8 @@ import CoverHomeCard from "@/src/components/CoverHomeCard";
 import { Activity } from "@/src/components/ActivityCard";
 import TezDesk from "@/src/components/TezDesk";
 import PlanCard from "@/src/components/PlanCard";
-import TezAiBanner from "@/src/components/TezAiBanner";
+import TezAiBanner, { TezAiStrip } from "@/src/components/TezAiBanner";
+import { HomeOverview, MembershipCard, useIncluded } from "@/src/components/MemberHome";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 
 function confirmAction(title: string, body: string, onYes: () => void) {
@@ -65,6 +66,7 @@ export default function Membership() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   useFocusEffect(useCallback(() => { if (user) api("/te/requests").then(setReqs).catch(() => setReqs([])); }, [user?.id])); // eslint-disable-line react-hooks/exhaustive-deps
+  const inc = useIncluded();
   const m = data?.membership;
   const settled = !!m && m.autopay?.status === "active";          // active home, autopay on: nothing to renew, nothing to sell
   const openReqs = (reqs || []).filter((r) => requestStatus(r.status, r.status_label).group !== "done");
@@ -102,10 +104,12 @@ export default function Membership() {
       >
         {error || planError ? <ErrorView message={error || planError} onRetry={() => { load(); loadPlan(); }} /> : null}
         {plan === null || (user && !data && !error) ? <Loading /> : null}
-        {plan !== null && !settled && !(user && !data && !error) ? <TezAiBanner member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
+        {plan !== null && !(user && !data && !error) ? <TezAiStrip member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
 
         {settled ? (
           <>
+            <MembershipCard m={m} inc={inc} />
+            <HomeOverview />
             <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
                 <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}><Icon name="message-circle" size={24} color={colors.onBrand} /></View>
@@ -130,24 +134,16 @@ export default function Membership() {
           </>
         ) : m ? (
           <>
-            <Card tone="sage" testID="membership-dashboard-card" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <T v="label" color={colors.brandPrimary}>YOUR MEMBERSHIP</T>
-                <Badge status={m.status} testID="membership-status-badge" />
-              </View>
-              <T v="h1" testID="membership-plan-name">{m.plan_name}</T>
-              <Row label="Member since" value={fmtDate(m.start_date, { day: "numeric", month: "short", year: "numeric" })} />
-              <Row label={m.autopay?.status === "active" ? "Next renewal" : "Valid until"} value={fmtDate(m.end_date, { day: "numeric", month: "short", year: "numeric" })} testID="membership-end-date" />
-              {m.autopay ? (
-                <Row label="Autopay" value={m.autopay.status === "active" ? `On · ${money(m.autopay.amount)}/month` : m.autopay.status === "halted" ? "Payment failed" : "Off"} testID="membership-autopay-status" />
-              ) : null}
-              {m.visits_total > 0 ? <Row label="Included visits left" value={`${m.visits_remaining} of ${m.visits_total}`} testID="membership-visits-remaining" /> : null}
-              {["active", "halted"].includes(m.autopay?.status) ? (
-                <Button testID="membership-cancel-autopay-button" variant="ghost" title="Cancel autopay" loading={cancelling} onPress={cancelAutopay} />
-              ) : (
-                <Button testID="membership-renew-button" variant="outline" title="Renew membership" onPress={join} />
-              )}
-            </Card>
+            <MembershipCard m={m} inc={inc} footer={
+              <View style={{ gap: space.sm }}>
+                {m.autopay ? <T v="small" color={colors.onBrand} testID="membership-autopay-status">{m.autopay.status === "active" ? `Autopay on · ${money(m.autopay.amount)}/month` : m.autopay.status === "halted" ? "Autopay payment failed" : "Autopay off"}</T> : null}
+                {["active", "halted"].includes(m.autopay?.status) ? (
+                  <Button testID="membership-cancel-autopay-button" variant="ghost" title="Cancel autopay" loading={cancelling} onPress={cancelAutopay} />
+                ) : (
+                  <Button testID="membership-renew-button" variant="secondary" title="Renew membership" onPress={join} />
+                )}
+              </View>} />
+            <HomeOverview />
             <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <Icon name="message-circle" size={22} color={colors.onBrand} />
               <View style={{ flex: 1 }}>
@@ -157,18 +153,11 @@ export default function Membership() {
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
             </Card>
             <TezDesk reqs={reqs} />
-            <View style={{ flexDirection: "row", gap: space.md }}>
-              <Card testID="membership-my-home-card" onPress={() => router.push("/my-home")} style={{ flex: 1, gap: space.xs }}>
-                <Icon name="house" size={22} color={colors.brandPrimary} />
-                <T v="h3">My Home</T>
-                <T v="caption" color={colors.muted}>Profile, floor plan, care calendar</T>
-              </Card>
-              <Card testID="membership-customise-card" onPress={() => router.push("/customize-plan" as any)} style={{ flex: 1, gap: space.xs }}>
-                <Icon name="sliders-horizontal" size={22} color={colors.brandPrimary} />
-                <T v="h3">Customise plan</T>
-                <T v="caption" color={colors.muted}>Match units and visits to your home</T>
-              </Card>
-            </View>
+            <Card testID="membership-customise-card" onPress={() => router.push("/customize-plan" as any)} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+              <Icon name="sliders-horizontal" size={22} color={colors.brandPrimary} />
+              <View style={{ flex: 1 }}><T v="h3">Customise plan</T><T v="caption" color={colors.muted}>Match units and visits to your home</T></View>
+              <Icon name="chevron-right" size={20} color={colors.muted} />
+            </Card>
             <CoverHomeCard />
             {plan ? <Section title="Your benefits"><Benefits plan={plan} /></Section> : null}
           </>
