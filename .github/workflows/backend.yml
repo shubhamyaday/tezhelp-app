@@ -1,6 +1,6 @@
 name: Backend deploy
 
-# Runs the backend tests, then (if the DEPLOY_* secrets are set) pulls and rebuilds the backend on the server.
+# Pulls and rebuilds the backend on the server over SSH (needs the DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY secrets).
 on:
   push:
     branches: [migration-prep]
