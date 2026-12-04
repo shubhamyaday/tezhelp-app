@@ -299,6 +299,9 @@ class Orchestrator:
         for s in out["data"].get("services", []) if isinstance(out["data"].get("services"), list) else []:
             if s.get("book_link"):
                 links[s["book_link"]] = {"label": f"Book {s['name']}", "href": s["book_link"]}
+        for l in out["data"].get("links", []) if isinstance(out["data"].get("links"), list) else []:   # plan links from get_upgrade_options: app paths only
+            if isinstance(l, dict) and str(l.get("href", "")).startswith("/membership/") and l.get("label"):
+                links[l["href"]] = {"label": str(l["label"])[:60], "href": l["href"]}
 
     @staticmethod
     def _fallback(lead: str, actions: list[dict]) -> str:

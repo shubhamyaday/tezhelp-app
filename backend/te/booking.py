@@ -30,6 +30,8 @@ class BookingBridge:
     plan_quote: Callable[[str, list, str], Awaitable[dict]]  # (user_id, items, when)
     plan_apply: Callable[[str, list, str, str], Awaitable[dict]]  # (user_id, items, when, idem)
     release: Callable[[str, str], Awaitable[bool]] | None = None   # (user_id, booking_id) -> True if an unpaid held booking was cancelled
+    change_preview: Callable[[str, str, dict], Awaitable[dict]] | None = None   # (user_id, op, args) -> {title, lines, note, args}; writes nothing
+    change_apply: Callable[[str, str, dict], Awaitable[dict]] | None = None     # (user_id, op, args) -> {message}; only after the customer's tap
 
 
 def _pid() -> str:
@@ -106,6 +108,48 @@ class ChatActions:
         await self._db.te_proposals.insert_one(dict(doc))
         return {"ok": True, "proposal": self._view(doc), "instruction": "Nothing is changed yet. The customer must tap Approve on the card."}
 
+    async def propose_change(self, principal: Principal, *, op: str, args: dict) -> dict:
+        """A change to the customer's own home details, name or bookings (no money moves). Same rule as the others: Tez prepares, the customer taps."""
+        if not self._b.change_preview or not self._b.change_apply:
+            raise DomainError("actions_unavailable", "Changes from chat are not available right now. The customer can make them in the app.")
+        lim = await self.limits()
+        await self._check_caps(principal.customer_id, 0.0, lim)
+        try:
+            pv = await self._b.change_preview(principal.customer_id, op, args)
+        except DomainError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise DomainError("not_allowed", getattr(e, "detail", None) or "That change can't be made.") from e
+        doc = {"id": _pid(), "customer_id": principal.customer_id, "kind": "change", "status": "pending", "home_id": None,
+               "payload": {"op": op, "args": pv["args"]}, "amount": 0.0, "covered": False,
+               "summary": {"title": pv["title"], "op": op, "lines": pv["lines"], "note": pv.get("note", "")},
+               "created_at": now(), "expires_at": now() + timedelta(minutes=int(lim["proposal_ttl_mins"]))}
+        await self._db.te_proposals.insert_one(dict(doc))
+        return {"ok": True, "proposal": self._view(doc), "instruction": (
+            "Nothing is changed yet. Tell the customer, in one sentence, what is ready and that it takes their tap on Approve on the card below. "
+            "Do not say it is done.")}
+
+    async def upgrade_options(self, principal: Principal) -> dict:
+        """Read only: the plans a member could move to, with real prices. Tez can't grant or charge: the member pays in the app and the plan then updates itself."""
+        try:
+            from backend.membership_engine import quote_membership
+        except ModuleNotFoundError:
+            from membership_engine import quote_membership
+        cur = await self._db.memberships.find_one({"user_id": principal.customer_id, "status": {"$in": ["active", "paused"]}}, {"_id": 0, "plan_id": 1, "plan_name": 1, "household_id": 1, "end_date": 1})
+        plans = await self._db.plans.find({"active": True, "archived": {"$ne": True}}, {"_id": 0}).sort("sort", 1).to_list(20)
+        out = []
+        for p in plans:
+            try:
+                q = await quote_membership(p["id"], cur.get("household_id") if cur else None)
+            except Exception:  # noqa: BLE001
+                continue
+            out.append({"plan_id": p["id"], "name": p["name"], "is_current": bool(cur and cur.get("plan_id") == p["id"]), "price_inr": q.get("due_today", p.get("price")),
+                        "benefits": (p.get("benefits") or [])[:4], "link": f"/membership/choose?plan={p['id']}"})
+        return {"current": {"plan": (cur or {}).get("plan_name"), "ends": (cur or {}).get("end_date")} if cur else None, "plans": out,
+                "links": [{"label": f"See {x['name']}", "href": x["link"]} for x in out if not x["is_current"]][:3],
+                "instruction": ("Suggest only what fits what the customer said. You cannot upgrade, charge or change the plan: the customer opens the plan in the app, pays there, and the plan updates by itself. "
+                                "Never say they have been upgraded. Use only these prices.")}
+
     # ------------------------------------------------------------------ read
     def _view(self, d: dict) -> dict:
         return {"proposal_id": d["id"], "kind": d["kind"], "status": d["status"], "summary": d["summary"], "amount_inr": d["amount"],
@@ -142,7 +186,7 @@ class ChatActions:
         if not claimed.modified_count:
             raise DomainError("not_pending", "This proposal is already being handled.")
         try:
-            result = await (self._approve_booking(principal, d) if d["kind"] == "booking" else self._approve_plan(principal, d))
+            result = await (self._approve_booking(principal, d) if d["kind"] == "booking" else self._approve_change(principal, d) if d["kind"] == "change" else self._approve_plan(principal, d))
         except DomainError as e:
             await self._db.te_proposals.update_one({"id": pid}, {"$set": {"status": "expired" if e.code in ("price_changed", "slot_unavailable") else "pending",
                                                                           "failure": e.message}})
@@ -172,6 +216,13 @@ class ChatActions:
         d = await self._db.te_proposals.find_one({"id": d["id"]})
         return {"proposal": self._view(d), "booking": {"id": b["id"], "code": b.get("code"), "status": b["status"], "date": b["date"], "slot": b["slot"],
                                                         "total": b["total"]}, "payment": res.get("payment")}
+
+    async def _approve_change(self, principal: Principal, d: dict) -> dict:
+        p = d["payload"]
+        res = await self._b.change_apply(principal.customer_id, p["op"], p["args"])
+        await self._db.te_proposals.update_one({"id": d["id"]}, {"$set": {"status": "approved", "decided_at": now()}})
+        d = await self._db.te_proposals.find_one({"id": d["id"]})
+        return {"proposal": self._view(d), "result": res}
 
     async def _approve_plan(self, principal: Principal, d: dict) -> dict:
         p = d["payload"]
@@ -211,7 +262,7 @@ class ChatActions:
     async def my_bookings(self, principal: Principal, limit: int = 8) -> dict:
         rows = []
         async for b in self._db.bookings.find({"user_id": principal.customer_id, "status": {"$in": ["confirmed", "pending_payment", "completed", "in_progress", "assigned"]}},
-                                              {"_id": 0, "code": 1, "service_name": 1, "date": 1, "slot": 1, "status": 1, "covered": 1, "total": 1, "household_id": 1}
+                                              {"_id": 0, "id": 1, "code": 1, "service_name": 1, "date": 1, "slot": 1, "status": 1, "covered": 1, "total": 1, "household_id": 1}
                                               ).sort("date", -1).limit(limit):
             rows.append(b)
         return {"bookings": rows}

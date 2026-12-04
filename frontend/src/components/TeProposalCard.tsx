@@ -21,8 +21,9 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
   const [confirm, setConfirm] = useState(false);
   const s = p.summary;
   const isBooking = p.kind === "booking";
+  const isChange = p.kind === "change";
   const covered = !!s.covered;
-  const payNow = isBooking ? p.amount_inr > 0 : (s.when === "now" && (s.due_today_inr || 0) > 0);
+  const payNow = isChange ? false : isBooking ? p.amount_inr > 0 : (s.when === "now" && (s.due_today_inr || 0) > 0);
   const update = (x: TeBookingProposal) => { setP(x); onChange?.(x); };
 
   const approve = async () => {
@@ -36,7 +37,7 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
           update({ ...r.proposal, status: "approved" });
           toast(isBooking ? "Paid. Your booking is confirmed" : "Paid. Your plan is updated");
         } else if (out.status === "failed") toast(out.reason || "Payment failed. You can try again from the card.", "error");
-      } else toast(isBooking ? "Booked" : "Saved for your next renewal");
+      } else toast(isChange ? (r.result?.message || "Done") : isBooking ? "Booked" : "Saved for your next renewal");
     } catch (e: any) { toast(e.message, "error"); try { update(await api(`/te/proposals/${p.proposal_id}`)); } catch { /* keep the card as it is */ } } finally { setBusy(false); }
   };
   const retryPay = async () => {
@@ -68,7 +69,7 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
   const open = p.status === "pending";
   const awaiting = p.status === "awaiting_payment";
   const tone = open ? GOLD_DARK : awaiting ? colors.warning : p.status === "approved" ? colors.success : colors.muted;
-  const stateLabel = open ? "Needs your approval" : awaiting ? "Waiting for your payment" : p.status === "approved" ? (payNow || p.amount_inr > 0 ? "Paid and confirmed" : "Confirmed") : DONE[p.status] || p.status;
+  const stateLabel = open ? "Needs your approval" : awaiting ? "Waiting for your payment" : p.status === "approved" ? (isChange ? "Done" : payNow || p.amount_inr > 0 ? "Paid and confirmed" : "Confirmed") : DONE[p.status] || p.status;
   const stateIcon = open ? "hand" : awaiting ? "clock" : p.status === "approved" ? "circle-check" : "circle-x";
   const d = s.date ? new Date(s.date + "T12:00:00") : null;
   const lines = (s.lines || []).filter((l) => l && l.name);
@@ -85,7 +86,19 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
       </View>
 
       <View style={{ padding: space.lg, gap: space.md }}>
-        {isBooking ? (
+        {isChange ? (
+          <View style={{ gap: space.sm }} testID={`te-change-${p.proposal_id}`}>
+            <T v="h3">{s.title}</T>
+            {lines.map((l, i) => (
+              <View key={i} style={{ gap: 2, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary }}>
+                <T v="caption" weight="bold" color={colors.muted} style={{ textTransform: "uppercase", letterSpacing: 0.5 }}>{l.name}</T>
+                <T v="small" color={colors.muted} style={{ textDecorationLine: "line-through" }}>{l.before}</T>
+                <T weight="semibold">{l.after}</T>
+              </View>
+            ))}
+            {s.note ? <T v="caption" color={colors.muted}>{s.note}</T> : null}
+          </View>
+        ) : isBooking ? (
           <View style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
             {d ? (
               <View style={{ width: 58, borderRadius: radius.md, backgroundColor: colors.brandTertiary, alignItems: "center", paddingVertical: 8 }}>
@@ -107,9 +120,9 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
           </View>
         )}
 
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, borderStyle: "dashed" }} />
+        {!isChange ? <View style={{ borderTopWidth: 1, borderTopColor: colors.border, borderStyle: "dashed" }} /> : null}
 
-        {isBooking ? (
+        {isChange ? null : isBooking ? (
           <View style={{ gap: 6 }}>
             {!covered ? lines.map((l, i) => (
               <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}>
@@ -137,7 +150,7 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
 
         {open ? (
           <View style={{ gap: space.sm }}>
-            <Button loading={busy} title={payNow ? `Approve & pay ${money(p.amount_inr)}` : "Approve"} onPress={approve} testID={`te-proposal-approve-${p.proposal_id}`} />
+            <Button loading={busy} title={payNow ? `Approve & pay ${money(p.amount_inr)}` : isChange ? "Approve change" : "Approve"} onPress={approve} testID={`te-proposal-approve-${p.proposal_id}`} />
             <View style={{ flexDirection: "row", gap: space.sm }}>
               {isBooking && onEdit ? <Button small variant="outline" icon="pencil" title="Change details" disabled={busy} onPress={() => cancel(true)} style={{ flex: 1 }} testID={`te-proposal-edit-${p.proposal_id}`} /> : null}
               <Button small variant="ghost" title="Not now" disabled={busy} onPress={decline} style={{ flex: 1 }} testID={`te-proposal-decline-${p.proposal_id}`} />

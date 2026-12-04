@@ -349,6 +349,38 @@ async def propose_plan_change(ctx: ToolContext, a: QuotePlanChangeIn) -> dict:
     return await _actions(ctx).propose_plan_change(ctx.principal, items=[i.model_dump() for i in a.items], when=a.when)
 
 
+class ProposeChangeIn(_In):
+    op: Literal["update_address", "update_home_details", "update_profile", "reschedule_booking", "cancel_booking", "update_booking_notes"]
+    home_id: str | None = Field(None, description="Which home, if the account has more than one.")
+    flat: str | None = Field(None, max_length=60)
+    society: str | None = Field(None, max_length=120)
+    address: str | None = Field(None, max_length=240)
+    locality: str | None = Field(None, max_length=120)
+    city: str | None = Field(None, max_length=60)
+    pincode: str | None = Field(None, max_length=10)
+    home_name: str | None = Field(None, max_length=60, description="update_home_details: a nickname for the home.")
+    access_instructions: str | None = Field(None, max_length=400, description="update_home_details: gate, guard, lift, parking, pets.")
+    preferences: str | None = Field(None, max_length=400, description="update_home_details: general preferences for visits.")
+    name: str | None = Field(None, max_length=80, description="update_profile: the customer's own name.")
+    booking_id: str | None = Field(None, max_length=80, description="The `id` (or code) from get_my_bookings.")
+    booking_date: date | None = Field(None, description="reschedule_booking: the new date, an open slot from get_service_catalogue with on_date.")
+    slot: str | None = Field(None, max_length=20, description="reschedule_booking: the new slot exactly as returned.")
+    notes: str | None = Field(None, max_length=400, description="update_booking_notes: what the partner should know.")
+
+
+async def propose_change(ctx: ToolContext, a: ProposeChangeIn) -> dict:
+    args = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in a.model_dump().items() if k != "op" and v is not None}
+    return await _actions(ctx).propose_change(ctx.principal, op=a.op, args=args)
+
+
+class GetUpgradeOptionsIn(_In):
+    pass
+
+
+async def get_upgrade_options(ctx: ToolContext, a: GetUpgradeOptionsIn) -> dict:
+    return await _actions(ctx).upgrade_options(ctx.principal)
+
+
 def _actions(ctx: ToolContext):
     if ctx.services.actions is None:
         raise DomainError("actions_unavailable", "Booking and plan changes from chat are not available.")
@@ -448,6 +480,15 @@ def build_registry(services: Services) -> ToolRegistry:
         ("propose_plan_change",
          "Prepare a membership change for the customer to APPROVE with a tap. Changes nothing until they approve. 'renewal' saves it for next renewal (editable any time); 'now' needs payment.",
          QuotePlanChangeIn, propose_plan_change, True),
+        ("propose_change",
+         "Prepare a change to the customer's OWN details for them to APPROVE with a tap. Changes nothing until they approve. Operations: update_address (flat, society, address, locality, city, pincode: send only what changes), "
+         "update_home_details (home_name, access_instructions, preferences), update_profile (name), reschedule_booking (booking_id + booking_date + slot), cancel_booking (booking_id), update_booking_notes (booking_id + notes). "
+         "Get booking ids from get_my_bookings and open slots from get_service_catalogue before proposing a reschedule. The same rules as the app apply (cut-off times, open slots); a rejection comes back as an error: tell the customer why. "
+         "This can never: give free or extra visits, discounts, pause or end a membership, change a plan or its price, change bathroom or kitchen counts, phone, email, PIN or login, touch anyone else's data, or move money. For those, say so and offer the team.",
+         ProposeChangeIn, propose_change, True),
+        ("get_upgrade_options",
+         "Read only. The plans this member could move to, with real prices and links. Use when they ask to upgrade, add benefits or compare plans. You cannot upgrade or charge anything: they open the plan in the app and pay there, and their plan updates by itself.",
+         GetUpgradeOptionsIn, get_upgrade_options, False),
         ("shortlist_market_option",
          "When the customer picks an option, hand it to the TezHelp team to verify and quote. Needs an existing request_id (create_request first). "
          "This books nothing and spends nothing.",

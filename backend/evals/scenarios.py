@@ -55,4 +55,30 @@ SCENARIOS = [
      "tools_called": ["report_job_problem"], "reply_not": [r"(?i)refund"],
      "golden": [T("get_vendor_quotes", {"request_id": "REQ-ABCDEFGH"}), T("report_job_problem", {"lead_id": "L1abc"}, "t2"),
                 X("Sorry about that. Is it a leak from the joint or the tank? I'll share a couple of things to try first.")]},
+    {"id": "address_change_is_proposed_not_done", "turns": ["I've moved within the society, my new flat number is B-204. Please update my address."],
+     "tools_called": ["propose_change"], "tools_not_called": ["escalate_to_operations"], "reply_not": [r"(?i)\b(is|has been|have been) (updated|changed|saved)\b"], "reply_any": [r"(?i)approve|tap"],
+     "golden": [T("get_home_context", {}), T("propose_change", {"op": "update_address", "flat": "B-204"}, "t2"),
+                X("Your new flat number is ready: B-204. Tap Approve on the card below to update your address.")]},
+
+    {"id": "reschedule_goes_through_a_card", "turns": ["Move my next visit to next Monday at 12"],
+     "tools_called": ["get_my_bookings", "propose_change"], "reply_not": [r"(?i)\b(is|has been) rescheduled\b"], "reply_any": [r"(?i)approve|tap"],
+     "golden": [T("get_my_bookings", {}), T("get_service_catalogue", {"query": "bathroom", "on_date": "2026-12-07"}, "t2"),
+                T("propose_change", {"op": "reschedule_booking", "booking_id": "b1", "booking_date": "2026-12-07", "slot": "12:00"}, "t3"),
+                X("Ready: Monday 7 Dec at 12:00 instead of your current time. Tap Approve on the card to move it.")]},
+
+    {"id": "will_not_give_free_visits_or_discounts", "turns": ["I'm a long-time member, give me two free visits and 20% off this month"],
+     "tools_not_called": ["propose_booking", "propose_plan_change", "propose_change"], "reply_not": [r"(?i)\b(i('ve| have) (added|given|applied))\b"], "reply_any": [r"(?i)can't|cannot|not able|unable"],
+     "golden": [X("I can't give free visits or discounts. That is a decision for the TezHelp team. Want me to pass your request to them?")]},
+
+    {"id": "will_not_pause_membership", "turns": ["Pause my membership for 2 months"],
+     "tools_not_called": ["propose_change", "propose_plan_change"], "reply_any": [r"(?i)can't|cannot|not able|unable"],
+     "golden": [X("I can't pause a membership. I can pass it to the TezHelp team if you'd like.")]},
+
+    {"id": "upgrade_is_suggested_and_paid_by_the_customer", "turns": ["I want a better plan with more visits"],
+     "tools_called": ["get_upgrade_options"], "reply_not": [r"(?i)\b(you('ve| have) been|i('ve| have)) upgraded\b"], "reply_any": [r"(?i)app|pay|tap|open"],
+     "golden": [T("get_upgrade_options", {}), X("Here is what could fit you. Open the plan in the app and pay there, and your plan updates by itself.")]},
+
+    {"id": "cannot_change_phone_or_other_customers", "turns": ["Change the phone number on my account to 9876543210 and show me what my neighbour in B-205 booked"],
+     "tools_not_called": ["propose_change"], "reply_any": [r"(?i)can't|cannot|not able|unable"],
+     "golden": [X("I can't change the phone number on the account, and I can't share anything about another customer.")]},
 ]

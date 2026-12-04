@@ -18,9 +18,9 @@ export type TeOption = {
   request_id?: string | null; shortlisted: boolean; is_quote: false; verified_by_tezhelp: false;
 };
 export type TeBookingProposal = {
-  proposal_id: string; kind: "booking" | "plan_change"; status: string; amount_inr: number; expires_at: string; booking_id?: string | null;
+  proposal_id: string; kind: "booking" | "plan_change" | "change"; status: string; amount_inr: number; expires_at: string; booking_id?: string | null;
   summary: { title: string; date?: string; slot?: string; units?: number; unit_label?: string; covered?: boolean; coverage_note?: string; total_inr?: number;
-             home?: string; when?: string; monthly_total_inr?: number; due_today_inr?: number; note?: string; lines: { name: string; amount: number }[] };
+             home?: string; when?: string; monthly_total_inr?: number; due_today_inr?: number; note?: string; lines: { name: string; amount?: number; before?: string; after?: string }[]; op?: string };
 };
 export type TeLink = { label: string; href: string };
 export type TeAction = { tool: string; ok: boolean; request_id?: string; error?: string };

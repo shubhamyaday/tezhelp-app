@@ -352,7 +352,15 @@ def _real_bridge(core) -> BookingBridge:
         await srv().cancel_booking(booking_id, await user(uid))
         return True
 
-    return BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply, release)
+    from . import self_service as SS
+
+    async def change_preview(uid, op, args):
+        return await SS.preview(core, srv(), uid, op, args)
+
+    async def change_apply(uid, op, args):
+        return await SS.apply(core, srv(), uid, op, args)
+
+    return BookingBridge(quote, create, slot_free, overview, plan_quote, plan_apply, release, change_preview, change_apply)
 
 
 def set_runtime(rt: Runtime | None) -> None:
