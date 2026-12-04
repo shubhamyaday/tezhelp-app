@@ -8,7 +8,9 @@ import { useAuth } from "@/src/auth";
 import { BENEFIT_ICONS, parseBenefit, planPrice, useMembershipPlan } from "@/src/membershipPlan";
 import { useTabBarSpace } from "@/src/navigation";
 import { radius, space, useTheme } from "@/src/theme";
+import { prettyCategory, friendlyDescription, requestStatus } from "@/src/te/types";
 import CoverHomeCard from "@/src/components/CoverHomeCard";
+import { Activity } from "@/src/components/ActivityCard";
 import PlanCard from "@/src/components/PlanCard";
 import TezAiBanner from "@/src/components/TezAiBanner";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
@@ -51,6 +53,7 @@ export default function Membership() {
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [reqs, setReqs] = useState<any[] | null>(null);
   const [all, setAll] = useState<any[]>([]);          // every published plan, for the side-by-side choice
   useFocusEffect(useCallback(() => { api("/catalog/plans", { auth: false }).then(setAll).catch(() => setAll([])); }, []));
 
@@ -60,7 +63,10 @@ export default function Membership() {
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  useFocusEffect(useCallback(() => { if (user) api("/te/requests").then(setReqs).catch(() => setReqs([])); }, [user?.id])); // eslint-disable-line react-hooks/exhaustive-deps
   const m = data?.membership;
+  const settled = !!m && m.autopay?.status === "active";          // active home, autopay on: nothing to renew, nothing to sell
+  const openReqs = (reqs || []).filter((r) => requestStatus(r.status, r.status_label).group !== "done");
   const price = plan ? money(planPrice(plan)) : "";
   const join = async () => {
     // When the admin has published Premium/Gold, members choose between them; otherwise the single plan checkout is used.
@@ -95,9 +101,63 @@ export default function Membership() {
       >
         {error || planError ? <ErrorView message={error || planError} onRetry={() => { load(); loadPlan(); }} /> : null}
         {plan === null || (user && !data && !error) ? <Loading /> : null}
-        {plan !== null && !(user && !data && !error) ? <TezAiBanner member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
+        {plan !== null && !settled && !(user && !data && !error) ? <TezAiBanner member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
 
-        {m ? (
+        {settled ? (
+          <>
+            <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+                <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}><Icon name="message-circle" size={24} color={colors.onBrand} /></View>
+                <View style={{ flex: 1 }}>
+                  <T v="h2" color={colors.onBrand}>Chat with Tez</T>
+                  <T v="small" color={colors.onBrand} style={{ opacity: 0.85 }}>Tell Tez what your home needs. It plans, checks and keeps track for you.</T>
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: "#FFFFFF", borderRadius: radius.pill, paddingHorizontal: space.lg, minHeight: 48 }}>
+                <T color={colors.muted} style={{ flex: 1 }}>Ask Tez anything…</T>
+                <Icon name="arrow-up" size={18} color={colors.brandPrimary} />
+              </View>
+            </Card>
+
+            <View style={{ gap: space.sm }} testID="membership-active-requests">
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <T v="h3">Active Tez requests{openReqs.length ? ` · ${openReqs.length}` : ""}</T>
+                <Button small variant="ghost" title="All requests" onPress={() => router.push("/te-requests")} testID="membership-all-requests" />
+              </View>
+              {reqs === null ? <Loading /> : !openReqs.length ? (
+                <Card style={{ alignItems: "center", gap: 4, paddingVertical: space.xl }}>
+                  <Icon name="inbox" size={22} color={colors.muted} />
+                  <T weight="semibold">Nothing in progress</T>
+                  <T v="small" color={colors.muted} style={{ textAlign: "center" }}>When you ask Tez for something, it shows up here with its status.</T>
+                </Card>
+              ) : openReqs.map((r) => {
+                const st = requestStatus(r.status, r.status_label);
+                const tone = st.tone === "muted" ? colors.muted : st.tone === "danger" ? colors.error : (colors as any)[st.tone];
+                return (
+                  <Card key={r.request_id} testID={`tez-active-${r.request_id}`} onPress={() => router.push(`/te-requests?id=${r.request_id}` as any)} style={{ padding: 0, overflow: "hidden", flexDirection: "row" }}>
+                    <View style={{ width: 4, backgroundColor: tone }} />
+                    <View style={{ flex: 1, padding: space.md, gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                        <T v="h3" style={{ flex: 1 }} numberOfLines={1}>{prettyCategory(r.subcategory || r.category)}</T>
+                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: st.group === "action" ? colors.warningSoft : colors.surfaceTertiary }}>
+                          <T v="caption" weight="bold" color={tone} numberOfLines={1}>{st.label}</T>
+                        </View>
+                      </View>
+                      <T v="small" color={colors.muted} numberOfLines={2}>{friendlyDescription(r.description)}</T>
+                      {r.status_label && r.status_label !== st.label ? <T v="caption" color={colors.muted} numberOfLines={1}>{r.status_label}</T> : null}
+                    </View>
+                  </Card>
+                );
+              })}
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center", paddingTop: space.sm }} testID="membership-settled-line">
+              <Icon name="badge-check" size={15} color={colors.brandPrimary} />
+              <T v="small" color={colors.muted}>{m.plan_name} · autopay on · renews {fmtDate(m.end_date, { day: "numeric", month: "short" })}</T>
+            </View>
+            <Button testID="membership-cancel-autopay-button" small variant="ghost" title="Cancel autopay" loading={cancelling} onPress={cancelAutopay} />
+          </>
+        ) : m ? (
           <>
             <Card tone="sage" testID="membership-dashboard-card" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -111,7 +171,6 @@ export default function Membership() {
                 <Row label="Autopay" value={m.autopay.status === "active" ? `On · ${money(m.autopay.amount)}/month` : m.autopay.status === "halted" ? "Payment failed" : "Off"} testID="membership-autopay-status" />
               ) : null}
               {m.visits_total > 0 ? <Row label="Included visits left" value={`${m.visits_remaining} of ${m.visits_total}`} testID="membership-visits-remaining" /> : null}
-              <Button testID="membership-book-button" title="Book a service" icon="calendar-plus" onPress={() => router.push("/(tabs)/book")} />
               {["active", "halted"].includes(m.autopay?.status) ? (
                 <Button testID="membership-cancel-autopay-button" variant="ghost" title="Cancel autopay" loading={cancelling} onPress={cancelAutopay} />
               ) : (

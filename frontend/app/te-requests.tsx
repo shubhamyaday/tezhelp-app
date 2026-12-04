@@ -1,6 +1,6 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate } from "@/src/api";
@@ -16,6 +16,7 @@ export default function TeRequests() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { id: openId } = useLocalSearchParams<{ id?: string }>();
   const [rows, setRows] = useState<Summary[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<TeRequest | null>(null);
@@ -27,6 +28,7 @@ export default function TeRequests() {
     try { setRows(await api("/te/requests")); } catch (e: any) { setError(e.message); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => { if (openId) show(String(openId)); }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const show = async (id: string) => {
     setLoadingOne(id);

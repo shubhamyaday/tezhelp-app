@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { Activity, ActivityCard, Approval, ApprovalCard } from "@/src/components/ActivityCard";
 import { ServiceCard } from "@/src/components/ServiceCard";
 import { TezBadge } from "@/src/components/TezAiBanner";
 import { planPrice, useMembershipPlan } from "@/src/membershipPlan";
@@ -54,7 +55,7 @@ export default function Home() {
   const { user, isMember, unread, refresh } = useAuth();
   const { plan } = useMembershipPlan();
   const [services, setServices] = useState<any[] | null>(null);
-  const [next, setNext] = useState<any>(null);
+  const [feed, setFeed] = useState<{ soon: Activity[]; upcoming: Activity[]; approvals: Approval[] } | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -63,8 +64,8 @@ export default function Home() {
     try {
       setServices(await api("/catalog/services", { auth: false }));
       if (user) {
-        const b = await api("/bookings");
-        setNext(b.upcoming[0] || null);
+        const f = await api("/my/activity").catch(() => null);
+        setFeed(f);
         refresh();
       }
     } catch (e: any) {
@@ -98,6 +99,23 @@ export default function Home() {
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
         {error ? <ErrorView message={error} onRetry={load} /> : null}
+
+        {feed && feed.approvals.length ? (
+          <Section title={`Waiting for you · ${feed.approvals.length}`}>
+            <View testID="home-approvals" style={{ gap: space.sm }}>{feed.approvals.slice(0, 4).map((a) => <ApprovalCard key={`${a.kind}-${a.ref}`} a={a} />)}</View>
+            {feed.approvals.length > 4 ? <Button small variant="ghost" title={`See all ${feed.approvals.length}`} onPress={() => router.push("/(tabs)/bookings")} /> : null}
+          </Section>
+        ) : null}
+
+        {feed && feed.soon.length ? (
+          <Section title="Next 24 hours" action={<Pressable onPress={() => router.push("/(tabs)/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
+            <View testID="home-next-24h" style={{ gap: space.sm }}>{feed.soon.map((x) => <ActivityCard key={`${x.source}-${x.id}`} a={x} />)}</View>
+          </Section>
+        ) : feed && feed.upcoming.length ? (
+          <Section title="Your next booking" action={<Pressable onPress={() => router.push("/(tabs)/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
+            <ActivityCard a={feed.upcoming[0]} />
+          </Section>
+        ) : null}
 
         {/* Hero */}
         <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
@@ -138,12 +156,6 @@ export default function Home() {
             </View>
             <Icon name="chevron-right" size={20} color={colors.muted} />
           </Card>
-        ) : null}
-
-        {next ? (
-          <Section title="Your next visit" action={<Pressable onPress={() => router.push("/(tabs)/bookings")} testID="home-all-bookings-link"><T v="small" weight="bold" color={colors.brandPrimary}>All bookings</T></Pressable>}>
-            <BookingCard b={next} />
-          </Section>
         ) : null}
 
         {/* Services */}
