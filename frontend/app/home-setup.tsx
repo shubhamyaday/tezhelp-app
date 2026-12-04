@@ -6,6 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate } from "@/src/api";
 import { FloorPlan, findSpot } from "@/src/components/FloorPlan";
 import { Choice } from "@/src/home/forms";
+import { HomeStage } from "@/src/home/IsoHome";
+import { TEMPLATES } from "@/src/home/templates";
+import { ASSET_ICON } from "@/src/home/visual";
+import { Icon } from "@/src/ui";
 import { ASSET_TYPES, Asset, GRID, ROOM_TYPES, Room, labelOf } from "@/src/home/types";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, ErrorView, Footer, Header, Input, Loading, T, toast } from "@/src/ui";
@@ -147,10 +151,30 @@ function Layout({ d, hid, call, busy }: P) {
     if (next.x + next.w > GRID || next.y + next.h > GRID) return;
     call("move", `/rooms/${selected.id}`, "PUT", { pos: next });
   };
+  const applyTemplate = async (key: string) => {
+    const t = TEMPLATES.find((x) => x.key === key);
+    if (!t) return;
+    for (const room of t.rooms.slice(0, -1)) await api(`/home/${hid}/rooms`, { method: "POST", body: room });
+    const last = t.rooms[t.rooms.length - 1];
+    await call("tpl", "/rooms", "POST", last, `${t.label} layout added. Now adjust it to match your home.`);
+  };
   return (
     <View style={{ gap: space.lg }} onLayout={(e) => setW(Math.min(e.nativeEvent.layout.width, 520))}>
+      {!rooms.length ? (
+        <Card style={{ gap: space.md }} testID="layout-templates">
+          <T v="h3">Start with a ready layout</T>
+          <Note>Pick what is closest to your home. You can move, resize and rename every room afterwards.</Note>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            {TEMPLATES.map((t) => (
+              <Card key={t.key} onPress={() => applyTemplate(t.key)} testID={`tpl-${t.key}`} style={{ flexGrow: 1, flexBasis: "45%", gap: 2 }}>
+                <T v="h3">{t.label}</T><T v="caption" color={colors.muted}>{t.blurb}</T>
+              </Card>
+            ))}
+          </View>
+        </Card>
+      ) : null}
       <Card style={{ gap: space.md }}>
-        <T v="h3">Draw your layout</T>
+        <T v="h3">{rooms.length ? "Add a room" : "Or add rooms one by one"}</T>
         <Note>Add rooms, then use the arrows to place and resize them. It doesn&apos;t need to be exact.</Note>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
           {ROOM_TYPES.map(([k, l]) => <Chip key={k} label={l} selected={type === k} onPress={() => setType(k)} testID={`room-type-${k}`} />)}
@@ -164,6 +188,12 @@ function Layout({ d, hid, call, busy }: P) {
         </View>
       ) : null}
       <View style={{ alignItems: "center" }}><FloorPlan rooms={rooms} assets={d.assets} floor={floor} selectedId={sel} onSelect={(r) => setSel(r.id)} size={w} /></View>
+      {rooms.some((r) => r.pos) ? (
+        <View style={{ gap: space.xs }} testID="layout-3d">
+          <T v="label" color={colors.muted}>Your home in 3D (updates as you edit)</T>
+          <HomeStage rooms={rooms} assets={d.assets} selectedId={sel} onSelect={(r) => setSel(r.id)} width={w} modes={false} />
+        </View>
+      ) : null}
       {rooms.some((r) => !r.pos) ? (
         <View style={{ gap: space.xs }} testID="unplaced-rooms">
           <T v="label" color={colors.muted}>Not on the plan yet (tap one, then place it)</T>
@@ -263,10 +293,13 @@ function Rooms({ d, call, busy }: P) {
 function Assets({ d, call, busy }: P) {
   const { colors } = useTheme();
   const [cat, setCat] = useState("air_conditioner");
+  const [roomId, setRoomId] = useState<string>("");
+  const roomName = (id?: string | null) => d.rooms.find((r: Room) => r.id === id)?.name;
   const [f, setF] = useState({ brand: "", model: "", last_service_on: "", installed_on: "", warranty_until: "" });
   const assets: Asset[] = d.assets;
   const add = async () => {
     const body: any = { category: cat, brand: f.brand, model: f.model };
+    if (roomId) body.room_id = roomId;
     for (const k of ["last_service_on", "installed_on", "warranty_until"] as const) if (f[k]) body[k] = f[k];
     const r = await call("asset", "/assets", "POST", body, "Added");
     if (r) setF({ brand: "", model: "", last_service_on: "", installed_on: "", warranty_until: "" });
@@ -276,6 +309,14 @@ function Assets({ d, call, busy }: P) {
       <Card style={{ gap: space.md }}>
         <T v="h3">Appliances & assets</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{ASSET_TYPES.map(([k, l]) => <Chip key={k} label={l} selected={cat === k} onPress={() => setCat(k)} testID={`asset-cat-${k}`} />)}</View>
+        {d.rooms.length ? (
+          <View style={{ gap: space.xs }}>
+            <T v="label" color={colors.muted}>Which room is it in?</T>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              {d.rooms.map((r: Room) => <Chip key={r.id} label={r.name} selected={roomId === r.id} onPress={() => setRoomId(roomId === r.id ? "" : r.id)} testID={`asset-room-${r.id}`} />)}
+            </View>
+          </View>
+        ) : null}
         <Input label="Brand" value={f.brand} onChangeText={(v) => setF({ ...f, brand: v })} testID="asset-brand" />
         <Input label="Model (optional)" value={f.model} onChangeText={(v) => setF({ ...f, model: v })} />
         <Input label="Last serviced (YYYY-MM-DD)" value={f.last_service_on} onChangeText={(v) => setF({ ...f, last_service_on: v })} placeholder="2026-06-15" testID="asset-last" />
@@ -286,7 +327,8 @@ function Assets({ d, call, busy }: P) {
       {assets.map((a) => (
         <Card key={a.id} style={{ gap: 4 }} testID={`asset-${a.id}`}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-            <T v="h3" style={{ flex: 1 }}>{labelOf(ASSET_TYPES, a.category)}{a.brand ? ` · ${a.brand}` : ""}</T>
+            <Icon name={(ASSET_ICON[a.category] || "box") as any} size={18} color={colors.brandPrimary} />
+            <T v="h3" style={{ flex: 1 }}>{labelOf(ASSET_TYPES, a.category)}{a.brand ? ` · ${a.brand}` : ""}{roomName(a.room_id) ? ` · ${roomName(a.room_id)}` : ""}</T>
             {a.maintenance_state === "overdue" ? <Badge label="Overdue" /> : a.maintenance_state === "soon" ? <Badge label="Due soon" /> : null}
           </View>
           <T v="small" color={colors.muted}>{a.next_service_on ? `Next service suggested ${fmtDate(a.next_service_on)} (every ${a.interval_days} days)` : "Add a last-service or install date to get reminders"}</T>
@@ -347,10 +389,14 @@ function CarePlan({ d, hid, call, busy, router }: P) {
 }
 
 function HomeView({ d, router }: P) {
+  const [w, setW] = useState(340);
+  const [sel, setSel] = useState<string | null>(null);
   return (
     <Card style={{ gap: space.md }}>
+      <View onLayout={(e) => setW(Math.min(e.nativeEvent.layout.width, 520))} style={{ height: 0 }} />
       <T v="h3">My Home view</T>
-      <T v="small">Your layout becomes an interactive map of your home, with bathrooms, kitchen and care alerts highlighted.</T>
+      <T v="small">Your layout as a 3D home. Rotate it, switch floors, and tap a room.</T>
+      {d.rooms.some((r: Room) => r.pos) ? <HomeStage rooms={d.rooms} assets={d.assets} selectedId={sel} onSelect={(r) => setSel(r.id)} width={w} /> : null}
       <Button title="Open My Home" onPress={() => router.replace("/my-home")} testID="open-my-home" />
     </Card>
   );

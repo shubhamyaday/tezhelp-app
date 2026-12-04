@@ -4,7 +4,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate, fmtSlot } from "@/src/api";
-import { FloorPlan } from "@/src/components/FloorPlan";
+import { HomeStage } from "@/src/home/IsoHome";
+import { ASSET_ICON } from "@/src/home/visual";
+import { Icon } from "@/src/ui";
 import { ASSET_TYPES, LIFECYCLE_LABEL, Room, ROOM_TYPES, labelOf } from "@/src/home/types";
 import { useTabBarSpace } from "@/src/navigation";
 import { space, useTheme } from "@/src/theme";
@@ -132,14 +134,8 @@ export default function MyHome() {
         <Section title="Your home">
           {rooms.some((r) => r.pos) ? (
             <View style={{ gap: space.sm }} onLayout={(e) => setW(Math.min(e.nativeEvent.layout.width, 520))}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-                <Chip label="Bathrooms" selected={hl === "bathroom"} onPress={() => setHl(hl === "bathroom" ? null : "bathroom")} testID="hl-bath" />
-                <Chip label="Kitchen" selected={hl === "kitchen"} onPress={() => setHl(hl === "kitchen" ? null : "kitchen")} testID="hl-kitchen" />
-                <Chip label="Assets" selected={hl === "assets"} onPress={() => setHl(hl === "assets" ? null : "assets")} testID="hl-assets" />
-                {floors > 1 ? Array.from({ length: floors }).map((_, i) => <Chip key={i} label={i === 0 ? "Ground" : `Floor ${i}`} selected={floor === i} onPress={() => { setFloor(i); setSel(null); }} />) : null}
-              </View>
-              <View style={{ alignItems: "center" }}><FloorPlan rooms={rooms} assets={d.assets} floor={floor} selectedId={sel?.id} onSelect={setSel} size={w} highlight={hl} /></View>
-              <T v="caption" color={colors.muted}>An interactive floor plan of your home. Tap a room. A yellow dot means an asset there needs care.</T>
+              <HomeStage rooms={rooms} assets={d.assets} selectedId={sel?.id} onSelect={setSel} width={w} />
+              <T v="caption" color={colors.muted}>Your home in 3D. Rotate it, switch floors and tap a room. A coloured dot means an appliance there needs care.</T>
             </View>
           ) : <Empty icon="layout-grid" title="Draw your floor plan" text="Add your rooms to see an interactive map of your home." action={<Button title="Add rooms" onPress={() => router.push("/home-setup?step=layout")} />} />}
           {sel ? (
@@ -148,7 +144,13 @@ export default function MyHome() {
               {bath ? <T v="small">Condition: {bath.condition || "not recorded"} · Tiles: {bath.tiles || "n/a"} · Stains: {bath.water_stains || "n/a"}</T> : null}
               {kit ? <T v="small">Condition: {kit.condition || "not recorded"} · Stove: {kit.stove || "n/a"} · Chimney: {kit.chimney || "n/a"}</T> : null}
               {sel.notes ? <T v="small">{sel.notes}</T> : null}
-              {roomAssets.map((a: any) => <T key={a.id} v="small">• {labelOf(ASSET_TYPES, a.category)} {a.brand} {a.maintenance_state === "overdue" ? "(service overdue)" : a.maintenance_state === "soon" ? "(due soon)" : ""}</T>)}
+              {roomAssets.map((a: any) => (
+                <View key={a.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <Icon name={(ASSET_ICON[a.category] || "box") as any} size={16} color={a.maintenance_state === "overdue" ? colors.error : a.maintenance_state === "soon" ? colors.warning : colors.brandPrimary} />
+                  <T v="small" style={{ flex: 1 }}>{labelOf(ASSET_TYPES, a.category)} {a.brand} {a.maintenance_state === "overdue" ? "(service overdue)" : a.maintenance_state === "soon" ? "(due soon)" : ""}</T>
+                </View>
+              ))}
+              <Button small variant="secondary" title="Add an appliance here" onPress={() => router.push("/home-setup?step=assets")} testID="room-add-asset" />
               {!roomAssets.length && !bath && !kit ? <T v="small" color={colors.muted}>Nothing recorded for this room yet.</T> : null}
               {sel.type === "bathroom" ? <Button small title="Book bathroom care" onPress={() => router.push("/(tabs)/book")} /> : null}
             </Card>
