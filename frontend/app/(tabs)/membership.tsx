@@ -11,6 +11,7 @@ import { radius, space, useTheme } from "@/src/theme";
 import { prettyCategory, friendlyDescription, requestStatus } from "@/src/te/types";
 import CoverHomeCard from "@/src/components/CoverHomeCard";
 import { Activity } from "@/src/components/ActivityCard";
+import TezDesk from "@/src/components/TezDesk";
 import PlanCard from "@/src/components/PlanCard";
 import TezAiBanner from "@/src/components/TezAiBanner";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
@@ -119,37 +120,7 @@ export default function Membership() {
               </View>
             </Card>
 
-            <View style={{ gap: space.sm }} testID="membership-active-requests">
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <T v="h3">Active Tez requests{openReqs.length ? ` · ${openReqs.length}` : ""}</T>
-                <Button small variant="ghost" title="All requests" onPress={() => router.push("/te-requests")} testID="membership-all-requests" />
-              </View>
-              {reqs === null ? <Loading /> : !openReqs.length ? (
-                <Card style={{ alignItems: "center", gap: 4, paddingVertical: space.xl }}>
-                  <Icon name="inbox" size={22} color={colors.muted} />
-                  <T weight="semibold">Nothing in progress</T>
-                  <T v="small" color={colors.muted} style={{ textAlign: "center" }}>When you ask Tez for something, it shows up here with its status.</T>
-                </Card>
-              ) : openReqs.map((r) => {
-                const st = requestStatus(r.status, r.status_label);
-                const tone = st.tone === "muted" ? colors.muted : st.tone === "danger" ? colors.error : (colors as any)[st.tone];
-                return (
-                  <Card key={r.request_id} testID={`tez-active-${r.request_id}`} onPress={() => router.push(`/te-requests?id=${r.request_id}` as any)} style={{ padding: 0, overflow: "hidden", flexDirection: "row" }}>
-                    <View style={{ width: 4, backgroundColor: tone }} />
-                    <View style={{ flex: 1, padding: space.md, gap: 6 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                        <T v="h3" style={{ flex: 1 }} numberOfLines={1}>{prettyCategory(r.subcategory || r.category)}</T>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: st.group === "action" ? colors.warningSoft : colors.surfaceTertiary }}>
-                          <T v="caption" weight="bold" color={tone} numberOfLines={1}>{st.label}</T>
-                        </View>
-                      </View>
-                      <T v="small" color={colors.muted} numberOfLines={2}>{friendlyDescription(r.description)}</T>
-                      {r.status_label && r.status_label !== st.label ? <T v="caption" color={colors.muted} numberOfLines={1}>{r.status_label}</T> : null}
-                    </View>
-                  </Card>
-                );
-              })}
-            </View>
+            <TezDesk reqs={reqs} />
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center", paddingTop: space.sm }} testID="membership-settled-line">
               <Icon name="badge-check" size={15} color={colors.brandPrimary} />
@@ -185,6 +156,7 @@ export default function Membership() {
               </View>
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
             </Card>
+            <TezDesk reqs={reqs} />
             <View style={{ flexDirection: "row", gap: space.md }}>
               <Card testID="membership-my-home-card" onPress={() => router.push("/my-home")} style={{ flex: 1, gap: space.xs }}>
                 <Icon name="house" size={22} color={colors.brandPrimary} />
