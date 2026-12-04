@@ -39,7 +39,7 @@ export function RichText({ text, color }: { text: string; color: string }) {
   const out: React.ReactNode[] = [];
   lines.forEach((raw, i) => {
     const line = raw.trimEnd();
-    if (!line.trim()) { out.push(<View key={i} style={{ height: 4 }} />); return; }
+    if (!line.trim()) { out.push(<View key={i} style={{ height: 6 }} />); return; }
     const b = line.match(/^\s*[-•*]\s+(.*)$/);
     const n = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
     if (b || n) {

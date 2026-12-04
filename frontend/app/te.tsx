@@ -34,6 +34,7 @@ export default function Tez() {
   const [photo, setPhoto] = useState<{ id: string; uri: string } | null>(null);
   const [attaching, setAttaching] = useState(false);
   const { user } = useAuth() as any;
+  const [inputH, setInputH] = useState(40);
   const [focused, setFocused] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const conv = useRef<string | null>(null);
@@ -219,7 +220,7 @@ export default function Tez() {
             <View style={{ marginTop: firstInGroup ? space.sm : 0, gap: space.sm }}>
               <View style={{ flexDirection: "row", justifyContent: mine ? "flex-end" : "flex-start", alignItems: "flex-end", gap: 8 }}>
                 {!mine ? (lastInGroup ? <TezBadge size={28} /> : <View style={{ width: 28 }} />) : null}
-                <View style={{ maxWidth: "82%", flexShrink: 1 }}>
+                <View style={{ maxWidth: "80%", flexShrink: 1 }}>
                   <View style={[bubble, mine ? { backgroundColor: colors.brandPrimary } : [{ backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border }, softShadow]]}>
                     {item.photo ? <Image source={{ uri: item.photo }} style={{ width: 200, height: 160, borderRadius: radius.md, marginBottom: item.text ? space.sm : 0 }} accessibilityLabel="Photo you sent" /> : null}
                     {mine ? <T color={colors.onBrandPrimary} style={{ lineHeight: 22 }}>{item.text}</T> : <RichText text={item.text} color={colors.onSurface} />}
@@ -277,8 +278,10 @@ export default function Tez() {
               placeholder="Message Tez…"
               placeholderTextColor={colors.muted}
               multiline
+              {...({ rows: 1 } as any)}
               maxLength={4000}
-              style={{ flex: 1, minHeight: 40, maxHeight: 120, paddingHorizontal: 6, paddingTop: Platform.OS === "web" ? 9 : 8, paddingBottom: 8, fontFamily: font.regular, fontSize: 16, color: colors.onSurface, outlineStyle: "none" as any }}
+              onContentSizeChange={(e) => setInputH(Math.min(120, Math.max(40, Math.ceil(e.nativeEvent.contentSize.height))))}
+              style={{ flex: 1, height: text ? inputH : 40, minHeight: 40, maxHeight: 120, paddingHorizontal: 6, paddingTop: Platform.OS === "web" ? 9 : 8, paddingBottom: 8, textAlignVertical: "center", fontFamily: font.regular, fontSize: 16, color: colors.onSurface, outlineStyle: "none" as any }}
             />
             <Pressable testID="te-send-button" accessibilityLabel="Send" disabled={(!text.trim() && !photo) || sending} onPress={() => send(text)}
               style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: (!text.trim() && !photo) || sending ? colors.surfaceTertiary : colors.brandPrimary, alignItems: "center", justifyContent: "center" }}>
