@@ -62,18 +62,12 @@ async def regular_visits(view: str = "today", q: str = "", admin: dict = Depends
     return await board(view, q, "regular")
 
 
-async def board(view: str, q: str, who: str) -> dict:
-    today = today_ist().isoformat()
-    tomorrow = (today_ist() + timedelta(days=1)).isoformat()
-    await expire_stale_pending()
-    f: dict = {"status": {"$nin": ["expired"]}}
-    if q:
-        f["$or"] = [{"code": {"$regex": q, "$options": "i"}}, {"customer_name": {"$regex": q, "$options": "i"}}, {"customer_mobile": {"$regex": q.replace("+", r"\+")}}]
-    rows = await mark_members(await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(400))
-    rows = [b for b in rows if b["member"] == (who == "member")]
+async def visit_rows(rows: list[dict], today: str, tomorrow: str) -> list[dict]:
+    """Everything an admin needs to see about each booking (members and regular customers alike)."""
     past = {}
-    if who == "regular":      # how often this customer has already booked: the first-time vs returning signal
-        async for u in db.bookings.aggregate([{"$match": {"status": "completed", "user_id": {"$in": list({b["user_id"] for b in rows})}}}, {"$group": {"_id": "$user_id", "n": {"$sum": 1}}}]):
+    regular_ids = list({b["user_id"] for b in rows if not b.get("member")})
+    if regular_ids:      # how often this customer has already booked: the first-time vs returning signal
+        async for u in db.bookings.aggregate([{"$match": {"status": "completed", "user_id": {"$in": regular_ids}}}, {"$group": {"_id": "$user_id", "n": {"$sum": 1}}}]):
             past[u["_id"]] = u["n"]
     reviews = {r["booking_id"]: r async for r in db.reviews.find({"booking_id": {"$in": [b["id"] for b in rows]}}, {"_id": 0})}
     extras_by: dict[str, list] = {}
@@ -83,7 +77,7 @@ async def board(view: str, q: str, who: str) -> dict:
     out = []
     for b in rows:
         if b["user_id"] not in members:
-            m = await active_membership(b["user_id"]) if who == "member" else None
+            m = await active_membership(b["user_id"]) if b.get("member") else None
             if m:
                 mv = await membership_view(m)
                 cr = await addon_credits(m)
@@ -112,6 +106,19 @@ async def board(view: str, q: str, who: str) -> dict:
             "photos": {"before": sum(1 for p in b.get("photos") or [] if p.get("kind") == "before"), "after": sum(1 for p in b.get("photos") or [] if p.get("kind") == "after")},
             "extras": [{"id": x["id"], "status": x["status"], "total": x["total"], "custom": x.get("custom"), "names": [l["name"] for l in x["lines"]]} for x in extras_by.get(b["id"], [])],
             "extras_total": float(b.get("extras_total") or 0), "flags": flags_for(b, r, today, tomorrow, extras_by.get(b["id"]))})
+    return out
+
+
+async def board(view: str, q: str, who: str) -> dict:
+    today = today_ist().isoformat()
+    tomorrow = (today_ist() + timedelta(days=1)).isoformat()
+    await expire_stale_pending()
+    f: dict = {"status": {"$nin": ["expired"]}}
+    if q:
+        f["$or"] = [{"code": {"$regex": q, "$options": "i"}}, {"customer_name": {"$regex": q, "$options": "i"}}, {"customer_mobile": {"$regex": q.replace("+", r"\+")}}]
+    rows = await mark_members(await db.bookings.find(f, {"_id": 0, "idempotency_key": 0}).sort([("date", -1), ("slot", -1)]).to_list(400))
+    rows = [b for b in rows if b["member"] == (who == "member")]
+    out = await visit_rows(rows, today, tomorrow)
     counts = {
         "today": sum(1 for v in out if v["date"] == today and v["status"] in OPEN + ("completed",)),
         "in_progress": sum(1 for v in out if v["status"] == "in_progress"),
