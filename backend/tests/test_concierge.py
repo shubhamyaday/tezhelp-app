@@ -324,3 +324,13 @@ async def test_double_tap_creates_one_booking(env):
     pid = (await propose(env))["proposal"]["proposal_id"]
     res = await asyncio.gather(env.actions.approve(U1, pid), env.actions.approve(U1, pid), return_exceptions=True)
     assert sum(1 for r in res if isinstance(r, dict)) == 1 and len(env.created) == 1
+
+
+async def test_real_release_treats_expired_or_cancelled_holds_as_released(env):
+    from types import SimpleNamespace
+    from te.runtime import _real_bridge
+    await env.db.bookings.insert_many([{"id": "bx", "user_id": "u-1", "status": "expired"}, {"id": "bc", "user_id": "u-1", "status": "cancelled"},
+                                       {"id": "bp", "user_id": "u-1", "status": "confirmed"}])
+    br = _real_bridge(SimpleNamespace(db=env.db))
+    assert await br.release("u-1", "bx") and await br.release("u-1", "bc")
+    assert not await br.release("u-1", "bp") and not await br.release("u-2", "bx") and not await br.release("u-1", "nope")

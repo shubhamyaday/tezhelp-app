@@ -343,7 +343,11 @@ def _real_bridge(core) -> BookingBridge:
 
     async def release(uid, booking_id):
         b = await core.db.bookings.find_one({"id": booking_id, "user_id": uid}, {"_id": 0, "status": 1})
-        if not b or b.get("status") != "pending_payment":
+        if not b:
+            return False
+        if b.get("status") in ("expired", "cancelled"):     # the hold already timed out or was cancelled: nothing is held any more
+            return True
+        if b.get("status") != "pending_payment":             # paid or under way: normal cancellation rules apply, not this card
             return False
         await srv().cancel_booking(booking_id, await user(uid))
         return True

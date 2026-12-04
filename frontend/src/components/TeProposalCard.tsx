@@ -147,7 +147,7 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
         ) : awaiting ? (
           <View style={{ gap: space.sm }}>
             <Button loading={busy} title={`Pay ${money(p.amount_inr)} now`} onPress={retryPay} testID={`te-proposal-pay-${p.proposal_id}`} />
-            <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Your slot is held for you until the payment goes through.</T>
+            <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>Your slot is held for a short time while you pay.</T>
             {confirm ? (
               <View style={{ gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.errorSoft }} testID={`te-proposal-cancel-confirm-${p.proposal_id}`}>
                 <T v="small">Cancel this booking? Your slot is released for others and nothing is charged.</T>
