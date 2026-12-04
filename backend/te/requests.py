@@ -473,6 +473,9 @@ class RequestService:
     async def customer_cancel(self, principal: Principal, request_id: str, reason: str | None) -> dict:
         doc = await self._get(principal, request_id)
         fresh = await self._transition(doc, S.CANCELLED, actor="customer", summary="You cancelled this request")
+        # providers who are still waiting or have quoted must not stay open: close them so no quote can be paid for a cancelled request
+        await self._col.database.vendor_leads.update_many({"request_id": request_id, "status": {"$in": ["open", "quoted"]}},
+                                                          {"$set": {"status": "lost", "request_cancelled": True}})
         if reason:
             await self.add_note(principal, request_id, f"Cancellation reason: {reason}", author="customer")
             fresh = await self._col.find_one({"_id": request_id})

@@ -184,7 +184,7 @@ async def cancel_terms(lead: dict) -> dict:
 async def reopen_quotes(rid: str, failed_lead_id: str) -> int:
     """After the booked vendor drops out, the customer's other quotes become available again."""
     n = 0
-    async for o in db.vendor_leads.find({"request_id": rid, "id": {"$ne": failed_lead_id}, "status": "lost", "quote": {"$ne": None}}):
+    async for o in db.vendor_leads.find({"request_id": rid, "id": {"$ne": failed_lead_id}, "status": "lost", "request_cancelled": {"$ne": True}, "quote": {"$ne": None}}):
         await db.vendor_leads.update_one({"id": o["id"]}, {"$set": {"status": "quoted", "reopened": True}})
         n += 1
     await db.te_requests.update_one({"_id": rid}, {"$set": {"approval": None, "provider": None, "scheduled_for": None}})

@@ -27,6 +27,7 @@ except ModuleNotFoundError:
 vendors_router = APIRouter(prefix="/api")
 
 WON_FAMILY = ("won", "started", "work_done", "confirmed", "redo_requested")
+REQUEST_DONE = ("cancelled", "unable_to_fulfill", "closed", "resolved", "completed")
 REDO_HOURS = 24
 OTP_HOURS = 72
 OTP_MAX_TRIES = 5
@@ -522,9 +523,11 @@ async def job_view_for_customer(l: dict, with_otp: bool) -> dict:
 
 @vendors_router.get("/te/requests/{rid}/quotes")
 async def my_quotes(rid: str, user: dict = Depends(current_user)):
-    await _my_request(rid, user)
+    req = await _my_request(rid, user)
     leads = await db.vendor_leads.find({"request_id": rid}, {"_id": 0}).to_list(50)
     job = next((l for l in leads if l["status"] in WON_FAMILY), None)
+    if not job and req.get("status") in REQUEST_DONE:           # cancelled or closed: nothing to compare or pay
+        return {"quotes": [], "job": None, "recommended": None, "reasons": [], "waiting": 0, "closed": [], "reopened": False}
     if job:
         return {"quotes": [], "job": await job_view_for_customer(job, True), "recommended": None, "reasons": [], "waiting": 0, "closed": [], "reopened": False}
     closed = [{"vendor_name": (await _card(l))["vendor_name"] if l.get("quote") else "", "status": l["status"], "reason": (l.get("cancel") or {}).get("reason"), "refund": l.get("refund"), "by": (l.get("cancel") or {}).get("by")}
@@ -546,6 +549,8 @@ async def pay_quote(lid: str, user: dict = Depends(current_user)):
     if not lead:
         raise HTTPException(404, "Quote not found")
     r = await _my_request(lead["request_id"], user)
+    if r.get("status") in REQUEST_DONE:
+        raise HTTPException(409, "This request is closed, so it can't be booked.")
     if lead["status"] != "quoted" or not lead.get("quote"):
         raise HTTPException(409, "This quote is no longer available")
     if await db.vendor_leads.find_one({"request_id": lead["request_id"], "status": {"$in": list(WON_FAMILY)}}):

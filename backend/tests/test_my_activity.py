@@ -74,3 +74,12 @@ async def test_far_future_not_in_soon_and_other_users_hidden(db):
                                    {"id": "b2", "user_id": "other", "service_name": "S", "slot": "10:00", "date": day(0), "status": "confirmed", "code": "B"}])
     r = await MA.build(U)
     assert r["soon"] == [] and len(r["upcoming"]) == 1
+
+
+async def test_cancelled_request_shows_no_quote_approval_and_closes_leads(db):
+    await db.te_requests.insert_one({"_id": "R1", "customer_id": "u1", "category": "ac_repair", "description": "x", "status": "cancelled", "created_at": core.now()})
+    await db.vendor_leads.insert_many([{"id": "L1", "request_id": "R1", "vendor_id": "v1", "status": "quoted", "quote": {"amount_inr": 900}},
+                                       {"id": "L2", "request_id": "R1", "vendor_id": "v2", "status": "open"}])
+    r = await MA.build(U)
+    assert r["approvals"] == []
+    assert {l["status"] for l in await db.vendor_leads.find({}).to_list(10)} == {"lost"}

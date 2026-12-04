@@ -19,6 +19,7 @@ except ModuleNotFoundError:
 activity_router = APIRouter(prefix="/api/my")
 
 STAGES = ["Booked", "Allocated", "On the way", "Reached", "In progress", "Completed"]
+REQUEST_DONE = ("cancelled", "unable_to_fulfill", "closed", "resolved", "completed")
 WON_FAMILY = ("won", "started", "work_done", "confirmed", "redo_requested")
 SOON_H = 24
 
@@ -123,6 +124,9 @@ async def build(user: dict) -> dict:
 
     # ---- marketplace jobs and quotes, grouped by the Tez request they belong to
     reqs = {r["_id"]: r async for r in db.te_requests.find({"customer_id": uid}, {"description": 1, "category": 1, "subcategory": 1, "status": 1}).sort("created_at", -1).limit(100)}
+    dead = [rid for rid, r in reqs.items() if r.get("status") in REQUEST_DONE]
+    if dead:                                                # heal older data: a cancelled request must not keep providers or quotes open
+        await db.vendor_leads.update_many({"request_id": {"$in": dead}, "status": {"$in": ["open", "quoted"]}}, {"$set": {"status": "lost", "request_cancelled": True}})
     leads: dict[str, list[dict]] = {}
     if reqs:
         async for l in db.vendor_leads.find({"request_id": {"$in": list(reqs)}}, {"_id": 0, "otp": 0}):
@@ -147,7 +151,7 @@ async def build(user: dict) -> dict:
                 approvals.append({"kind": "schedule", "title": f"New time proposed for {name}", "text": "Your provider suggested a different time. Accept or choose another.", "cta": "Review", "href": f"/te-requests?id={rid}", "ref": job["id"]})
             if job["status"] == "work_done":
                 approvals.append({"kind": "confirm", "title": f"Confirm {name} is done", "text": "Check the work. Confirm to close it, or ask for a redo.", "cta": "Confirm", "href": f"/te-requests?id={rid}", "ref": job["id"]})
-        else:
+        elif r.get("status") not in REQUEST_DONE:
             live = [l for l in ls if l["status"] == "quoted" and l.get("quote") and not (_dt((l["quote"] or {}).get("valid_until")) and _dt(l["quote"]["valid_until"]) < now_)]
             if live:
                 approvals.append({"kind": "quote", "title": f"{len(live)} quote{'s' if len(live) > 1 else ''} ready for {name}", "text": "Compare the prices and book the one you like.", "cta": "Compare", "href": f"/te-requests?id={rid}", "ref": rid})
