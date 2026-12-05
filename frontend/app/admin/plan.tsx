@@ -124,7 +124,8 @@ export default function PlanEditor() {
   const save = async () => {
     if (!v.name.trim()) return toast("Give the plan a name", "error");
     if (v.price === "" || Number(v.price) < 0) return toast("Enter the monthly price", "error");
-    if (v.active && !Number(v.price)) return toast("Set a price before publishing", "error");
+    // A plan with no services is a "build your own" plan: it is priced by what the customer picks, so ₹0 is correct.
+    if (v.active && !Number(v.price) && items.length) return toast("Set a price before publishing, or remove the services to make it a build-your-own plan", "error");
     setSaving(true);
     try {
       const body: any = {
@@ -194,7 +195,7 @@ export default function PlanEditor() {
 
           <Section icon="indian-rupee" title="Pricing & billing">
             <View style={{ flexDirection: "row", gap: space.md }}>
-              <View style={{ flex: 1 }}><Input testID="plan-price" label="Price (₹)" value={v.price} onChangeText={(x) => set("price", x)} keyboardType="decimal-pad" /></View>
+              <View style={{ flex: 1 }}><Input testID="plan-price" label={items.length ? "Price (₹)" : "Price (₹), use 0 to let customers build their own"} value={v.price} onChangeText={(x) => set("price", x)} keyboardType="decimal-pad" /></View>
               <View style={{ flex: 1 }}><Input testID="plan-gst" label="GST %" value={v.gst_rate} onChangeText={(x) => set("gst_rate", x)} keyboardType="decimal-pad" /></View>
             </View>
             {gstNote ? <T v="caption" color={colors.muted} testID="plan-gst-note">{gstNote}</T> : null}
