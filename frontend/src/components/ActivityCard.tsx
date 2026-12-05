@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { fmtDate } from "@/src/api";
+import { useFeatures } from "@/src/features";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
 
@@ -47,6 +48,7 @@ export function StageStrip({ stage }: { stage: Stage }) {
 }
 
 export function ActivityCard({ a }: { a: Activity }) {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const router = useRouter();
   const tone = (colors as any)[TONE[a.stage.tone] || "muted"] || colors.muted;
@@ -54,7 +56,7 @@ export function ActivityCard({ a }: { a: Activity }) {
   return (
     <Card testID={`activity-${a.source}-${a.id}`} onPress={() => router.push(a.href as any)} style={{ gap: space.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-        <SourceTag source={a.source} />
+        {fx.vendor_marketplace ? <SourceTag source={a.source} /> : <View />}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary, flexShrink: 1 }}>
           <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tone }} />
           <T v="caption" weight="bold" color={tone} numberOfLines={1}>{a.stage.label}</T>

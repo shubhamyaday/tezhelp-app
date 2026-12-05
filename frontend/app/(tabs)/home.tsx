@@ -37,18 +37,6 @@ export function BookingCard({ b }: { b: any }) {
   );
 }
 
-const STEPS = [
-  { icon: "list-checks", title: "Choose a service", text: "Pick what your home needs." },
-  { icon: "calendar-clock", title: "Book a convenient slot", text: "Choose a date and time that suits you." },
-  { icon: "sparkles", title: "We take care of your home", text: "A trained professional arrives on time." },
-];
-const TRUST = [
-  { icon: "shield-check", title: "Verified professionals" },
-  { icon: "clipboard-check", title: "Standard service checklists" },
-  { icon: "calendar-check", title: "Reliable scheduling" },
-  { icon: "headset", title: "Support when you need it" },
-];
-
 export default function Home() {
   const fx = useFeatures();
   const included = useIncluded();
@@ -121,9 +109,9 @@ export default function Home() {
           </Section>
         ) : null}
 
-        {/* Hero */}
-        <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
-          <T v="display" color={colors.onBrand}>{isMember ? "Your home, taken care of." : "We take care of your home."}</T>
+        {/* Hero: for people who are not members yet */}
+        {!isMember ? <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
+          <T v="display" color={colors.onBrand}>We take care of your home.</T>
           <T color={colors.onBrand} style={{ opacity: 0.88 }}>{isMember ? "Book a visit or see what your plan includes. Member prices apply automatically." : "Book trusted home care services or become a TezHelp member for better prices and easier home maintenance."}</T>
           <Button variant="light" title="Explore Services" icon="arrow-right" onPress={goServices} testID="home-explore-services-button" />
           {isMember ? (
@@ -136,7 +124,7 @@ export default function Home() {
               <T weight="semibold" color={colors.onBrand}>Become a Member{price ? ` · ${price}/month` : ""}</T>
             </Pressable>
           )}
-        </Card>
+        </Card> : null}
 
         {user && isMember ? <BookVisitsCard inc={included} /> : null}
 
@@ -165,10 +153,10 @@ export default function Home() {
         ) : null}
 
         {/* Services */}
-        <Section title="Popular services">
+        <Section title={isMember ? "Book a service" : "Popular services"}>
           {!services && !error ? <Loading /> : null}
-          {active.slice(0, 4).map((s) => <ServiceCard key={s.id} s={s} isMember={isMember} />)}
-          {active.length > 4 ? <Button variant="secondary" title={`See all ${active.length} services`} onPress={goServices} testID="home-see-all-services" /> : null}
+          {active.slice(0, isMember ? 3 : 4).map((s) => <ServiceCard key={s.id} s={s} isMember={isMember} />)}
+          {active.length > (isMember ? 3 : 4) ? <Button variant="secondary" title={`See all ${active.length} services`} onPress={goServices} testID="home-see-all-services" /> : null}
           {soon.length ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="home-coming-soon">
               <T v="small" color={colors.muted} style={{ width: "100%" }}>Coming soon</T>
@@ -196,37 +184,6 @@ export default function Home() {
           </Card>
         ) : null}
 
-        {/* How it works */}
-        <Section title="How TezHelp works">
-          {STEPS.map((s, i) => (
-            <View key={s.title} style={{ flexDirection: "row", gap: space.md, alignItems: "center" }} testID={`home-step-${i + 1}`}>
-              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" }}>
-                <T v="h3" color={colors.brandPrimary}>{i + 1}</T>
-              </View>
-              <View style={{ flex: 1 }}>
-                <T v="h3">{s.title}</T>
-                <T v="small" color={colors.muted}>{s.text}</T>
-              </View>
-            </View>
-          ))}
-        </Section>
-
-        {/* Trust */}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }} testID="home-trust">
-          {TRUST.map((t) => (
-            <Card key={t.title} style={{ width: "47%", flexGrow: 1, gap: space.sm }}>
-              <Icon name={t.icon as any} size={22} color={colors.brandPrimary} />
-              <T v="small" weight="semibold">{t.title}</T>
-            </Card>
-          ))}
-        </View>
-
-        {/* Final CTA */}
-        <View style={{ gap: space.md, alignItems: "stretch" }} testID="home-final-cta">
-          <T v="h1" style={{ textAlign: "center" }}>A better way to take care of your home.</T>
-          <Button title="Explore Services" onPress={goServices} testID="home-final-services-button" />
-          {!isMember ? <Button variant="outline" title="Join Membership" onPress={goMember} testID="home-final-member-button" /> : null}
-        </View>
       </ScrollView>
     </View>
   );

@@ -52,7 +52,7 @@ export default function Login() {
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.xl, paddingBottom: insets.bottom + space.xl }}>
         <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>
           <Image source={{ uri: LOGO_URL }} style={{ width: 56, height: 56, borderRadius: 28 }} />
-          <Mascot pose="welcome" size={140} />
+          <Mascot pose="welcome" size={96} />
         </View>
         <View style={{ gap: space.sm }}>
           <T v="display">Welcome to Tez</T>

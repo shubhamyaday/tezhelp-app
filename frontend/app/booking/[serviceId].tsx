@@ -13,7 +13,12 @@ import { radius, space, useTheme } from "@/src/theme";
 import { usePayment } from "@/src/usePayment";
 import { Button, Card, ErrorView, Footer, Header, Icon, Loading, Mascot, Row, Sheet, T, toast } from "@/src/ui";
 
-const STEPS = ["Household", "Date & time", "Units & add-ons", "Summary"];
+type Step = "where" | "when" | "options" | "review";
+const LABEL: Record<Step, string> = { where: "Address", when: "Date & time", options: "Details", review: "Review" };
+// Fewest steps: skip the address when there is only one, and the details when there is nothing to choose.
+const flowOf = (svc: any, hhs: any[] | null): Step[] => [
+  ...((hhs?.length ?? 0) === 1 ? [] : ["where" as Step]), "when",
+  ...((svc?.addons?.length || (svc?.min_units || 1) < (svc?.max_units || 10)) ? ["options" as Step] : []), "review"];
 
 export function PriceBreakdown({ q }: { q: any }) {
   const { colors } = useTheme();
@@ -37,7 +42,7 @@ export default function BookingWizard() {
   const { serviceId, series, date: pDate, slot: pSlot, units: pUnits } = useLocalSearchParams<{ serviceId: string; series?: string; date?: string; slot?: string; units?: string }>();
   const { user, ready, membership, isMember, refresh } = useAuth();
   const { pay, element } = usePayment();
-  const [step, setStep] = useState(0);
+  const [cur, setCur] = useState<Step | null>(null);
   const [service, setService] = useState<any>(null);
   const [households, setHouseholds] = useState<Household[] | null>(null);
   const [hid, setHid] = useState<string>("");
@@ -66,7 +71,7 @@ export default function BookingWizard() {
         const sr = await api(`/bookings/series/${series}`);
         setHid(sr.household_id); setUnits(sr.units);
         setQty(Object.fromEntries((sr.addons || []).map((a: any) => [a.id, a.qty])));
-        if (pDate && pSlot) { setDate(pDate); setSlot(pSlot); setStep(2); }
+        if (pDate && pSlot) { setDate(pDate); setSlot(pSlot); setCur("options"); }
       }
     } catch (e: any) {
       setError(e.message);
@@ -76,17 +81,22 @@ export default function BookingWizard() {
 
   const addons = useMemo(() => Object.entries(qty).filter(([, n]) => n > 0).map(([id, n]) => ({ id, qty: n })), [qty]);
 
+  const flow = flowOf(service, households);
+  const step: Step = cur && flow.includes(cur) ? cur : flow[0];
+  const at = flow.indexOf(step);
+  const go = (n: number) => { setError(""); setCur(flow[Math.max(0, Math.min(flow.length - 1, at + n))]); };
+  const needsQuote = step === "options" || step === "review";
   useEffect(() => {
-    if (step < 2 || !hid) return;
+    if (!needsQuote || !hid) return;
     setQuote(null);
     api("/bookings/quote", { body: { service_id: serviceId, household_id: hid, addons, units, date, slot, use_membership: true, frequency: "once" } })
       .then(setQuote).catch((e) => setError(e.message));
-  }, [step, hid, addons, units, date, slot]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [needsQuote, hid, addons, units, date, slot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready) return <Loading />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: `/booking/${serviceId}` } }} />;
 
-  const canNext = step === 0 ? !!hid : step === 1 ? !!(date && slot) : step === 2 ? !!quote : !!quote;
+  const canNext = step === "where" ? !!hid : step === "when" ? !!(date && slot) : !!quote;
 
   const confirm = async () => {
     setBusy(true);
@@ -109,7 +119,7 @@ export default function BookingWizard() {
       setError(e.message);
       if (e.status === 409 || e.status === 410) {
         idem.current = newKey();
-        setStep(1);
+        setCur("when");
       }
     } finally {
       setBusy(false);
@@ -120,7 +130,7 @@ export default function BookingWizard() {
   const body = () => {
     if (error && !service) return <ErrorView message={error} onRetry={load} />;
     if (!service || !households) return <Loading />;
-    if (step === 0) {
+    if (step === "where") {
       return (
         <View style={{ gap: space.md }}>
           <T v="h2">Where should we come?</T>
@@ -141,15 +151,23 @@ export default function BookingWizard() {
         </View>
       );
     }
-    if (step === 1) {
+    if (step === "when") {
+      const h0 = households.find((x) => x.id === hid);
       return (
         <View style={{ gap: space.md }}>
           <T v="h2">Pick a date & time</T>
+          {h0 ? (
+            <Pressable onPress={() => (households.length > 1 ? setCur("where") : setAddHousehold(true))} accessibilityRole="button" testID="booking-address-chip" style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary }}>
+              <Icon name="map-pin" size={16} color={colors.brandPrimary} />
+              <T v="small" style={{ flex: 1 }} numberOfLines={1}>{h0.name} · {householdLine(h0)}</T>
+              <T v="caption" weight="bold" color={colors.brandPrimary}>{households.length > 1 ? "Change" : "Other address"}</T>
+            </Pressable>
+          ) : null}
           <SlotPicker serviceId={service.id} date={date} slot={slot} maxDate={membership?.plan_snapshot?.included_service_ids?.includes(service.id) ? membership.end_date : undefined} onChange={(d, s) => { setDate(d); setSlot(s); }} />
         </View>
       );
     }
-    if (step === 2) {
+    if (step === "options") {
       return (
         <View style={{ gap: space.md }}>
           {quote && membership?.plan_snapshot?.included_service_ids?.length ? (
@@ -177,7 +195,6 @@ export default function BookingWizard() {
               <T v="h2">Add-ons</T>
               <T v="small" color={colors.muted}>Optional extras for this visit.</T>
             </View>
-            <Mascot pose="addons" size={96} />
           </View>
           {!service.addons.length ? <T color={colors.muted}>No add-ons for this service right now.</T> : service.addons.map((a: any) => {
             const n = qty[a.id] || 0;
@@ -218,10 +235,17 @@ export default function BookingWizard() {
           <T v="caption" color={colors.muted}>{householdLine(h)}</T>
           <Row label="Date" value={fmtDate(date)} testID="summary-date" />
           <Row label="Time" value={fmtSlot(slot)} testID="summary-slot" />
-          {covered ? <Row label="Membership" value="Covered visit" color={colors.success} /> : null}
         </Card>
-        <Card><PriceBreakdown q={quote} /></Card>
-        {quote.is_member ? (
+        {covered && quote.total === 0 ? (
+          <Card tone="sage" testID="booking-covered-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <Icon name="circle-check" size={24} color={colors.success} />
+            <View style={{ flex: 1 }}>
+              <T v="h3">Covered by your membership</T>
+              <T v="small" color={colors.muted}>Nothing to pay for this visit.</T>
+            </View>
+          </Card>
+        ) : <Card><PriceBreakdown q={quote} /></Card>}
+        {quote.is_member && !(covered && quote.total === 0) ? (
           <View testID="booking-member-applied" style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
             <Icon name="badge-check" size={16} color={colors.success} />
             <T v="small" color={colors.success}>Member price applied · no platform fee</T>
@@ -240,20 +264,20 @@ export default function BookingWizard() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title={service?.name || "Book"} subtitle={`Step ${step + 1} of 4 · ${STEPS[step]}`} />
+      <Header title={service?.name || "Book"} subtitle={`Step ${at + 1} of ${flow.length} · ${LABEL[step]}`} />
       <View style={{ flexDirection: "row", gap: 6, paddingHorizontal: space.lg, paddingTop: space.md }}>
-        {STEPS.map((s, i) => <View key={s} style={{ flex: 1, height: 4, borderRadius: radius.pill, backgroundColor: i <= step ? colors.brandPrimary : colors.border }} />)}
+        {flow.map((s, i) => <View key={s} style={{ flex: 1, height: 4, borderRadius: radius.pill, backgroundColor: i <= at ? colors.brandPrimary : colors.border }} />)}
       </View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
         {body()}
         {error && service ? <T testID="booking-error" v="small" color={colors.error}>{error}</T> : null}
       </ScrollView>
       <Footer>
-        {step >= 2 && quote ? <Row label={quote.total > 0 ? "Total payable" : "Covered by membership"} value={money(quote.total)} bold /> : null}
+        {needsQuote && quote ? <Row label={quote.total > 0 ? "Total payable" : "Covered by membership"} value={money(quote.total)} bold /> : null}
         <View style={{ flexDirection: "row", gap: space.md }}>
-          {step > 0 ? <Button testID="booking-back-button" variant="secondary" title="Back" onPress={() => { setError(""); setStep(step - 1); }} style={{ flex: 1 }} /> : null}
-          {step < 3 ? (
-            <Button testID="booking-next-button" title="Continue" disabled={!canNext} onPress={() => { setError(""); setStep(step + 1); }} style={{ flex: 2 }} />
+          {at > 0 ? <Button testID="booking-back-button" variant="secondary" title="Back" onPress={() => go(-1)} style={{ flex: 1 }} /> : null}
+          {step !== "review" ? (
+            <Button testID="booking-next-button" title="Continue" disabled={!canNext} onPress={() => go(1)} style={{ flex: 2 }} />
           ) : (
             <Button testID="booking-confirm-button" title={quote?.total > 0 ? `Pay ${money(quote.total)}` : "Confirm booking"} loading={busy} disabled={!quote} onPress={confirm} style={{ flex: 2 }} />
           )}

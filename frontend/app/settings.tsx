@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { Switch, View } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
-import { Button, Card, Header, Input, PinInput, T, toast } from "@/src/ui";
+import { Button, Card, Header, Icon, Input, PinInput, T, toast } from "@/src/ui";
 
 const PREFS = [
   { key: "bookings", label: "Booking updates", sub: "Confirmations, changes and cancellations" },
@@ -24,6 +24,7 @@ export default function Settings() {
   const [prefs, setPrefs] = useState<Record<string, boolean>>({ bookings: true, reminders: true, membership: true, push: true, ...(user?.notif_prefs || {}) });
   const [saving, setSaving] = useState(false);
   const [pins, setPins] = useState({ current: "", pin: "", confirm: "" });
+  const [pinOpen, setPinOpen] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
 
   const changePin = async () => {
@@ -57,11 +58,16 @@ export default function Settings() {
           <Button testID="settings-save-button" title="Save details" loading={saving} onPress={() => save()} />
         </Card>
         <Card style={{ gap: space.md }} testID="settings-change-pin-card">
-          <T v="h3">{user?.has_pin === false ? "Create your 4-digit PIN" : "Change PIN"}</T>
+          <Pressable onPress={() => setPinOpen(!pinOpen)} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: space.sm }} testID="settings-pin-toggle">
+            <T v="h3" style={{ flex: 1 }}>{user?.has_pin === false ? "Create your 4-digit PIN" : "Change PIN"}</T>
+            <Icon name={pinOpen ? "chevron-up" : "chevron-down"} size={20} color={colors.muted} />
+          </Pressable>
+          {pinOpen ? <>
           {user?.has_pin === false ? <T v="small" color={colors.muted}>Set a PIN so you can also log in with your mobile or email.</T> : <PinInput testID="settings-current-pin-input" label="Current PIN" value={pins.current} onChange={(v) => setPins({ ...pins, current: v })} />}
           <PinInput testID="settings-new-pin-input" label="New PIN" value={pins.pin} onChange={(v) => setPins({ ...pins, pin: v })} />
           <PinInput testID="settings-confirm-pin-input" label="Confirm new PIN" value={pins.confirm} onChange={(v) => setPins({ ...pins, confirm: v })} />
           <Button testID="settings-change-pin-button" variant="secondary" title="Update PIN" loading={pinBusy} disabled={pins.pin.length !== 4 || pins.confirm.length !== 4} onPress={changePin} />
+        </> : null}
         </Card>
         <Card style={{ gap: space.md }}>
           <T v="h3">Notifications</T>

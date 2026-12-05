@@ -109,7 +109,7 @@ export function BookVisitsCard({ inc }: { inc: Included | null }) {
         <Icon name="calendar-plus" size={20} color={colors.brandPrimary} />
         <View style={{ flex: 1 }}>
           <T v="h3">Book your visits</T>
-          <T v="caption" color={colors.muted}>{inc.visits_to_book} visit{inc.visits_to_book === 1 ? "" : "s"} included in your plan this month, not booked yet.</T>
+          <T v="caption" color={colors.muted}>{inc.visits_to_book} visit{inc.visits_to_book === 1 ? "" : "s"} still to book this month</T>
         </View>
       </View>
       {todo.map((i) => (

@@ -200,7 +200,7 @@ export default function ChooseMembership() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
         {isMember ? <Card tone="sage"><T v="small">You already have a membership. See what is included and book your visits.</T><Button small title="My membership" onPress={() => router.replace("/membership/included")} /></Card> : null}
         <View style={{ gap: 2 }}>
-          <T v="h2">{plans.length === 1 ? "Your membership option" : `${plans.length} ways to care for your home`}</T>
+          <T v="h2">{plans.length === 1 ? "Your membership option" : "Choose your plan"}</T>
           <T v="small" color={colors.muted}>Prices include GST. Pick a plan to review and pay. Nothing starts until payment is confirmed.</T>
         </View>
         {plans.length > 1 ? (

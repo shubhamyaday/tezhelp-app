@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { api, fmtDate } from "@/src/api";
 import { space, useTheme } from "@/src/theme";
@@ -13,6 +13,7 @@ export function PauseCard({ m, onChange }: { m: any; onChange: () => void }) {
   const [info, setInfo] = useState<any>(null);
   const [days, setDays] = useState(7);
   const [confirm, setConfirm] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { api("/memberships/pause").then(setInfo).catch(() => {}); }, []);
   useEffect(load, [load, m?.status]);
@@ -41,11 +42,16 @@ export function PauseCard({ m, onChange }: { m: any; onChange: () => void }) {
   const pick = options.includes(days) ? days : options[options.length - 1];
   return (
     <Card style={{ gap: space.sm }} testID="membership-pause-card">
-      <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+      <Pressable onPress={() => { setOpen(!open); setConfirm(false); }} accessibilityRole="button" testID="pause-toggle" style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
         <Icon name="circle-pause" size={20} color={colors.brandPrimary} />
-        <T v="h3" style={{ flex: 1 }}>Going away? Pause your membership</T>
-      </View>
-      <T v="small" color={colors.muted}>Pause for up to 30 days. You aren't charged, and your validity is extended by the days you pause. {a.days_left} pause day{a.days_left === 1 ? "" : "s"} left this year.</T>
+        <View style={{ flex: 1 }}>
+          <T weight="semibold">Going away? Pause membership</T>
+          <T v="caption" color={colors.muted}>Up to 30 days, and your validity is extended.</T>
+        </View>
+        <Icon name={open ? "chevron-up" : "chevron-down"} size={20} color={colors.muted} />
+      </Pressable>
+      {open ? <>
+      <T v="small" color={colors.muted}>You aren't charged while paused. {a.days_left} pause day{a.days_left === 1 ? "" : "s"} left this year.</T>
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
         {options.map((d) => <Chip key={d} label={`${d} days`} selected={pick === d} onPress={() => { setDays(d); setConfirm(false); }} testID={`pause-${d}`} />)}
       </View>
@@ -58,6 +64,7 @@ export function PauseCard({ m, onChange }: { m: any; onChange: () => void }) {
           </View>
         </View>
       ) : <Button variant="secondary" title="Pause membership" onPress={() => setConfirm(true)} testID="pause-start" />}
+      </> : null}
     </Card>
   );
 }

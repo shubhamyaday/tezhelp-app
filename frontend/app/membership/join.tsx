@@ -62,7 +62,7 @@ export default function JoinMembership() {
               {[
                 autopay ? `You'll approve autopay once. ${price} is then collected every month until you cancel.` : `${price} covers one month of membership.`,
                 "Cancel anytime from the Membership tab. Your benefits stay active until the paid month ends.",
-                "This is only the membership fee. Each service booking is paid separately — at member prices and with no platform fee.",
+                "Your plan's visits are covered. Extra visits, extra rooms and add-ons are charged at member prices, with no platform fee.",
               ].map((t) => (
                 <View key={t} style={{ flexDirection: "row", gap: space.sm }}>
                   <Icon name="info" size={16} color={colors.brandPrimary} style={{ marginTop: 2 }} />
