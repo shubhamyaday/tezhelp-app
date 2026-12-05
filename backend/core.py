@@ -645,7 +645,7 @@ async def addon_credits(m: dict | None, on_date: str | None = None) -> dict:
     per = int(plan.get("free_addons_per_month") or 0)
     if per <= 0:
         return none
-    start = date.fromisoformat(m["start_date"][:10])
+    start = date.fromisoformat(m["start_date"][:10]) + timedelta(days=int(m.get("pause_shift_days") or 0))
     day = date.fromisoformat(on_date) if on_date else today_ist()
     idx = max(0, (day - start).days // 30)
     cycle_start = (start + timedelta(days=30 * idx)).isoformat()

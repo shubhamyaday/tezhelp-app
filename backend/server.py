@@ -739,6 +739,7 @@ async def reminder_loop():
     while True:
         try:
             await expire_stale_pending()
+            await auto_resume_due()
             await run_reminders()
             if await feature_on("tez_ai"):
                 await te_deliver_reminders()
@@ -761,6 +762,7 @@ app.include_router(visits_router)
 app.include_router(csv_router)
 app.include_router(tez_router)
 app.include_router(membership_router)
+app.include_router(pause_router)
 app.include_router(auth_router)
 try:
     from backend.uploads import uploads_router, init_storage
@@ -781,6 +783,7 @@ try:
     from backend.booking_desk import desk_router
     from backend.my_activity import activity_router
     from backend.membership_included import included_router
+    from backend.membership_pause import auto_resume_due, pause_router
     from backend.features import FeatureGate, features_router, on as feature_on
     from backend.vendor_calendar import cal_router
     from backend.vendor_chat import chat_router
@@ -798,6 +801,7 @@ except ModuleNotFoundError:
     from booking_desk import desk_router
     from my_activity import activity_router
     from membership_included import included_router
+    from membership_pause import auto_resume_due, pause_router
     from features import FeatureGate, features_router, on as feature_on
     from vendor_calendar import cal_router
     from vendor_chat import chat_router

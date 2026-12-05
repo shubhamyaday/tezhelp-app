@@ -12,6 +12,7 @@ import { radius, space, useTheme } from "@/src/theme";
 import { prettyCategory, friendlyDescription, requestStatus } from "@/src/te/types";
 import CoverHomeCard from "@/src/components/CoverHomeCard";
 import { Activity } from "@/src/components/ActivityCard";
+import { PauseCard } from "@/src/components/PauseCard";
 import TezDesk from "@/src/components/TezDesk";
 import PlanCard from "@/src/components/PlanCard";
 import TezAiBanner, { TezAiStrip } from "@/src/components/TezAiBanner";
@@ -112,6 +113,7 @@ export default function Membership() {
           <>
             <MembershipCard m={m} inc={inc} />
             <HomeOverview />
+            <PauseCard m={m} onChange={() => { load(); loadPlan(); }} />
             {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
                 <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}><Icon name="message-circle" size={24} color={colors.onBrand} /></View>
@@ -146,6 +148,7 @@ export default function Membership() {
                 )}
               </View>} />
             <HomeOverview />
+            <PauseCard m={m} onChange={() => { load(); loadPlan(); }} />
             {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <Icon name="message-circle" size={22} color={colors.onBrand} />
               <View style={{ flex: 1 }}>

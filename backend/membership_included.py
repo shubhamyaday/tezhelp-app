@@ -32,7 +32,7 @@ def unit_text(units: int, label: str) -> str:
 
 
 def cycle_window(m: dict, today: date) -> tuple[date, date]:
-    start = date.fromisoformat(m["start_date"][:10])
+    start = date.fromisoformat(m["start_date"][:10]) + timedelta(days=int(m.get("pause_shift_days") or 0))
     idx = max(0, (today - start).days // CYCLE_DAYS)
     s = start + timedelta(days=CYCLE_DAYS * idx)
     return s, min(s + timedelta(days=CYCLE_DAYS - 1), date.fromisoformat(m["end_date"][:10]))

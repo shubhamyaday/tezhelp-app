@@ -426,10 +426,14 @@ async def membership_action(mid: str, body: MembershipAction, admin: dict = A):
         raise HTTPException(404, "Membership not found")
     a = body.action
     ev = {"at": now_iso(), "event": f"{a} by admin"}
-    if a == "pause" and m["status"] == "active":
-        upd = {"$set": {"status": "paused"}}
-    elif a == "resume" and m["status"] == "paused":
-        upd = {"$set": {"status": "active"}}
+    if a in ("pause", "resume"):
+        try:
+            from backend.membership_pause import start_pause, end_pause
+        except ModuleNotFoundError:
+            from membership_pause import start_pause, end_pause
+        m2 = await (start_pause(m, 30, "admin", admin=True) if a == "pause" else end_pause(m, "admin"))
+        await audit(admin, f"membership_{a}", "membership", mid, {})
+        return await membership_view(m2)
     elif a == "cancel" and m["status"] in ("active", "paused"):
         upd = {"$set": {"status": "cancelled", "cancelled_at": now_iso()}}
     elif a == "renew" and m["status"] in ("active", "paused", "expired"):
