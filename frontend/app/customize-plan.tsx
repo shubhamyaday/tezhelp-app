@@ -100,7 +100,7 @@ export default function CustomizePlan() {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
               {ov.frequencies.map((f: any) => <Chip key={f.key} label={f.label} selected={on.frequency === f.key} onPress={() => set(sid, { frequency: f.key })} testID={`cust-freq-${sid}-${f.key}`} />)}
             </View>
-            {(() => { const l = shown?.lines?.find((x: any) => x.service_id === sid); return l ? <T v="small" color={l.already_covered ? colors.brandPrimary : colors.onSurface} testID={`cust-price-${sid}`}>{l.already_covered ? "Already covered by your plan" : `+ ${money(l.monthly_extra_ex_gst * (1 + l.gst_rate / 100))} per month incl. GST`}</T> : null; })()}
+            {(() => { const l = shown?.lines?.find((x: any) => x.service_id === sid); return l ? <T v="small" color={l.already_covered ? colors.brandPrimary : colors.onSurface} testID={`cust-price-${sid}`}>{l.already_covered ? "Already covered by your plan" : `+ ${money(l.monthly_extra_incl_gst ?? l.monthly_extra_ex_gst * (1 + l.gst_rate / 100))} per month incl. GST`}</T> : null; })()}
             <Button small variant="secondary" title="Remove" onPress={() => clear(sid)} />
           </>
         ) : (
@@ -134,9 +134,8 @@ export default function CustomizePlan() {
         {shown && (when === "renewal" || !shown.breakup) ? (
           <Card testID="cust-monthly-breakup" style={{ gap: 2 }}>
             <T v="h3" style={{ marginBottom: space.xs }}>Extra each month</T>
-            <Row label="Price before GST" value={money(shown.monthly_ex_gst)} />
-            <Row label="GST" value={money(shown.monthly_gst)} />
             <Row label="Total each month" value={money(shown.monthly_total)} bold />
+            <T v="caption" color={colors.muted}>Includes GST of {money(shown.monthly_gst)}.</T>
             <T v="caption" color={colors.muted}>{when === "renewal" ? "Nothing is charged now. This is added when your plan renews." : "Billed each month once added."}</T>
           </Card>
         ) : null}

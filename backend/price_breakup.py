@@ -24,6 +24,26 @@ COVERED_LABELS = {
 }
 
 
+def _add_inclusive(items: list, discounts: list, total: float) -> None:
+    """Display only. Each item and discount as the customer sees it, GST included, so the rows add up exactly to the amount charged:
+    items are grossed up at their own rate; the discounts share what is left between the item total and the charge (the last absorbs rounding)."""
+    for i in items:
+        i["amount_incl"] = r2(i["amount"] * (1 + float(i.get("gst_rate") or 0) / 100))
+    list_incl = r2(sum(i["amount_incl"] for i in items))
+    off_incl = r2(list_incl - r2(total))
+    if not discounts or off_incl <= 0:
+        for d in discounts:
+            d["amount_incl"] = 0.0
+        if items and abs(list_incl - r2(total)) < 0.05 and not discounts:
+            items[-1]["amount_incl"] = r2(items[-1]["amount_incl"] + r2(total) - list_incl)      # a paisa of rounding never shows as a gap
+        return
+    ex_total = sum(d["amount"] for d in discounts) or 1.0
+    used = 0.0
+    for n, d in enumerate(discounts):
+        d["amount_incl"] = r2(off_incl - used) if n == len(discounts) - 1 else r2(off_incl * d["amount"] / ex_total)
+        used = r2(used + d["amount_incl"])
+
+
 def _finish(items: list, discounts: list, gst_parts: list, total: float, notes: list) -> dict:
     """Assemble the breakup and make the parts add up exactly to the amount charged."""
     list_total = r2(sum(i["amount"] for i in items))
@@ -38,7 +58,10 @@ def _finish(items: list, discounts: list, gst_parts: list, total: float, notes: 
         g["on"], g["amount"] = r2(g["on"] + on), r2(g["amount"] + amt)
     gst = sorted((g for g in groups.values() if g["on"] or g["amount"]), key=lambda g: g["rate"])
     gst_total = r2(sum(g["amount"] for g in gst))
-    return {"items": items, "list_total": list_total, "discounts": [d for d in discounts if d["amount"] > 0], "discount_total": discount_total,
+    _add_inclusive(items, discounts, total)
+    return {"items": items, "list_total": list_total, "list_total_incl": r2(sum(i["amount_incl"] for i in items)),
+            "discount_total_incl": r2(sum(d["amount_incl"] for d in discounts)),
+            "gst_included": r2(sum(g["amount"] for g in gst)), "discounts": [d for d in discounts if d["amount"] > 0], "discount_total": discount_total,
             "taxable": taxable, "gst": gst, "gst_total": gst_total, "total": r2(total), "notes": notes,
             "balanced": abs(r2(taxable + gst_total) - r2(total)) < 0.011}
 

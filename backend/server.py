@@ -115,8 +115,14 @@ async def member_unit_price(service: dict) -> float:
 
 
 def public_service(s: dict) -> dict:
-    return {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
+    out = {k: s.get(k) for k in ("id", "name", "description", "category", "price", "gst_rate", "duration_mins", "min_units", "max_units",
                                   "image_url", "includes", "instructions", "one_time_enabled", "unit_label", "sort", "member_price", "coming_soon", "allow_repeat")}
+    from_gst = float(s.get("gst_rate") or 0)
+    # what the customer is shown: GST included. `price` / `member_price` stay ex-GST for every calculation.
+    out["price_incl_gst"] = round(float(s.get("price") or 0) * (1 + from_gst / 100) + 1e-9, 2)
+    if s.get("member_price") is not None:
+        out["member_price_incl_gst"] = round(float(s["member_price"]) * (1 + from_gst / 100) + 1e-9, 2)
+    return out
 
 
 @api.get("/catalog/services")
@@ -146,7 +152,8 @@ async def eligible_addons(service: dict, membership: dict | None) -> list[dict]:
         if a.get("plan_ids") and (not membership or membership["plan_id"] not in a["plan_ids"]):
             if a.get("member_only"):
                 continue
-        out.append({k: a.get(k) for k in ("id", "name", "description", "price", "gst_rate", "duration_mins", "max_qty", "member_only")})
+        out.append({k: a.get(k) for k in ("id", "name", "description", "price", "gst_rate", "duration_mins", "max_qty", "member_only")}
+                   | {"price_incl_gst": round(float(a.get("price") or 0) * (1 + float(a.get("gst_rate") or 0) / 100) + 1e-9, 2)})
     return out
 
 

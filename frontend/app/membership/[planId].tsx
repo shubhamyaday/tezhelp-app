@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
-import { api, money, newKey } from "@/src/api";
+import { api, money, newKey, withGst } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Household, HouseholdForm, HouseholdOption } from "@/src/components/Household";
 import PriceBreakup from "@/src/components/PriceBreakup";
@@ -116,7 +116,7 @@ export default function MembershipCheckout() {
               <Icon name={it ? "circle-check" : "plus"} size={22} color={colors.brandPrimary} />
               <View style={{ flex: 1 }}>
                 <T v="h3">{s.name}</T>
-                <T v="caption" color={colors.muted}>{money(s.price)} per {s.unit_label || "unit"}</T>
+                <T v="caption" color={colors.muted}>{money(withGst(s))} per {s.unit_label || "unit"} incl. GST</T>
               </View>
             </Pressable>
             {it ? (
@@ -166,10 +166,9 @@ export default function MembershipCheckout() {
       <View style={{ height: 1, backgroundColor: colors.divider, marginVertical: space.sm }} />
       {quote.breakup ? <PriceBreakup b={quote.breakup} title="Price details" totalLabel="Due today" zeroLabel="Due today" /> : (
         <>
-          {quote.lines.map((l: any, i: number) => <Row key={i} label={l.name} value={money(l.amount)} />)}
-          {quote.discount > 0 ? <Row label="Membership discount" value={`− ${money(quote.discount)}`} color={colors.success} testID="membership-discount" /> : null}
-          <Row label={`GST (${quote.gst_rate}%)`} value={money(quote.gst)} />
-          <Row label="Due today" value={money(quote.due_today)} bold testID="membership-total" />
+          {quote.lines.map((l: any, i: number) => <Row key={i} label={l.name} value={money(l.amount_incl_gst ?? l.amount)} />)}
+          {quote.discount > 0 ? <Row label="Membership discount" value={`− ${money(quote.discount_incl_gst ?? quote.discount)}`} color={colors.success} testID="membership-discount" /> : null}
+          <Row label="Due today (incl. GST)" value={money(quote.due_today)} bold testID="membership-total" />
         </>
       )}
       {quote.future_note ? <T v="caption" color={colors.muted} testID="membership-future">{quote.future_note}</T> : null}

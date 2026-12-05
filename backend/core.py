@@ -246,6 +246,11 @@ def line(name: str, unit_price: float, qty: int, gst_rate: float, kind: str, cov
            "gst_rate": gst_rate, "amount": base, "gst": gst, "covered": covered}
     if list_price is not None:
         out["list_unit_price"] = r2(list_price)
+    # display only (GST-inclusive); every calculation keeps using the ex-GST fields above
+    out["unit_price_incl_gst"] = r2(unit_price * (1 + gst_rate / 100))
+    out["amount_incl_gst"] = r2(base + gst)
+    if list_price is not None:
+        out["list_unit_price_incl_gst"] = r2(list_price * (1 + gst_rate / 100))
     return out
 
 

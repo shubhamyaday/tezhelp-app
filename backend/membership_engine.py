@@ -189,6 +189,8 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
         terms = (plan or {}).get("terms") or rules["terms"]
     gst = r2(sub * gst_rate / 100)
     due = r2(sub + gst)
+    for ln in lines:        # display only: each line as the customer sees it, GST included
+        ln["amount_incl_gst"] = r2(ln["amount"] * (1 + gst_rate / 100))
     future = r2(due * (months // pm - 1)) if billing == "monthly" and months > 1 else 0.0
     one_time_value = r2(sum(services[e["service_id"]]["price"] * e["units_per_visit"] * e["visits_total"] for e in ents if e["service_id"] in services) * (1 + gst_rate / 100))
     out = {"plan_id": plan["id"] if plan else None, "name": plan["name"] if plan else "Custom household membership",

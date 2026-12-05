@@ -140,7 +140,10 @@ async def quote_adjustment(m: dict, items: List[AdjItem], when: str = "renewal")
                       "monthly_extra_ex_gst": monthly_ex, "list_monthly_ex_gst": list_ex, "member_saving_ex_gst": member_save,
                       "frequency_saving_ex_gst": freq_save, "frequency_discount_pct": card["frequencies"][it.frequency]["discount_pct"],
                       "member_discount_pct": r2((float(s["price"]) - member_base) / float(s["price"]) * 100) if float(s["price"]) else 0.0, "gst_rate": gst_rate, "extra_visits_per_month": extra_visits_month,
-                      "already_covered": monthly_ex <= 0})
+                      "already_covered": monthly_ex <= 0,
+                      # display only: GST included
+                      "monthly_extra_incl_gst": r2(monthly_ex * (1 + gst_rate / 100)), "list_monthly_incl_gst": r2(list_ex * (1 + gst_rate / 100)),
+                      "rate_per_unit_visit_incl_gst": r2(rate * (1 + gst_rate / 100))})
         total_ex += monthly_ex
         total_gst += monthly_ex * gst_rate / 100
     monthly_total = r2(total_ex + total_gst)
@@ -338,7 +341,8 @@ async def suggestion(user_id: str) -> dict:
             except HTTPException:
                 continue
             o = {"frequency": f["key"], "label": f["label"], "visits_per_month": visits, "monthly_ex_gst": ex, "gst": gst,
-                 "monthly_total": tot, "per_unit_visit_ex_gst": per}
+                 "monthly_total": tot, "per_unit_visit_ex_gst": per,
+                 "per_unit_visit_incl_gst": r2(per * (1 + (float(s.get("gst_rate") or 0)) / 100))}
             if pack:
                 g = float(pack.get("gst_rate", 18))
                 pack_ex = r2(float(pack["price"]) / (1 + g / 100)) if pack.get("price_includes_gst") else float(pack["price"])

@@ -127,7 +127,7 @@ export function TeProposalCard({ proposal, onChange, onEdit }: { proposal: TeBoo
             {!covered ? lines.map((l, i) => (
               <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}>
                 <T v="small" color={colors.muted} style={{ flex: 1 }}>{l.name}</T>
-                <T v="small" color={colors.muted}>{money(l.amount)}</T>
+                <T v="small" color={colors.muted}>{money(l.amount_incl_gst ?? l.amount)}</T>
               </View>
             )) : null}
             <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>

@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 
-import { fileUrl, money } from "@/src/api";
+import { fileUrl, money, withGst } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Icon, T } from "@/src/ui";
 
@@ -19,7 +19,7 @@ export function ServicePrice({ s, isMember }: { s: any; isMember: boolean }) {
   if (!hasMemberPrice(s)) {
     return (
       <View style={{ gap: 2 }}>
-        <T v="h2" color={colors.onSurface} testID={`service-price-${s.id}`}>{money(s.price)}<T v="small" color={colors.muted}>{unit} + GST</T></T>
+        <T v="h2" color={colors.onSurface} testID={`service-price-${s.id}`}>{money(withGst(s))}<T v="small" color={colors.muted}>{unit} · incl. GST</T></T>
       </View>
     );
   }
@@ -27,14 +27,14 @@ export function ServicePrice({ s, isMember }: { s: any; isMember: boolean }) {
     <View style={{ gap: space.sm }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
         <T v="small" color={colors.muted} style={{ flex: 1, paddingLeft: space.md + 24 }}>Non-member</T>
-        <T v="h3" color={isMember ? colors.muted : colors.onSurface} style={{ paddingRight: space.md }} testID={`service-price-${s.id}`}>{money(s.price)}</T>
+        <T v="h3" color={isMember ? colors.muted : colors.onSurface} style={{ paddingRight: space.md }} testID={`service-price-${s.id}`}>{money(withGst(s))}</T>
       </View>
       <View testID={`service-member-price-${s.id}`} style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surfaceTertiary, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm }}>
         <Icon name="badge-check" size={16} color={colors.brandPrimary} />
         <T v="small" weight="bold" color={colors.brandPrimary} style={{ flex: 1 }}>Member price</T>
-        <T v="h2" color={colors.brandPrimary}>{money(s.member_price)}</T>
+        <T v="h2" color={colors.brandPrimary}>{money(withGst(s, "member_price"))}</T>
       </View>
-      <T v="caption" color={colors.muted}>{unit ? `${unit.trim()} · ` : ""}GST extra</T>
+      <T v="caption" color={colors.muted}>{unit ? `${unit.trim()} · ` : ""}incl. GST</T>
     </View>
   );
 }
@@ -60,11 +60,11 @@ export function ServiceCard({ s, isMember }: { s: any; isMember: boolean }) {
           {s.description ? <T v="small" color={colors.muted} numberOfLines={1}>{s.description}</T> : null}
           {soon ? null : memberPrice ? (
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }} testID={`service-member-price-${s.id}`}>
-              <T weight="bold" color={colors.brandPrimary}>{money(s.member_price)}</T>
-              <T v="caption" color={colors.muted} style={{ textDecorationLine: "line-through" }} testID={`service-price-${s.id}`}>{money(s.price)}</T>
+              <T weight="bold" color={colors.brandPrimary}>{money(withGst(s, "member_price"))}</T>
+              <T v="caption" color={colors.muted} style={{ textDecorationLine: "line-through" }} testID={`service-price-${s.id}`}>{money(withGst(s))}</T>
               <T v="caption" color={colors.brandPrimary} weight="semibold">member</T>
             </View>
-          ) : <T weight="bold" testID={`service-price-${s.id}`}>{money(s.price)}<T v="caption" color={colors.muted}>{unit} + GST</T></T>}
+          ) : <T weight="bold" testID={`service-price-${s.id}`}>{money(withGst(s))}<T v="caption" color={colors.muted}>{unit} · incl. GST</T></T>}
         </View>
         {soon ? null : <Button small title="Book" onPress={book} testID={`service-book-${s.id}`} />}
       </Card>

@@ -55,12 +55,12 @@ export default function CoverHomeCard({ testID = "cover-home-card" }: { testID?:
       {pack ? (
         <>
           <T v="h2">{money(opt.with_pack_total)}<T v="small" color={colors.muted}> /month · incl. GST</T></T>
-          <T v="caption" color={colors.muted}>{`${pack.name} + ${s.gap} extra ${plural(s.gap)} (${money(opt.monthly_ex_gst)} + GST). Pay it all together, then customise any time.`}</T>
+          <T v="caption" color={colors.muted}>{`${pack.name} + ${s.gap} extra ${plural(s.gap)} (${money(opt.monthly_total)} incl. GST). Pay it all together, then customise any time.`}</T>
         </>
       ) : (
         <>
           <T v="h2">{money(opt.monthly_total)}<T v="small" color={colors.muted}> /month · incl. GST</T></T>
-          <T v="caption" color={colors.muted}>{`${money(opt.per_unit_visit_ex_gst)} + GST per ${unitName(s.unit_label)} per visit. Cancel anytime before the next billing date.`}</T>
+          <T v="caption" color={colors.muted}>{`${money(opt.per_unit_visit_incl_gst ?? opt.per_unit_visit_ex_gst)} incl. GST per ${unitName(s.unit_label)} per visit. Cancel anytime before the next billing date.`}</T>
         </>
       )}
       <Button title={pack ? `Choose ${pack.name}` : isMember ? "Customise my plan" : "See my plan"} onPress={go} testID={`${testID}-go`} />

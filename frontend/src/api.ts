@@ -69,6 +69,13 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 export const money = (n: number | undefined | null) =>
   "₹" + (Number(n || 0) % 1 === 0 ? Number(n || 0).toLocaleString("en-IN") : Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
+/** Customers always see prices with GST included. The server sends `<field>_incl_gst`; this falls back to adding GST to the ex-GST field. */
+export const withGst = (o: any, key = "price") => {
+  const v = o?.[key + "_incl_gst"];
+  if (v != null) return Number(v);
+  return Math.round(Number(o?.[key] || 0) * (1 + Number(o?.gst_rate || 0) / 100) * 100) / 100;
+};
+
 export function fmtDate(ds?: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) {
   if (!ds) return "";
   const [y, m, d] = ds.slice(0, 10).split("-").map(Number);

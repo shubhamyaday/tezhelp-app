@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
-import { api, fmtDate, fmtSlot, money, newKey } from "@/src/api";
+import { api, fmtDate, fmtSlot, money, newKey, withGst } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Household, HouseholdForm, HouseholdOption, householdLine } from "@/src/components/Household";
 import PriceBreakup from "@/src/components/PriceBreakup";
@@ -26,12 +26,11 @@ export function PriceBreakdown({ q }: { q: any }) {
   return (
     <View style={{ gap: 2 }}>
       {q.lines.map((l: any, i: number) => (
-        <Row key={i} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={l.covered ? "Covered" : money(l.amount)} color={l.covered ? colors.success : undefined} />
+        <Row key={i} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={l.covered ? "Covered" : money(l.amount_incl_gst ?? l.amount + (l.gst || 0))} color={l.covered ? colors.success : undefined} />
       ))}
       <View style={{ height: 1, backgroundColor: colors.divider, marginVertical: space.sm }} />
-      <Row label="Subtotal" value={money(q.subtotal)} />
-      <Row label="GST" value={money(q.gst)} testID="summary-gst" />
       <Row label={q.total > 0 ? "Total payable" : "Nothing to pay"} value={money(q.total)} bold testID="summary-total" />
+      {q.gst > 0 ? <T v="caption" color={colors.muted} testID="summary-gst">Includes GST of {money(q.gst)}.</T> : null}
     </View>
   );
 }
@@ -180,7 +179,7 @@ export default function BookingWizard() {
           <Card testID="booking-units-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ flex: 1, gap: 2 }}>
               <T v="h3">How many {service.unit_label ? `${service.unit_label}(s)` : "units"}?</T>
-              <T v="small" color={colors.muted}>{money(isMember && service.member_price ? service.member_price : service.price)} per {(service.unit_label || "unit").replace(/^per /, "")} + {service.gst_rate}% GST{isMember && service.member_price ? " · member price" : ""}</T>
+              <T v="small" color={colors.muted}>{money(isMember && service.member_price ? withGst(service, "member_price") : withGst(service))} per {(service.unit_label || "unit").replace(/^per /, "")} incl. GST{isMember && service.member_price ? " · member price" : ""}</T>
             </View>
             <Pressable testID="units-minus" disabled={units <= (service.min_units || 1)} onPress={() => setUnits(units - 1)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", opacity: units <= (service.min_units || 1) ? 0.4 : 1 }}>
               <Icon name="minus" size={16} color={colors.brandPrimary} />
@@ -203,7 +202,7 @@ export default function BookingWizard() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <T v="h3">{a.name}</T>
                   {a.description ? <T v="small" color={colors.muted}>{a.description}</T> : null}
-                  <T v="small" weight="bold" color={colors.brandPrimary}>{money(a.price)} + {a.gst_rate}% GST{a.duration_mins ? ` · ${a.duration_mins} mins` : ""}</T>
+                  <T v="small" weight="bold" color={colors.brandPrimary}>{money(withGst(a))} incl. GST{a.duration_mins ? ` · ${a.duration_mins} mins` : ""}</T>
                 </View>
                 {n === 0 ? (
                   <Button small variant="secondary" title="Add" testID={`addon-add-${a.id}`} onPress={() => setQty((p) => ({ ...p, [a.id]: 1 }))} />

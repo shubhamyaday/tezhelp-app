@@ -82,7 +82,7 @@ class ChatActions:
                "payload": {**body, "notes": (notes or "")[:400]}, "amount": total, "covered": bool(q["covered"]),
                "summary": {"title": q["service"]["name"], "date": date, "slot": slot, "units": units, "unit_label": q["service"].get("unit_label"),
                            "covered": bool(q["covered"]), "coverage_note": q.get("note") or "", "total_inr": total,
-                           "lines": [{"name": l.get("name"), "amount": l.get("amount")} for l in q.get("lines", [])],
+                           "lines": [{"name": l.get("name"), "amount": l.get("amount"), "amount_incl_gst": l.get("amount_incl_gst")} for l in q.get("lines", [])],
                            "home": home.get("name") or "Home"},
                "created_at": now(), "expires_at": now() + timedelta(minutes=ttl)}
         await self._db.te_proposals.insert_one(dict(doc))
@@ -103,7 +103,7 @@ class ChatActions:
                "payload": {"items": items, "when": when}, "amount": float(q.get("due_today") or 0), "covered": False,
                "summary": {"title": "Change your home plan", "when": when, "monthly_total_inr": q["monthly_total"], "due_today_inr": q.get("due_today", 0),
                            "note": q.get("note", ""), "lines": [{"name": f"{l['name']}: {l['target_units']} {l['unit_label']}(s), {l['frequency_label']}",
-                                                                "amount": l["monthly_extra_ex_gst"]} for l in q["lines"]]},
+                                                                "amount": l["monthly_extra_ex_gst"], "amount_incl_gst": l.get("monthly_extra_incl_gst")} for l in q["lines"]]},
                "created_at": now(), "expires_at": now() + timedelta(minutes=int(lim["proposal_ttl_mins"]))}
         await self._db.te_proposals.insert_one(dict(doc))
         return {"ok": True, "proposal": self._view(doc), "instruction": "Nothing is changed yet. The customer must tap Approve on the card."}

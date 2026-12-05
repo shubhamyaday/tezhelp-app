@@ -142,9 +142,8 @@ export default function BookingDetail() {
           <Card key={x.id} style={{ gap: space.sm, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border }} testID={`booking-extra-${x.id}`}>
             <T v="h3">{x.status === "pending_customer" ? "Extra work needs your approval" : "Extra work"}</T>
             <T v="small" color={colors.muted}>{x.partner_name?.split(" ")[0]} suggests the following{x.note ? `: “${x.note}”` : "."}</T>
-            {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount)} />)}
-            <Row label="GST" value={money(x.gst)} />
-            <Row label="Total" value={money(x.total)} />
+            {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount_incl_gst ?? l.amount + (l.gst || 0))} />)}
+            <Row label="Total (incl. GST)" value={money(x.total)} />
             {x.status === "pending_customer" ? (
               <View style={{ flexDirection: "row", gap: space.sm }}>
                 <Button title={`Approve & pay ${money(x.total)}`} loading={busy} onPress={() => approveExtra(x.id)} style={{ flex: 2 }} testID={`extra-approve-${x.id}`} />
