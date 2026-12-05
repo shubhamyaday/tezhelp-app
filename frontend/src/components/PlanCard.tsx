@@ -21,7 +21,6 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
   if (p.home?.inspection?.included) perks.push("One-time home inspection by a TezHelp Home Specialist");
   if (p.home?.tier) perks.push(p.home.setup_method === "assisted" ? "A TezHelp specialist helps set up your home profile" : "Guided self-setup of your home profile");
   perks.push("Member prices on every booking, with no platform fee");
-  if (Number(p.free_addons_per_month) > 0) perks.push(`${p.free_addons_per_month} free add-on${Number(p.free_addons_per_month) === 1 ? "" : "s"} every month`);
   if (fx.tez_ai) perks.push(Number(p.tez_daily_limit) > 0 ? `Tez, your home assistant (${p.tez_daily_limit} messages a day)` : "Tez, your home assistant, whenever you need it");
   (p.benefits || []).forEach((b: string) => perks.push(b));
   const uniq = Array.from(new Set(perks));

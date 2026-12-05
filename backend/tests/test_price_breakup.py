@@ -12,6 +12,7 @@ import pytest_asyncio
 from mongomock_motor import AsyncMongoMockClient
 
 import core
+core.FREE_ADDON_CREDITS = True   # these tests cover the credit mechanism itself
 import home_plan as HP
 import membership_engine as ME
 import price_breakup as PB

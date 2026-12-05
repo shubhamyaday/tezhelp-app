@@ -177,7 +177,6 @@ export default function Membership() {
               {[
                 ["tag", "Member prices on every booking", "Lower rates on every service, every time."],
                 ["badge-check", "No platform fee", "What you see is what you pay."],
-                ...(all.some((p: any) => Number(p.free_addons_per_month) > 0) ? [["sparkles", "Free add-ons every month", "Pick an add-on on us with your bookings."]] : []),
                 ...(fx.tez_ai ? [["message-circle", "Tez, your home assistant", "Ask about bookings, plans and your home any time."]] : []),
               ].map(([icon, title, text]) => (
                 <View key={title} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start" }}>

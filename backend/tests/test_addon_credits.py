@@ -14,6 +14,7 @@ from mongomock_motor import AsyncMongoMockClient
 from starlette.requests import Request
 
 import core
+core.FREE_ADDON_CREDITS = True   # these tests cover the credit mechanism itself
 import server as S
 import tez as T
 
@@ -109,3 +110,12 @@ async def test_catalog_shows_the_same_member_price_that_bookings_charge(db):
     cat = (await S.catalog_services())[0]
     assert cat["member_price"] == 180.0 == (await S.member_unit_price(await db.services.find_one({"id": "bath"})))
     assert (await S.catalog_service("bath", None))["member_price"] == 180.0
+
+
+async def test_launch_policy_members_pay_for_every_addon():
+    core.FREE_ADDON_CREDITS = False
+    try:
+        r = await core.addon_credits({"id": "m", "status": "active", "plan_id": "p99", "start_date": "2026-01-01"})
+        assert r["per_month"] == 0 and r["remaining"] == 0
+    finally:
+        core.FREE_ADDON_CREDITS = True

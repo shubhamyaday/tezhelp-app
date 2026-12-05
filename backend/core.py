@@ -636,9 +636,15 @@ async def membership_view(m: dict) -> dict:
             "next_eligible_visit": "Available now" if remaining > 0 and m["status"] == "active" else f"From {m['end_date']}"}
 
 
+# Members pay for add-ons, on one-time bookings and on membership visits alike. Flip to True to bring plan credits back.
+FREE_ADDON_CREDITS = False
+
+
 async def addon_credits(m: dict | None, on_date: str | None = None) -> dict:
     """Free add-ons a plan gives per 30-day cycle (plan.free_addons_per_month, set by the admin). Used = free units on live bookings in that cycle."""
     none = {"per_month": 0, "used": 0, "remaining": 0, "cycle_start": None}
+    if not FREE_ADDON_CREDITS:
+        return none
     if not m or m.get("status") != "active" or not m.get("plan_id"):
         return none
     plan = await db.plans.find_one({"id": m["plan_id"]}, {"_id": 0, "free_addons_per_month": 1}) or {}
