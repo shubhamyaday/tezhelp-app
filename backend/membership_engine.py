@@ -116,6 +116,8 @@ async def quote_membership(plan_id: str | None, config: ConfigIn | None, extras:
                 extra_ex += amt
                 applied.append(x.model_dump())
             base = r2(base + extra_ex)
+            if applied and not float(plan["price"]) and not (plan.get("items") or plan.get("included_service_ids")):
+                lines.pop(0)    # a "build your own" plan has no base price: the customer's own choices ARE the plan price
         sub, value = base, sum(services[e["service_id"]]["price"] * e["units_per_visit"] * e["visits_per_month"] for e in ents if e["service_id"] in services)
         gst_rate = float(plan.get("gst_rate", 18))
         products = plan.get("products") or []
@@ -272,6 +274,8 @@ async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_use
         if current.get("extras") and not body.extras:      # a renewal keeps what the customer fitted to their home
             body.extras = [ItemIn(**x) for x in current["extras"]]
     q = await quote_membership(body.plan_id, body.config, body.extras)
+    if not q["entitlements"]:
+        raise HTTPException(400, "Choose at least one service for your plan")
     intent = {"plan_id": q["plan_id"], "household_id": hh["id"], "renewal": renewal, "membership_id": current["id"] if current else None, "quote": q,
               "address": body.address.model_dump() if body.address else None}
     if q["due_today"] <= 0:

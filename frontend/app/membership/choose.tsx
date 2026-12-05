@@ -42,7 +42,7 @@ export default function ChooseMembership() {
     const home = homes[0]?.bathrooms ? Number(homes[0].bathrooms) : 0;
     const init: Record<string, { units: number; freq: string }> = {};
     (p.customizable_units || []).forEach((u: any) => {
-      const want = u.kind === "bathrooms" ? (Number(unitsParam) || home || u.covered_units) : u.covered_units;
+      const want = p.build_your_own ? 0 : u.kind === "bathrooms" ? (Number(unitsParam) || home || u.covered_units) : u.covered_units;
       init[u.service_id] = { units: Math.max(u.covered_units, Math.min(want, u.max_units)), freq: freqParam || "monthly" };
     });
     setFit(init);
@@ -51,13 +51,13 @@ export default function ChooseMembership() {
   };
   useEffect(() => {
     const p = plans?.find((x: any) => x.id === planParam);
-    if (p && p.home?.tier && !isMember && !pick) startPick(p);
+    if (p && (p.home?.tier || p.build_your_own) && !isMember && !pick) startPick(p);
   }, [plans, planParam, homes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // what we send: only the services where the customer asked for more than the plan already covers
   const extrasBody = (p: any) => (p?.customizable_units || []).flatMap((u: any) => {
     const f = fit[u.service_id];
-    return f && (f.units > u.covered_units || f.freq !== "monthly") ? [{ service_id: u.service_id, units: f.units, frequency: f.freq }] : [];
+    return f && f.units > 0 && (f.units > u.covered_units || f.freq !== "monthly") ? [{ service_id: u.service_id, units: f.units, frequency: f.freq }] : [];
   });
   useEffect(() => {
     if (!pick) return;
@@ -101,21 +101,21 @@ export default function ChooseMembership() {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
           <Card tone="sage" style={{ gap: space.xs }} testID="choose-summary">
             <T v="label" color={colors.brandPrimary}>{pick.name.toUpperCase()}</T>
-            <T v="display" color={colors.brandPrimary}>{money(q.due_today)}<T v="h3" color={colors.muted}> / {pick.billing_label || "month"}</T></T>
+            {pick.build_your_own && !fitQuote ? <T v="h3" color={colors.brandPrimary}>Choose your services below to see your price</T> : <T v="display" color={colors.brandPrimary}>{money(q.due_today)}<T v="h3" color={colors.muted}> / {pick.billing_label || "month"}</T></T>}
             <Row label="Renews" value={q.billing === "monthly" ? "Every month, automatically" : `Every ${q.commitment_months} months`} />
           </Card>
-          {q.breakup ? <Card testID="choose-breakup"><PriceBreakup b={q.breakup} title="Price breakup" totalLabel="Pay today" zeroLabel="Pay today" /></Card> : <Row label="Includes GST" value={money(q.gst)} />}
+          {q.breakup && !(pick.build_your_own && !fitQuote) ? <Card testID="choose-breakup"><PriceBreakup b={q.breakup} title="Price breakup" totalLabel="Pay today" zeroLabel="Pay today" /></Card> : <Row label="Includes GST" value={money(q.gst)} />}
           {(pick.customizable_units || []).length ? (
             <Card style={{ gap: space.md }} testID="choose-fit">
               <T v="h3">Fit it to your home</T>
-              <T v="small" color={colors.muted}>{pick.name} covers {(pick.customizable_units || []).map((u: any) => `${u.covered_units} ${unitName(u.unit_label)}${u.covered_units === 1 ? "" : "s"}`).join(" and ")}. Add the rest of your home at member rates. It is all collected in one payment.</T>
+              <T v="small" color={colors.muted}>{pick.build_your_own ? "Pick the services you want, how many bathrooms or rooms, and how often. Your plan price is the total of your choices, with member rates. Nothing is charged separately." : null}{pick.build_your_own ? null : `${pick.name} covers `}{pick.build_your_own ? null : (pick.customizable_units || []).map((u: any) => `${u.covered_units} ${unitName(u.unit_label)}${u.covered_units === 1 ? "" : "s"}`).join(" and ")}{pick.build_your_own ? null : ". Add the rest of your home at member rates. It is all collected in one payment."}</T>
               {(pick.customizable_units || []).map((u: any) => {
                 const f = fit[u.service_id] || { units: u.covered_units, freq: "monthly" };
                 const set = (patch: any) => setFit({ ...fit, [u.service_id]: { ...f, ...patch } });
                 return (
                   <View key={u.service_id} style={{ gap: space.sm }}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                      <T weight="semibold" style={{ flex: 1 }}>{u.name} · {f.units} {unitName(u.unit_label)}{f.units === 1 ? "" : "s"}</T>
+                      <T weight="semibold" style={{ flex: 1 }}>{u.name}{f.units > 0 || !pick.build_your_own ? ` · ${f.units} ${unitName(u.unit_label)}${f.units === 1 ? "" : "s"}` : " · not included"}</T>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
                         <Button small variant="outline" title="−" disabled={f.units <= u.covered_units} onPress={() => set({ units: f.units - 1 })} testID={`fit-minus-${u.service_id}`} />
                         <T v="h3">{f.units}</T>
@@ -158,7 +158,7 @@ export default function ChooseMembership() {
         <Footer>
           <View style={{ flexDirection: "row", gap: space.sm }}>
             <Button variant="secondary" title="Back" style={{ flex: 1 }} onPress={() => setPick(null)} />
-            <Button title={`Pay ${money(q.due_today)}`} style={{ flex: 2 }} disabled={!addressOk || isMember} loading={busy} onPress={buy} testID="choose-pay" />
+            <Button title={pick.build_your_own && !fitQuote ? "Choose a service" : `Pay ${money(q.due_today)}`} style={{ flex: 2 }} disabled={!addressOk || isMember || (pick.build_your_own && !fitQuote)} loading={busy} onPress={buy} testID="choose-pay" />
           </View>
         </Footer>
         {element}
@@ -167,7 +167,7 @@ export default function ChooseMembership() {
   }
 
   const choose = (p: any) => {
-    if (!p.home?.tier) return router.push(`/membership/${p.id}` as any);
+    if (!p.home?.tier && !p.build_your_own) return router.push(`/membership/${p.id}` as any);
     startPick(p);
   };
   const visitsOf = (p: any) => (p.quote?.entitlements || []).reduce((a: number, e: any) => a + (e.visits_total || 0), 0);

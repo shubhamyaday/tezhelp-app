@@ -33,7 +33,7 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
       </View>
       {p.headline ? <T v="small" color={colors.muted}>{p.headline}</T> : null}
       <View>
-        <T v="display" color={colors.brandPrimary}>{money(p.quote.due_today)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>
+        {p.build_your_own ? <T v="h2" color={colors.brandPrimary}>Priced by your choices</T> : <T v="display" color={colors.brandPrimary}>{money(p.quote.due_today)}<T v="h3" color={colors.muted}> / {p.billing_label || "month"}</T></T>}
         <T v="caption" color={colors.muted}>{p.quote.billing === "monthly" ? "Billed monthly, cancel as per terms" : `Billed every ${p.quote.commitment_months || 1} month(s)`} · incl. GST</T>
       </View>
       {ents.length ? (
@@ -48,7 +48,7 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
           {perMonth > 0 ? <T v="caption" color={colors.muted}>{perMonth} included visit{perMonth === 1 ? "" : "s"} a month. Extra rooms and extra visits at member rates.</T> : null}
         </View>
       ) : (
-        <T v="small" color={colors.muted}>No visits included. You get member rates on every booking instead.</T>
+        <T v="small" color={colors.muted}>{p.build_your_own ? "Choose your own services and visits to fit your home. The plan price is just the total of your choices." : "No visits included. You get member rates on every booking instead."}</T>
       )}
       <View style={{ gap: 6 }}>
         <T v="label" color={colors.onSurfaceTertiary}>WHAT YOU GET</T>
@@ -60,7 +60,7 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
         ))}
       </View>
       {p.description && !/^draft:/i.test(p.description) ? <T v="small" color={colors.muted}>{p.description}</T> : null}
-      <Button title={isMember ? "Already a member" : `Choose ${p.name}`} disabled={isMember} onPress={onChoose} testID={`join-${key}`} />
+      <Button title={isMember ? "Already a member" : p.build_your_own ? "Build my plan" : `Choose ${p.name}`} disabled={isMember} onPress={onChoose} testID={`join-${key}`} />
     </Card>
   );
 }

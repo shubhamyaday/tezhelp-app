@@ -153,9 +153,9 @@ async def eligible_addons(service: dict, membership: dict | None) -> list[dict]:
 @api.get("/catalog/plans")
 async def catalog_plans():
     try:
-        from backend.membership_engine import quote_membership
+        from backend.membership_engine import custom_rules, quote_membership
     except ModuleNotFoundError:
-        from membership_engine import quote_membership
+        from membership_engine import custom_rules, quote_membership
     plans = await db.plans.find({"active": True, "archived": {"$ne": True}}, {"_id": 0}).sort("sort", 1).to_list(50)
     ok = []
     for p in plans:
@@ -180,6 +180,12 @@ async def catalog_plans():
                                     "max_units": int(full[e["service_id"]].get("max_units") or 10)}
                                    for e in p["quote"]["entitlements"] if e["service_id"] in full and unit_kind(full[e["service_id"]]) in ("bathrooms", "kitchens", "rooms")]
         p["extras_frequencies"] = freqs
+        p["build_your_own"] = not p["quote"]["entitlements"]
+        if p["build_your_own"]:     # no default services or visits: the customer picks them, and the price is just the sum of their choices
+            allow = set((await custom_rules())["service_ids"] or full.keys())
+            p["customizable_units"] = [{"service_id": s["id"], "name": s["name"], "unit_label": s.get("unit_label") or "unit", "kind": unit_kind(s),
+                                        "covered_units": 0, "covered_visits_per_month": 0, "max_units": int(s.get("max_units") or 10)}
+                                       for s in sorted(full.values(), key=lambda x: x.get("sort", 0)) if s["id"] in allow]
         p["included_services"] = [{"id": i, "name": svc.get(i, "Service")} for i in p.get("included_service_ids", [])]
         p["gst_amount"] = p["quote"]["gst"]
         p["total"] = p["quote"]["due_today"]
