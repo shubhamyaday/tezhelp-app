@@ -310,6 +310,9 @@ async def build_quote(user: dict, body: QuoteIn) -> dict:
             note = "Your membership is paused."
         elif next((e["visits_remaining"] for e in mv["entitlements"] if e["service_id"] == service["id"]), mv["visits_remaining"]) <= 0:
             note = "You have used all visits of this service for this period."
+        elif body.date and (nxt := await gap_conflict(m, service["id"], float(next((e.get("visits_per_month") or 0 for e in mv["entitlements"] if e["service_id"] == service["id"]), 0)), body.date)):
+            gap = min_gap_days(float(next((e.get("visits_per_month") or 0 for e in mv["entitlements"] if e["service_id"] == service["id"]), 0)))
+            note = f"Your plan covers one visit every {gap} days, so visits can't be booked back to back. Your next covered visit can be on {nxt} or later."
         elif body.date and body.date > m["end_date"]:
             note = f"Your membership is valid until {m['end_date']}. Pick an earlier date to use a covered visit."
         elif plan.get("household_bound", True) and m.get("household_id") and m["household_id"] != household["id"]:
@@ -746,6 +749,7 @@ async def reminder_loop():
         try:
             await expire_stale_pending()
             await auto_resume_due()
+            await run_schedules()
             await run_reminders()
             if await feature_on("tez_ai"):
                 await te_deliver_reminders()
@@ -790,6 +794,7 @@ try:
     from backend.my_activity import activity_router
     from backend.membership_included import included_router
     from backend.membership_pause import auto_resume_due, pause_router
+    from backend.membership_schedule import gap_conflict, min_gap_days, run_schedules, schedule_router
     from backend.features import FeatureGate, features_router, on as feature_on
     from backend.vendor_calendar import cal_router
     from backend.vendor_chat import chat_router
@@ -808,6 +813,7 @@ except ModuleNotFoundError:
     from my_activity import activity_router
     from membership_included import included_router
     from membership_pause import auto_resume_due, pause_router
+    from membership_schedule import gap_conflict, min_gap_days, run_schedules, schedule_router
     from features import FeatureGate, features_router, on as feature_on
     from vendor_calendar import cal_router
     from vendor_chat import chat_router
@@ -883,6 +889,7 @@ app.include_router(activity_router)
 app.include_router(included_router)
 app.include_router(features_router)
 app.include_router(pause_router)
+app.include_router(schedule_router)
 app.include_router(pjobs_router)
 app.include_router(push_router)
 app.include_router(money_router)

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, fmtDate } from "@/src/api";
 import { Included } from "@/src/components/MemberHome";
+import { RepeatSchedule } from "@/src/components/RepeatSchedule";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, ErrorView, Header, Icon, Loading, T } from "@/src/ui";
 
@@ -69,6 +70,7 @@ export default function IncludedScreen() {
                 {it.can_book ? (
                   <Button title={it.remaining > 1 ? `Book a visit (${it.remaining} left this month)` : "Book this month's visit"} icon="calendar-plus" onPress={() => router.push({ pathname: "/booking/[serviceId]", params: { serviceId: it.service_id, units: String(it.units) } } as any)} testID={`included-book-${it.service_id}`} />
                 ) : it.state === "used" ? <T v="small" color={colors.muted}>All visits for this month are done. Your next visit opens after {fmt(inc.cycle_end)}.</T> : null}
+                {inc.status === "active" ? <RepeatSchedule serviceId={it.service_id} frequency={it.frequency} planned={it.planned} onChange={load} /> : null}
                 {it.visits.length ? (
                   <View style={{ gap: 4 }}>
                     {it.visits.map((v, i) => (
