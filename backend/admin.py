@@ -235,7 +235,7 @@ FIELDS = {
               "household_bound": bool, "active": bool, "sort": int, "items": list, "commitment_months": int, "billing": str,
               "customizable": bool, "discount_pct": float, "products": list, "archived": bool, "frequencies": list, "commitments": list, "billing_options": list,
               "simple": bool, "headline": str, "subheadline": str, "price_includes_gst": bool, "home": dict, "addons_offered": list,
-              "free_addons_per_month": int, "tez_daily_limit": int},
+              "free_addons_per_month": int, "tez_daily_limit": int, "rollover_cap": int},
 }
 REQUIRED = {"services": ["name", "price"], "addons": ["name", "price"], "plans": ["name", "price", "duration_days", "visits_per_cycle"]}
 
@@ -369,7 +369,7 @@ async def create_admin_membership(admin: dict | None, body: AdminMembershipIn, s
     m = {"id": uid(), "user_id": body.user_id, "household_id": body.household_id, "plan_id": plan["id"],
          "plan_snapshot": {k: plan.get(k) for k in ("name", "description", "price", "gst_rate", "duration_days", "visits_per_cycle",
                                                      "included_service_ids", "complimentary", "benefits", "terms", "renewal_rule",
-                                                     "cancel_cutoff_hours", "reschedule_cutoff_hours", "household_bound")},
+                                                     "cancel_cutoff_hours", "reschedule_cutoff_hours", "household_bound", "rollover_cap")},
          "status": "active", "start_date": start.isoformat(), "end_date": (start + timedelta(days=days - 1)).isoformat(),
          "visits_total": int(plan.get("visits_per_cycle", 1)), "visits_used_offset": max(0, body.visits_used), "renewals": 0,
          "renewal_order_ids": [], "source": source, "concierge_enabled": True,

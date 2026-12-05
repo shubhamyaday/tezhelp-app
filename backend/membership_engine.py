@@ -289,6 +289,15 @@ async def purchase_membership(body: PurchaseIn, user: dict = Depends(current_use
     return {"membership": None, "payment": checkout_payload(order, user), "summary": q}
 
 
+async def note_renewal_for_rollover(m: dict, added: dict) -> None:
+    """Remember what this renewal added, so unused visits from the period that just ended can be settled when it ends."""
+    try:
+        from backend.membership_rollover import record_renewal
+    except ModuleNotFoundError:
+        from membership_rollover import record_renewal
+    await record_renewal(m, added)
+
+
 async def activate_membership(user_id: str, intent: dict, order_id: str | None, source: str) -> dict:
     q = intent["quote"]
     if order_id:
@@ -306,6 +315,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
             {"$set": {"end_date": new_end, "status": "active", "entitlements": ents}, "$inc": {"visits_total": visits, "renewals": 1},
              "$push": {"renewal_order_ids": order_id, "history": {"at": now_iso(), "event": f"renewed until {new_end}"}}})
         if res.modified_count:
+            await note_renewal_for_rollover(m, {n["service_id"]: n["visits_total"] for n in q["entitlements"]})
             await notify(user_id, "membership", "Membership renewed", f"{q['name']} is renewed until {new_end}.", "/(tabs)/membership")
             try:
                 try:
@@ -323,7 +333,7 @@ async def activate_membership(user_id: str, intent: dict, order_id: str | None, 
                            "duration_days": q["period_days"], "visits_per_cycle": visits, "included_service_ids": [e["service_id"] for e in q["entitlements"]],
                            "complimentary": q["complimentary"], "benefits": (plan or {}).get("benefits", []), "products": q["products"], "terms": q["terms"],
                            "renewal_rule": (plan or {}).get("renewal_rule", "Renew from the Membership tab up to 7 days before it ends."),
-                           "commitment_months": q["commitment_months"], "billing": q["billing"],
+                           "commitment_months": q["commitment_months"], "billing": q["billing"], "rollover_cap": int((plan or {}).get("rollover_cap") or 0),
                            "cancel_cutoff_hours": (plan or {}).get("cancel_cutoff_hours", 4), "reschedule_cutoff_hours": (plan or {}).get("reschedule_cutoff_hours", 4),
                            "household_bound": (plan or {}).get("household_bound", True), "home": (plan or {}).get("home")},
          "entitlements": q["entitlements"], "config": q.get("config"), "extras": q.get("extras") or [], "commitment_end": (start + timedelta(days=30 * q["commitment_months"] - 1)).isoformat(),

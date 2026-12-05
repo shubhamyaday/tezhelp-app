@@ -76,7 +76,7 @@ export default function PlanEditor() {
   const [v, setV] = useState({
     name: "", headline: "", subheadline: "", description: "", price: "", gst_rate: "18", price_includes_gst: false,
     duration_days: "30", billing_label: "month", commitment_months: "1", billing: "monthly",
-    benefits: "", complimentary: "", terms: "", renewal_rule: "",
+    benefits: "", complimentary: "", terms: "", renewal_rule: "", rollover_cap: "0",
     renewal_window_days: "7", cancel_cutoff_hours: "4", reschedule_cutoff_hours: "4",
     household_bound: true, customizable: false, discount_pct: "", simple: false,
     tier: "", setup_method: "self", inspection: false, active: false, archived: false, sort: "50",
@@ -99,7 +99,7 @@ export default function PlanEditor() {
           price: String(p.price ?? ""), gst_rate: String(p.gst_rate ?? 18), price_includes_gst: !!p.price_includes_gst,
           duration_days: String(p.duration_days ?? 30), billing_label: p.billing_label || "month", commitment_months: String(p.commitment_months ?? 1), billing: p.billing || "monthly",
           benefits: (p.benefits || []).join("\n"), complimentary: (p.complimentary || []).map((c: any) => (c.description ? `${c.name} — ${c.description}` : c.name)).join("\n"),
-          terms: p.terms || "", renewal_rule: p.renewal_rule || "",
+          terms: p.terms || "", renewal_rule: p.renewal_rule || "", rollover_cap: String(p.rollover_cap ?? 0),
           renewal_window_days: String(p.renewal_window_days ?? 7), cancel_cutoff_hours: String(p.cancel_cutoff_hours ?? 4), reschedule_cutoff_hours: String(p.reschedule_cutoff_hours ?? 4),
           household_bound: p.household_bound !== false, customizable: !!p.customizable, discount_pct: p.discount_pct ? String(p.discount_pct) : "", simple: !!p.simple,
           tier: h.tier || "", setup_method: h.setup_method || "self", inspection: !!h.inspection?.included,
@@ -138,7 +138,7 @@ export default function PlanEditor() {
         included_service_ids: items.map((i) => i.service_id),
         benefits: v.benefits.split("\n").map((l) => l.trim()).filter(Boolean),
         complimentary: v.complimentary.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [n, ...d] = l.split("—"); return { name: n.trim(), description: d.join("—").trim() }; }),
-        terms: v.terms.trim(), renewal_rule: v.renewal_rule.trim(),
+        terms: v.terms.trim(), renewal_rule: v.renewal_rule.trim(), rollover_cap: Math.max(0, Math.floor(Number(v.rollover_cap) || 0)),
         renewal_window_days: Number(v.renewal_window_days) || 0, cancel_cutoff_hours: Number(v.cancel_cutoff_hours) || 0, reschedule_cutoff_hours: Number(v.reschedule_cutoff_hours) || 0,
         household_bound: v.household_bound, customizable: v.customizable, discount_pct: Number(v.discount_pct) || 0, simple: v.simple,
         active: v.active && !v.archived, archived: v.archived, sort: Number(v.sort) || 50,
@@ -244,6 +244,7 @@ export default function PlanEditor() {
               <View style={{ flex: 1 }}><Input testID="plan-cancel-cutoff" label="Cancel cut-off (hrs)" value={v.cancel_cutoff_hours} onChangeText={(x) => set("cancel_cutoff_hours", x)} keyboardType="number-pad" /></View>
             </View>
             <Input testID="plan-reschedule-cutoff" label="Reschedule cut-off (hrs)" value={v.reschedule_cutoff_hours} onChangeText={(x) => set("reschedule_cutoff_hours", x)} keyboardType="number-pad" />
+            <Input testID="plan-rollover-cap" label="Unused visits that carry over (per service). 0 = use it or lose it" value={v.rollover_cap} onChangeText={(x) => set("rollover_cap", x.replace(/[^0-9]/g, ""))} keyboardType="number-pad" />
             <Input testID="plan-renewal-rule" label="Renewal rule shown to customers" value={v.renewal_rule} onChangeText={(x) => set("renewal_rule", x)} multiline />
             <Input testID="plan-terms" label="Terms" value={v.terms} onChangeText={(x) => set("terms", x)} multiline />
           </Section>
