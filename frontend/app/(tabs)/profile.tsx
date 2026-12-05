@@ -1,4 +1,5 @@
 import React from "react";
+import { useFeatures } from "@/src/features";
 import { Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +26,7 @@ function Item({ icon, label, onPress, testID, sub }: { icon: any; label: string;
 }
 
 export default function Profile() {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace();
@@ -60,7 +62,7 @@ export default function Profile() {
           {user.role === "admin" ? <Item testID="profile-admin-link" icon="layout-dashboard" label="Admin dashboard" onPress={() => router.push("/admin")} /> : null}
           <Item testID="profile-households-link" icon="house" label="My households" sub="Addresses & access instructions" onPress={() => router.push("/households")} />
           <Item testID="profile-bookings-link" icon="calendar-check" label="My bookings" onPress={() => router.push("/(tabs)/bookings")} />
-          {membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your AI home agent, with a person on WhatsApp" onPress={() => router.push("/tez")} /> : null}
+          {fx.tez_ai && membership?.status === "active" ? <Item testID="profile-tez-link" icon="message-circle" label="Chat with Tez" sub="Your AI home agent, with a person on WhatsApp" onPress={() => router.push("/tez")} /> : null}
           <Item testID="profile-membership-link" icon="badge-check" label="Membership" onPress={() => router.push("/(tabs)/membership")} />
           <Item testID="profile-payments-link" icon="receipt" label="Payment history" sub="Charges & GST invoices" onPress={() => router.push("/payments")} />
           <Item testID="profile-notifications-link" icon="bell" label="Notifications" onPress={() => router.push("/notifications")} />

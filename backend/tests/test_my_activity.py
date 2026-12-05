@@ -14,6 +14,7 @@ import pytest_asyncio
 from mongomock_motor import AsyncMongoMockClient
 
 import core
+import features as FX
 import my_activity as MA
 
 pytestmark = pytest.mark.asyncio
@@ -23,7 +24,8 @@ U = {"id": "u1", "name": "Asha", "role": "customer"}
 @pytest_asyncio.fixture
 async def db():
     d = AsyncMongoMockClient()["ma_test"]
-    core.db = MA.db = d
+    core.db = MA.db = FX.db = d
+    await d.settings.insert_one({"id": "global", "features": {"tez_ai": True, "vendor_marketplace": True}})
     return d
 
 
@@ -83,3 +85,13 @@ async def test_cancelled_request_shows_no_quote_approval_and_closes_leads(db):
     r = await MA.build(U)
     assert r["approvals"] == []
     assert {l["status"] for l in await db.vendor_leads.find({}).to_list(10)} == {"lost"}
+
+
+async def test_launch_mode_hides_marketplace_quotes_and_proposals_but_keeps_bookings(db):
+    await db.settings.update_one({"id": "global"}, {"$set": {"features": {"tez_ai": False, "vendor_marketplace": False}}})
+    await db.te_requests.insert_one({"_id": "R1", "customer_id": "u1", "category": "ac_repair", "description": "x", "status": "confirmed", "created_at": core.now()})
+    await db.vendor_leads.insert_one({"id": "L1", "request_id": "R1", "vendor_id": "v1", "status": "quoted", "quote": {"amount_inr": 900}})
+    await db.te_proposals.insert_one({"id": "p1", "customer_id": "u1", "status": "pending", "summary": "x", "created_at": core.now(), "expires_at": core.now() + timedelta(hours=1)})
+    await db.bookings.insert_one({"id": "b1", "user_id": "u1", "service_name": "Deep clean", "slot": "09:00", "date": day(2), "status": "confirmed", "code": "Z"})
+    r = await MA.build(U)
+    assert r["approvals"] == [] and r["counts"] == {"tezhelp": 1, "marketplace": 0} and len(r["upcoming"]) == 1

@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FeatureGuard } from "@/src/features";
 import { api, fmtDate } from "@/src/api";
 import VendorOffers from "@/src/components/VendorOffers";
 import { TeRequestCard } from "@/src/components/TeRequestCard";
@@ -12,7 +13,7 @@ import { Badge, Button, Card, Empty, ErrorView, Header, Loading, T } from "@/src
 
 type Summary = { request_id: string; category: string; subcategory?: string | null; status: string; status_label: string; description: string; created_at: string };
 
-export default function TeRequests() {
+function TeRequestsScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -81,4 +82,8 @@ export default function TeRequests() {
       </ScrollView>
     </View>
   );
+}
+
+export default function TeRequests() {
+  return <FeatureGuard feature="tez_ai"><TeRequestsScreen /></FeatureGuard>;
 }

@@ -3,6 +3,7 @@ import { Alert, Platform, RefreshControl, ScrollView, View } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useFeatures } from "@/src/features";
 import { api, fmtDate, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { BENEFIT_ICONS, parseBenefit, planPrice, useMembershipPlan } from "@/src/membershipPlan";
@@ -46,6 +47,7 @@ export function Benefits({ plan }: { plan: any }) {
 }
 
 export default function Membership() {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -96,7 +98,7 @@ export default function Membership() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.lg, paddingBottom: space.md }}>
-        <T v="display">Tez AI</T>
+        <T v="display">{fx.tez_ai ? "Tez AI" : "Membership"}</T>
       </View>
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.xl, paddingBottom: (showFooter ? space.lg : bottom + space.lg) }}
@@ -104,13 +106,13 @@ export default function Membership() {
       >
         {error || planError ? <ErrorView message={error || planError} onRetry={() => { load(); loadPlan(); }} /> : null}
         {plan === null || (user && !data && !error) ? <Loading /> : null}
-        {plan !== null && !(user && !data && !error) ? <TezAiStrip member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
+        {fx.tez_ai && plan !== null && !(user && !data && !error) ? <TezAiStrip member={!!m} limit={Number((plan || all[0] || {}).tez_daily_limit) || 0} /> : null}
 
         {settled ? (
           <>
             <MembershipCard m={m} inc={inc} />
             <HomeOverview />
-            <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
+            {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
                 <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}><Icon name="message-circle" size={24} color={colors.onBrand} /></View>
                 <View style={{ flex: 1 }}>
@@ -122,9 +124,9 @@ export default function Membership() {
                 <T color={colors.muted} style={{ flex: 1 }}>Ask Tez anything…</T>
                 <Icon name="arrow-up" size={18} color={colors.brandPrimary} />
               </View>
-            </Card>
+            </Card> : null}
 
-            <TezDesk reqs={reqs} />
+            {fx.tez_ai ? <TezDesk reqs={reqs} /> : null}
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center", paddingTop: space.sm }} testID="membership-settled-line">
               <Icon name="badge-check" size={15} color={colors.brandPrimary} />
@@ -144,15 +146,15 @@ export default function Membership() {
                 )}
               </View>} />
             <HomeOverview />
-            <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <Icon name="message-circle" size={22} color={colors.onBrand} />
               <View style={{ flex: 1 }}>
                 <T v="h3" color={colors.onBrand}>Chat with Tez</T>
                 <T v="small" color={colors.onBrand} style={{ opacity: 0.85 }}>Your AI home agent, with a person on WhatsApp when you need one.</T>
               </View>
               <Icon name="chevron-right" size={20} color={colors.onBrand} />
-            </Card>
-            <TezDesk reqs={reqs} />
+            </Card> : null}
+            {fx.tez_ai ? <TezDesk reqs={reqs} /> : null}
             <Card testID="membership-customise-card" onPress={() => router.push("/customize-plan" as any)} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <Icon name="sliders-horizontal" size={22} color={colors.brandPrimary} />
               <View style={{ flex: 1 }}><T v="h3">Customise plan</T><T v="caption" color={colors.muted}>Match units and visits to your home</T></View>
@@ -173,7 +175,7 @@ export default function Membership() {
                 ["tag", "Member prices on every booking", "Lower rates on every service, every time."],
                 ["badge-check", "No platform fee", "What you see is what you pay."],
                 ...(all.some((p: any) => Number(p.free_addons_per_month) > 0) ? [["sparkles", "Free add-ons every month", "Pick an add-on on us with your bookings."]] : []),
-                ["message-circle", "Tez, your home assistant", "Ask about bookings, plans and your home any time."],
+                ...(fx.tez_ai ? [["message-circle", "Tez, your home assistant", "Ask about bookings, plans and your home any time."]] : []),
               ].map(([icon, title, text]) => (
                 <View key={title} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start" }}>
                   <Icon name={icon as any} size={20} color={colors.brandPrimary} style={{ marginTop: 2 }} />

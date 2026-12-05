@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, Switch, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FeatureGuard } from "@/src/features";
 import { api, fmtDateTime } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Header, Input, Loading, T, toast } from "@/src/ui";
@@ -11,7 +12,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WINDOWS: [string, string][] = [["any", "Any time"], ["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]];
 const KIND_LABEL: Record<string, string> = { preference: "Preference", access: "Access", vendor: "Vendor", appliance: "Appliance", routine: "Routine", note: "Note" };
 
-export default function TezAutopilot() {
+function TezAutopilotScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -114,4 +115,8 @@ export default function TezAutopilot() {
       </ScrollView>
     </View>
   );
+}
+
+export default function TezAutopilot() {
+  return <FeatureGuard feature="tez_ai"><TezAutopilotScreen /></FeatureGuard>;
 }

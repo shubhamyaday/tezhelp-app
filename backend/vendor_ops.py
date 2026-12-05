@@ -406,6 +406,13 @@ async def vendor_job_loop():
     import logging
     while True:
         try:
+            try:
+                from backend.features import on as feature_on
+            except ModuleNotFoundError:
+                from features import on as feature_on
+            if not await feature_on("vendor_marketplace"):
+                await asyncio.sleep(300)
+                continue
             await job_tick()
         except Exception as e:  # noqa: BLE001
             logging.getLogger("vendor_ops").error(f"job tick failed: {e}")

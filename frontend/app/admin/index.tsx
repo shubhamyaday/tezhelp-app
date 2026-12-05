@@ -15,6 +15,7 @@ import { ReportsSection } from "@/src/admin/money";
 import { PayoutHub } from "@/src/admin/payouts";
 import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
 import { radius, space, useTheme } from "@/src/theme";
+import { useFeatures } from "@/src/features";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
@@ -35,7 +36,8 @@ export default function Admin() {
   const router = useRouter();
   const { user, ready, signOut } = useAuth();
   const wide = useWide();
-  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("ops");
+  const fx = useFeatures();
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("bookings");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => setTick((t) => t + 1), []));
@@ -45,6 +47,7 @@ export default function Admin() {
   if (user.role !== "admin") return <Redirect href="/(tabs)/home" />;
   const props = { tick, go: setSection as any };
 
+  const hidden: string[] = [...(fx.tez_ai ? [] : ["ops", "te"]), ...(fx.vendor_marketplace ? [] : ["cases"])];
   const label = (k: string) => SECTIONS.find(([x]) => x === k)?.[1] ?? k;
   const content = (
     <ScrollView
@@ -81,7 +84,7 @@ export default function Admin() {
             <T v="caption" color="#9FB5A9">ADMIN DASHBOARD</T>
           </View>
           <ScrollView contentContainerStyle={{ gap: space.lg }}>
-            {DESK_GROUPS.map(([group, keys]) => (
+            {DESK_GROUPS.map(([group, all]) => { const keys = all.filter((k) => !hidden.includes(k)); return (
               <View key={group} style={{ gap: 2 }}>
                 <T v="caption" color="#7E968A" style={{ paddingHorizontal: space.sm, paddingBottom: 4 }}>{group.toUpperCase()}</T>
                 {keys.map((k) => {
@@ -93,7 +96,7 @@ export default function Admin() {
                   );
                 })}
               </View>
-            ))}
+            ); })}
           </ScrollView>
           <View style={{ gap: space.sm }}>
             <T v="small" color="#9FB5A9" numberOfLines={1} style={{ paddingHorizontal: space.sm }}>{user.name || user.mobile || "Admin"}</T>
@@ -118,7 +121,7 @@ export default function Admin() {
       </View>
       <View style={{ height: 56, justifyContent: "center", marginTop: space.sm }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
-          {SECTIONS.map(([k, l]) => <Chip key={k} label={l} selected={section === k} onPress={() => setSection(k)} testID={`admin-section-${k}`} />)}
+          {SECTIONS.filter(([k]) => !hidden.includes(k)).map(([k, l]) => <Chip key={k} label={l} selected={section === k} onPress={() => setSection(k)} testID={`admin-section-${k}`} />)}
         </ScrollView>
       </View>
       {content}

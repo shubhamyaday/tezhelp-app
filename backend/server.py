@@ -740,7 +740,8 @@ async def reminder_loop():
         try:
             await expire_stale_pending()
             await run_reminders()
-            await te_deliver_reminders()
+            if await feature_on("tez_ai"):
+                await te_deliver_reminders()
             await home_loop_pass()
             await propose_series_visits()
         except Exception as e:
@@ -780,6 +781,7 @@ try:
     from backend.booking_desk import desk_router
     from backend.my_activity import activity_router
     from backend.membership_included import included_router
+    from backend.features import FeatureGate, features_router, on as feature_on
     from backend.vendor_calendar import cal_router
     from backend.vendor_chat import chat_router
     from backend.partner_ops import pjobs_router, partner_job_loop
@@ -796,6 +798,7 @@ except ModuleNotFoundError:
     from booking_desk import desk_router
     from my_activity import activity_router
     from membership_included import included_router
+    from features import FeatureGate, features_router, on as feature_on
     from vendor_calendar import cal_router
     from vendor_chat import chat_router
     from partner_ops import pjobs_router, partner_job_loop
@@ -868,6 +871,7 @@ app.include_router(center_router)
 app.include_router(desk_router)
 app.include_router(activity_router)
 app.include_router(included_router)
+app.include_router(features_router)
 app.include_router(pjobs_router)
 app.include_router(push_router)
 app.include_router(money_router)
@@ -877,6 +881,7 @@ include_te(app)  # Tez, the AI home agent: /api/te/* and /api/admin/te/*
 app.include_router(series_router)
 app.include_router(home_plan_router)
 include_home(app)  # Home Management Engine: /api/home/* and /api/admin/home/*
+app.add_middleware(FeatureGate)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 import logging as _logging  # noqa

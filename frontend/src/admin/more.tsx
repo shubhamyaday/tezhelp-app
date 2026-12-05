@@ -171,6 +171,32 @@ function PushCard() {
   );
 }
 
+function LaunchSwitches({ tick }: { tick: number }) {
+  const { colors } = useTheme();
+  const q = useLoad<any>("/admin/features", [tick]);
+  const [busy, setBusy] = useState(false);
+  if (q.error) return <ErrorView message={q.error} onRetry={q.load} />;
+  if (!q.data) return <Loading />;
+  const flip = async (k: string, v: boolean) => {
+    setBusy(true);
+    try { await api("/admin/features", { method: "PUT", body: { [k]: v } }); toast(v ? "Turned on" : "Turned off"); q.load(); }
+    catch (e: any) { toast(e.message || "Could not change"); } finally { setBusy(false); }
+  };
+  return (
+    <Card style={{ gap: space.md }}>
+      <T v="h3">Launch features</T>
+      <T v="small" color={colors.muted}>Phase 1 is one-time services and membership. Turn these on for phase 2. The apps pick it up within a minute, no update needed.</T>
+      {Object.entries(q.data.labels as Record<string, string>).map(([k, label]) => (
+        <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <T style={{ flex: 1 }}>{label}</T>
+          <Switch value={!!q.data.features[k]} disabled={busy} onValueChange={(v) => flip(k, v)} testID={`feature-${k}`} />
+        </View>
+      ))}
+      <T v="caption" color={colors.muted}>Vendor marketplace needs Tez AI. Turning Tez AI off turns the marketplace off too.</T>
+    </Card>
+  );
+}
+
 export function TezSection({ tick }: P) {
   const { colors } = useTheme();
   const s = useLoad<any>("/admin/settings", [tick]);
@@ -216,6 +242,7 @@ export function TezSection({ tick }: P) {
 
   return (
     <View style={{ gap: space.md }}>
+      <LaunchSwitches tick={tick} />
       <PushCard />
       {t.data ? (
         <Card tone="sage" style={{ gap: 2 }} testID="admin-tez-stats">

@@ -16,12 +16,22 @@ try:
 except ModuleNotFoundError:
     from core import *  # noqa
 
+try:
+    from backend import features as FX
+except ModuleNotFoundError:
+    import features as FX
+
 activity_router = APIRouter(prefix="/api/my")
 
 STAGES = ["Booked", "Allocated", "On the way", "Reached", "In progress", "Completed"]
 REQUEST_DONE = ("cancelled", "unable_to_fulfill", "closed", "resolved", "completed")
 WON_FAMILY = ("won", "started", "work_done", "confirmed", "redo_requested")
 SOON_H = 24
+
+
+async def _none():
+    return
+    yield  # an empty async iterator
 
 
 def _dt(v) -> Optional[datetime]:
@@ -101,6 +111,7 @@ def _is_open(stage: dict) -> bool:
 async def build(user: dict) -> dict:
     await expire_stale_pending()
     uid, now_ = user["id"], now()
+    fx = await FX.get(fresh=True)
     out: list[dict] = []
     approvals: list[dict] = []
 
@@ -123,7 +134,7 @@ async def build(user: dict) -> dict:
             approvals.append({"kind": "extra", "title": f"Extra work on {title}", "text": str(x.get("title") or x.get("description") or "Your partner suggested extra work. Approve or decline it."), "cta": "Review", "href": f"/bookings/{x['booking_id']}", "ref": x["id"]})
 
     # ---- marketplace jobs and quotes, grouped by the Tez request they belong to
-    reqs = {r["_id"]: r async for r in db.te_requests.find({"customer_id": uid}, {"description": 1, "category": 1, "subcategory": 1, "status": 1}).sort("created_at", -1).limit(100)}
+    reqs = {} if not fx["vendor_marketplace"] else {r["_id"]: r async for r in db.te_requests.find({"customer_id": uid}, {"description": 1, "category": 1, "subcategory": 1, "status": 1}).sort("created_at", -1).limit(100)}
     dead = [rid for rid, r in reqs.items() if r.get("status") in REQUEST_DONE]
     if dead:                                                # heal older data: a cancelled request must not keep providers or quotes open
         await db.vendor_leads.update_many({"request_id": {"$in": dead}, "status": {"$in": ["open", "quoted"]}}, {"$set": {"status": "lost", "request_cancelled": True}})
@@ -157,7 +168,7 @@ async def build(user: dict) -> dict:
                 approvals.append({"kind": "quote", "title": f"{len(live)} quote{'s' if len(live) > 1 else ''} ready for {name}", "text": "Compare the prices and book the one you like.", "cta": "Compare", "href": f"/te-requests?id={rid}", "ref": rid})
 
     # ---- Tez proposals waiting for a decision
-    async for p in db.te_proposals.find({"customer_id": uid, "status": {"$in": ["pending", "awaiting_payment"]}}).sort("created_at", -1).limit(5):
+    async for p in (db.te_proposals.find({"customer_id": uid, "status": {"$in": ["pending", "awaiting_payment"]}}).sort("created_at", -1).limit(5) if fx["tez_ai"] else _none()):
         exp = _dt(p.get("expires_at"))
         if p["status"] == "pending" and exp and exp < now_:
             continue

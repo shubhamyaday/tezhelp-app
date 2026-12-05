@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useFeatures } from "@/src/features";
 import { api, fmtDate, fmtSlot, money } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Activity, ActivityCard, Approval, ApprovalCard } from "@/src/components/ActivityCard";
@@ -48,6 +49,7 @@ const TRUST = [
 ];
 
 export default function Home() {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace();
@@ -147,7 +149,7 @@ export default function Home() {
           </Card>
         ) : null}
 
-        {user ? (
+        {user && fx.tez_ai ? (
           <Card testID="home-ask-te-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <TezBadge size={44} />
             <View style={{ flex: 1 }}>

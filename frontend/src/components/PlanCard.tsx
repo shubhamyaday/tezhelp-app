@@ -1,3 +1,4 @@
+import { useFeatures } from "@/src/features";
 import React from "react";
 import { View } from "react-native";
 
@@ -9,6 +10,7 @@ const tierLabel = (p: any) => (p.home?.tier ? p.home.tier[0].toUpperCase() + p.h
 
 /** One plan, in full: price, included visits, everything the member gets. Used on the Membership tab and on the choose / compare screen. */
 export default function PlanCard({ plan: p, isMember, featured, onChoose, testID }: { plan: any; isMember: boolean; featured?: boolean; onChoose: () => void; testID?: string }) {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const ents = p.quote?.entitlements || [];
   const months = Math.max(1, Math.round((p.duration_days || 30) / 30));
@@ -20,7 +22,7 @@ export default function PlanCard({ plan: p, isMember, featured, onChoose, testID
   if (p.home?.tier) perks.push(p.home.setup_method === "assisted" ? "A TezHelp specialist helps set up your home profile" : "Guided self-setup of your home profile");
   perks.push("Member prices on every booking, with no platform fee");
   if (Number(p.free_addons_per_month) > 0) perks.push(`${p.free_addons_per_month} free add-on${Number(p.free_addons_per_month) === 1 ? "" : "s"} every month`);
-  perks.push(Number(p.tez_daily_limit) > 0 ? `Tez, your home assistant (${p.tez_daily_limit} messages a day)` : "Tez, your home assistant, whenever you need it");
+  if (fx.tez_ai) perks.push(Number(p.tez_daily_limit) > 0 ? `Tez, your home assistant (${p.tez_daily_limit} messages a day)` : "Tez, your home assistant, whenever you need it");
   (p.benefits || []).forEach((b: string) => perks.push(b));
   const uniq = Array.from(new Set(perks));
 

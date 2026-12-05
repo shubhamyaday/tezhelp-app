@@ -7,22 +7,25 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { font, radius, space, useTheme } from "@/src/theme";
 import { TezBadge } from "@/src/components/TezAiBanner";
+import { useFeatures } from "@/src/features";
 import { Icon } from "@/src/ui";
 
 // The membership tab is branded as Tez AI: a gold flash on brand green and a gold label, so it stands out from the other tabs.
 const GOLD = "#9A6B00";
 
-const TABS = [
+const ALL_TABS = [
   { name: "home", label: "Home", icon: "house", sf: "house.fill" },
   { name: "book", label: "Services", icon: "sparkles", sf: "sparkles" },
   { name: "membership", label: "Tez AI", icon: "badge-check", sf: "bolt.fill", brand: true },
   { name: "bookings", label: "Bookings", icon: "calendar-check", sf: "calendar" },
   { name: "profile", label: "Account", icon: "user-round", sf: "person.crop.circle.fill" },
-] as const;
+] as { name: string; label: string; icon: string; sf: string; brand?: boolean }[];
 
 export default function TabsLayout() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const fx = useFeatures();
+  const TABS = ALL_TABS.map((t) => (t.name === "membership" && !fx.tez_ai ? { ...t, label: "Membership", brand: false } : t));
   if (usesNativeTabs) {
     return (
       <NativeTabs tintColor={colors.brandPrimary}>
@@ -56,7 +59,7 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={t.name}
           name={t.name}
-          options={("brand" in t && t.brand ? {
+          options={(t.brand ? {
             title: t.label, tabBarButtonTestID: `tab-${t.name}`,
             // the label is drawn here rather than through the bar's tint, which belongs to the whole bar and would recolour every tab
             tabBarLabel: () => <Text style={{ fontFamily: font.extrabold, fontSize: 11, letterSpacing: 0.2, color: GOLD }}>{t.label}</Text>,
