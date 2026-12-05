@@ -59,3 +59,10 @@ async def test_cancelled_visits_do_not_count_and_non_member_gets_none(db):
 def test_frequency_and_unit_wording():
     assert MI.freq_label(1) == "Once a month" and MI.freq_label(2) == "Twice a month" and MI.freq_label(4) == "Every week" and MI.freq_label(0.5) == "Once every 2 months"
     assert MI.unit_text(2, "per bathroom") == "2 Bathrooms" and MI.unit_text(1, "per kitchen") == "1 Kitchen"
+
+
+async def test_visits_left_to_book_drive_the_book_button(db):
+    r = await MI.build(U)
+    items = r["membership"]["items"]
+    assert all(i["can_book"] == (i["remaining"] > 0) for i in items)
+    assert r["membership"]["visits_to_book"] == sum(i["remaining"] for i in items if i["can_book"]) and r["membership"]["visits_to_book"] > 0

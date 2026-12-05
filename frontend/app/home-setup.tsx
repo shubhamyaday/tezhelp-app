@@ -3,6 +3,7 @@ import { ScrollView, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FeatureGuard } from "@/src/features";
 import { api, fmtDate } from "@/src/api";
 import { FloorPlan, findSpot } from "@/src/components/FloorPlan";
 import { Choice } from "@/src/home/forms";
@@ -17,7 +18,7 @@ import { Badge, Button, Card, Chip, ErrorView, Footer, Header, Input, Loading, T
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // The setup journey. Every step saves to the server as you go, so closing the app loses nothing; "Continue later" just leaves.
-export default function HomeSetup() {
+function HomeSetupScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -414,3 +415,7 @@ function Ready({ d }: P) {
   );
 }
 
+
+export default function HomeSetup() {
+  return <FeatureGuard feature="home_profile"><HomeSetupScreen /></FeatureGuard>;
+}

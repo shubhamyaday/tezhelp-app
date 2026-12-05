@@ -2,6 +2,7 @@
 Tez AI and the vendor marketplace are built but OFF until phase 2. Turning one on is one switch in Admin, no deploy.
 
  - tez_ai              Tez chat, requests, autopilot, proposals, the Tez admin screens
+ - home_profile        "Set up your home": home profile, floor plan, appliances, care calendar. The address is still collected at purchase.
  - vendor_marketplace  independent vendors: quotes, jobs, vendor app. Needs tez_ai (requests start in Tez), so it is off whenever Tez AI is off.
 
 When a feature is off its API routes answer 404 "not available yet", its background jobs idle, and the apps hide it.
@@ -19,8 +20,9 @@ except ModuleNotFoundError:
     from core import *  # noqa
 
 features_router = APIRouter(prefix="/api")
-DEFAULTS = {"tez_ai": False, "vendor_marketplace": False}
-LABELS = {"tez_ai": "Tez AI (chat, requests, autopilot)", "vendor_marketplace": "Vendor marketplace (quotes and vendor jobs)"}
+DEFAULTS = {"tez_ai": False, "vendor_marketplace": False, "home_profile": False}
+LABELS = {"tez_ai": "Tez AI (chat, requests, autopilot)", "vendor_marketplace": "Vendor marketplace (quotes and vendor jobs)",
+          "home_profile": "My Home profile (setup, floor plan, appliances, care calendar)"}
 
 # Path prefixes each feature owns. Own-partner routes (/api/partner/jobs, /api/admin/partners, payouts, bookings, memberships, My Home) are NOT here.
 OWNED = {
@@ -66,6 +68,7 @@ class FeatureGate(BaseHTTPMiddleware):
 class FeaturesIn(BaseModel):
     tez_ai: bool | None = None
     vendor_marketplace: bool | None = None
+    home_profile: bool | None = None
 
 
 @features_router.get("/config/features")

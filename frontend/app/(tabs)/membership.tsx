@@ -16,7 +16,7 @@ import { PauseCard } from "@/src/components/PauseCard";
 import TezDesk from "@/src/components/TezDesk";
 import PlanCard from "@/src/components/PlanCard";
 import TezAiBanner, { TezAiStrip } from "@/src/components/TezAiBanner";
-import { HomeOverview, MembershipCard, useIncluded } from "@/src/components/MemberHome";
+import { BookVisitsCard, HomeOverview, MembershipCard, useIncluded } from "@/src/components/MemberHome";
 import { Badge, Button, Card, ErrorView, Footer, Icon, Loading, Row, Section, T, toast } from "@/src/ui";
 
 function confirmAction(title: string, body: string, onYes: () => void) {
@@ -112,7 +112,8 @@ export default function Membership() {
         {settled ? (
           <>
             <MembershipCard m={m} inc={inc} />
-            <HomeOverview />
+            <BookVisitsCard inc={inc} />
+            {fx.home_profile ? <HomeOverview /> : null}
             <PauseCard m={m} onChange={() => { load(); loadPlan(); }} />
             {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ borderRadius: radius.lg, padding: space.xl, gap: space.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
@@ -147,7 +148,8 @@ export default function Membership() {
                   <Button testID="membership-renew-button" variant="secondary" title="Renew membership" onPress={join} />
                 )}
               </View>} />
-            <HomeOverview />
+            <BookVisitsCard inc={inc} />
+            {fx.home_profile ? <HomeOverview /> : null}
             <PauseCard m={m} onChange={() => { load(); loadPlan(); }} />
             {fx.tez_ai ? <Card tone="brand" testID="membership-tez-card" onPress={() => router.push("/tez")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <Icon name="message-circle" size={22} color={colors.onBrand} />

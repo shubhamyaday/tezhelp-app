@@ -3,6 +3,7 @@ import { ScrollView, View } from "react-native";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import PriceBreakup from "@/src/components/PriceBreakup";
+import { useFeatures } from "@/src/features";
 import { api, money, newKey, unitName } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
@@ -12,6 +13,7 @@ import { Badge, Button, Card, Chip, Empty, ErrorView, Footer, Header, Icon, Inpu
 
 // Premium / Gold selection and checkout. Prices, benefits, visits and terms all come from the plan the admin published.
 export default function ChooseMembership() {
+  const fx = useFeatures();
   const { colors } = useTheme();
   const router = useRouter();
   const { plan: planParam, units: unitsParam, freq: freqParam } = useLocalSearchParams<{ plan?: string; units?: string; freq?: string }>();
@@ -89,7 +91,7 @@ export default function ChooseMembership() {
       }
       await refresh();
       toast("Welcome to TezHelp");
-      router.replace("/home-setup");
+      router.replace((fx.home_profile ? "/home-setup" : "/membership/included") as any);
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
 
@@ -196,7 +198,7 @@ export default function ChooseMembership() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="Choose your membership" />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
-        {isMember ? <Card tone="sage"><T v="small">You already have a membership. Open My Home to manage it.</T><Button small title="My Home" onPress={() => router.replace("/my-home")} /></Card> : null}
+        {isMember ? <Card tone="sage"><T v="small">You already have a membership. See what is included and book your visits.</T><Button small title="My membership" onPress={() => router.replace("/membership/included")} /></Card> : null}
         <View style={{ gap: 2 }}>
           <T v="h2">{plans.length === 1 ? "Your membership option" : `${plans.length} ways to care for your home`}</T>
           <T v="small" color={colors.muted}>Prices include GST. Pick a plan to review and pay. Nothing starts until payment is confirmed.</T>

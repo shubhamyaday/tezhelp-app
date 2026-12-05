@@ -3,7 +3,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useFeatures } from "@/src/features";
+import { FeatureGuard, useFeatures } from "@/src/features";
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { HomeStage } from "@/src/home/IsoHome";
 import { ASSET_ICON } from "@/src/home/visual";
@@ -13,7 +13,7 @@ import { useTabBarSpace } from "@/src/navigation";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Header, Loading, Section, T, toast } from "@/src/ui";
 
-export default function MyHome() {
+function MyHomeScreen() {
   const fx = useFeatures();
   const { colors } = useTheme();
   const router = useRouter();
@@ -196,4 +196,8 @@ export default function MyHome() {
       </ScrollView>
     </View>
   );
+}
+
+export default function MyHome() {
+  return <FeatureGuard feature="home_profile"><MyHomeScreen /></FeatureGuard>;
 }

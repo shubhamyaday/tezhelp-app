@@ -749,7 +749,8 @@ async def reminder_loop():
             await run_reminders()
             if await feature_on("tez_ai"):
                 await te_deliver_reminders()
-            await home_loop_pass()
+            if await feature_on("home_profile"):
+                await home_loop_pass()
             await propose_series_visits()
         except Exception as e:
             logger.error(f"reminders failed: {e}")

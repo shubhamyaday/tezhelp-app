@@ -35,7 +35,7 @@ async def env():
 
 async def test_everything_is_off_by_default_and_normal_routes_still_work(env):
     c, _ = env
-    assert (await c.get("/api/config/features")).json() == {"tez_ai": False, "vendor_marketplace": False}
+    assert (await c.get("/api/config/features")).json() == {"tez_ai": False, "vendor_marketplace": False, "home_profile": False}
     for p in ("/api/te/requests", "/api/vendor/leads", "/api/admin/ops/summary"):
         assert (await c.get(p)).status_code == 404, p
     for p in ("/api/bookings", "/api/partner/jobs", "/api/admin/partners/x/ban", "/api/membership/included"):
@@ -49,7 +49,7 @@ async def test_turning_tez_on_does_not_open_vendor_routes_and_vendor_needs_tez(e
     assert (await c.get("/api/te/requests")).status_code == 200 and (await c.get("/api/vendor/leads")).status_code == 404
     await d.settings.update_one({"id": "global"}, {"$set": {"features": {"tez_ai": False, "vendor_marketplace": True}}})
     FX._cache["at"] = 0.0
-    assert (await c.get("/api/config/features")).json() == {"tez_ai": False, "vendor_marketplace": False}   # vendor jobs can't run without Tez
+    assert (await c.get("/api/config/features")).json() == {"tez_ai": False, "vendor_marketplace": False, "home_profile": False}   # vendor jobs can't run without Tez
 
 
 def test_ownership_table():
@@ -65,7 +65,7 @@ async def test_admin_toggle_is_audited_and_vendor_pulls_tez_on(env):
     from fastapi import FastAPI as _F
     FX.app_admin = {"id": "a1", "role": "admin", "name": "Admin"}
     await FX.admin_set_features(FX.FeaturesIn(vendor_marketplace=True), FX.app_admin)
-    assert (await FX.get(fresh=True)) == {"tez_ai": True, "vendor_marketplace": True}
+    assert (await FX.get(fresh=True)) == {"tez_ai": True, "vendor_marketplace": True, "home_profile": False}
     await FX.admin_set_features(FX.FeaturesIn(tez_ai=False), FX.app_admin)
-    assert (await FX.get(fresh=True)) == {"tez_ai": False, "vendor_marketplace": False}
+    assert (await FX.get(fresh=True)) == {"tez_ai": False, "vendor_marketplace": False, "home_profile": False}
     assert await d.audit_logs.count_documents({"action": "features_changed"}) == 2

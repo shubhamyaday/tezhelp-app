@@ -9,8 +9,8 @@ import { Badge, Button, Card, Icon, T } from "@/src/ui";
 
 export type Included = {
   plan_name: string; status: string; start_date: string; end_date: string; cycle_start: string; cycle_end: string; days_left_in_cycle: number; chips: string[];
-  items: { service_id: string; name: string; unit_text: string; frequency: string; planned: number; done: number; booked: number; state: "used" | "scheduled" | "none"; visits: { date: string; slot: string; status: string; code?: string }[] }[];
-  addon_credits: { per_month: number; used: number; remaining: number } | null; all_done: boolean; home: { name?: string; bathrooms?: number; kitchens?: number };
+  items: { service_id: string; name: string; units: number; remaining: number; can_book: boolean; unit_text: string; frequency: string; planned: number; done: number; booked: number; state: "used" | "scheduled" | "none"; visits: { date: string; slot: string; status: string; code?: string }[] }[];
+  addon_credits: { per_month: number; used: number; remaining: number } | null; visits_to_book: number; all_done: boolean; home: { name?: string; bathrooms?: number; kitchens?: number };
 };
 
 export function useIncluded() {
@@ -91,6 +91,36 @@ export function HomeOverview() {
       {due ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Icon name="triangle-alert" size={14} color={colors.warning} /><T v="small" color={colors.warning}>{due} appliance{due > 1 ? "s" : ""} need care</T></View> : null}
       {next ? <T v="small" color={colors.muted}>Next visit: {next.service_name}, {fmtDate(next.date)}</T> : null}
       {d.score < 100 ? <Button small variant="outline" title="Continue setup" onPress={() => router.push("/home-setup")} /> : null}
+    </Card>
+  );
+}
+
+
+/** Once a member has a plan: the visits it includes that are still to be booked this month, each one tap from booking. */
+export function BookVisitsCard({ inc }: { inc: Included | null }) {
+  const { colors } = useTheme();
+  const router = useRouter();
+  if (!inc || inc.status !== "active") return null;
+  const todo = inc.items.filter((i) => i.can_book);
+  if (!todo.length) return null;
+  return (
+    <Card testID="book-visits-card" style={{ gap: space.md }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <Icon name="calendar-plus" size={20} color={colors.brandPrimary} />
+        <View style={{ flex: 1 }}>
+          <T v="h3">Book your visits</T>
+          <T v="caption" color={colors.muted}>{inc.visits_to_book} visit{inc.visits_to_book === 1 ? "" : "s"} included in your plan this month, not booked yet.</T>
+        </View>
+      </View>
+      {todo.map((i) => (
+        <View key={i.service_id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <View style={{ flex: 1 }}>
+            <T weight="semibold">{i.name}</T>
+            <T v="caption" color={colors.muted}>{i.unit_text} · {i.frequency} · {i.remaining} left</T>
+          </View>
+          <Button small title="Book" testID={`book-visit-${i.service_id}`} onPress={() => router.push({ pathname: "/booking/[serviceId]", params: { serviceId: i.service_id, units: String(i.units) } } as any)} />
+        </View>
+      ))}
     </Card>
   );
 }

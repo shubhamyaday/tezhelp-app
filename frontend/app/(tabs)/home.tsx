@@ -13,6 +13,7 @@ import { TezBadge } from "@/src/components/TezAiBanner";
 import { planPrice, useMembershipPlan } from "@/src/membershipPlan";
 import { useTabBarSpace } from "@/src/navigation";
 import { LOGO_URL, radius, space, useTheme } from "@/src/theme";
+import { BookVisitsCard, useIncluded } from "@/src/components/MemberHome";
 import { Badge, Button, Card, ErrorView, Icon, Loading, Section, T } from "@/src/ui";
 
 export function BookingCard({ b }: { b: any }) {
@@ -50,6 +51,7 @@ const TRUST = [
 
 export default function Home() {
   const fx = useFeatures();
+  const included = useIncluded();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace();
@@ -122,7 +124,7 @@ export default function Home() {
         {/* Hero */}
         <Card tone="brand" testID="home-hero" style={{ borderRadius: radius.lg, padding: space.xl, gap: space.lg }}>
           <T v="display" color={colors.onBrand}>{isMember ? "Your home, taken care of." : "We take care of your home."}</T>
-          <T color={colors.onBrand} style={{ opacity: 0.88 }}>{isMember ? "Book a visit, ask Tez, or keep your home profile up to date. Member prices apply automatically." : "Book trusted home care services or become a TezHelp member for better prices and easier home maintenance."}</T>
+          <T color={colors.onBrand} style={{ opacity: 0.88 }}>{isMember ? "Book a visit or see what your plan includes. Member prices apply automatically." : "Book trusted home care services or become a TezHelp member for better prices and easier home maintenance."}</T>
           <Button variant="light" title="Explore Services" icon="arrow-right" onPress={goServices} testID="home-explore-services-button" />
           {isMember ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, justifyContent: "center" }}>
@@ -136,7 +138,9 @@ export default function Home() {
           )}
         </Card>
 
-        {user && isMember ? (
+        {user && isMember ? <BookVisitsCard inc={included} /> : null}
+
+        {user && isMember && fx.home_profile ? (
           <Card testID="home-my-home-card" onPress={() => router.push("/my-home")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}>
               <Icon name="house" size={20} color={colors.brandPrimary} />

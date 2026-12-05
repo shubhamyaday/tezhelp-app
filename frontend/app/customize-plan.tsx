@@ -66,8 +66,8 @@ export default function CustomizePlan() {
         if (out.status !== "paid") { if (out.status === "failed") toast(out.reason || "Payment failed. Please try again.", "error"); return; }
         toast("Paid. Extra visits added");
         idem.current = newKey();
-        router.replace("/my-home");
-      } else { toast(items.length ? "Saved for your next renewal" : "Customisation removed"); router.replace("/my-home"); }
+        router.replace("/membership/included");
+      } else { toast(items.length ? "Saved for your next renewal" : "Customisation removed"); router.replace("/membership/included"); }
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
 

@@ -66,6 +66,9 @@ export default function IncludedScreen() {
                     </View>
                   ))}
                 </View>
+                {it.can_book ? (
+                  <Button title={it.remaining > 1 ? `Book a visit (${it.remaining} left this month)` : "Book this month's visit"} icon="calendar-plus" onPress={() => router.push({ pathname: "/booking/[serviceId]", params: { serviceId: it.service_id, units: String(it.units) } } as any)} testID={`included-book-${it.service_id}`} />
+                ) : it.state === "used" ? <T v="small" color={colors.muted}>All visits for this month are done. Your next visit opens after {fmt(inc.cycle_end)}.</T> : null}
                 {it.visits.length ? (
                   <View style={{ gap: 4 }}>
                     {it.visits.map((v, i) => (

@@ -5,8 +5,8 @@ import { Redirect } from "expo-router";
 
 import { api } from "@/src/api";
 
-export type Features = { tez_ai: boolean; vendor_marketplace: boolean };
-const OFF: Features = { tez_ai: false, vendor_marketplace: false };
+export type Features = { tez_ai: boolean; vendor_marketplace: boolean; home_profile: boolean };
+const OFF: Features = { tez_ai: false, vendor_marketplace: false, home_profile: false };
 let current: Features = OFF;
 let loaded = false;
 let inflight: Promise<void> | null = null;

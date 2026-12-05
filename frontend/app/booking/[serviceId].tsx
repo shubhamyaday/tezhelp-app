@@ -34,7 +34,7 @@ export function PriceBreakdown({ q }: { q: any }) {
 export default function BookingWizard() {
   const { colors } = useTheme();
   const router = useRouter();
-  const { serviceId, series, date: pDate, slot: pSlot } = useLocalSearchParams<{ serviceId: string; series?: string; date?: string; slot?: string }>();
+  const { serviceId, series, date: pDate, slot: pSlot, units: pUnits } = useLocalSearchParams<{ serviceId: string; series?: string; date?: string; slot?: string; units?: string }>();
   const { user, ready, membership, isMember, refresh } = useAuth();
   const { pay, element } = usePayment();
   const [step, setStep] = useState(0);
@@ -58,6 +58,7 @@ export default function BookingWizard() {
       const [s, h, r] = await Promise.all([api(`/catalog/services/${serviceId}`), api("/households"), api(`/catalog/services/${serviceId}/reviews`, { auth: false }).catch(() => [])]);
       setReviews(r);
       setService(s);
+      if (pUnits && !series) setUnits(Math.max(Number(s.min_units) || 1, Math.min(Number(pUnits) || 1, Number(s.max_units) || 10)));   // a membership visit: start from the units the plan covers
       setHouseholds(h);
       const preferred = h.find((x: Household) => x.id === membership?.household_id) || h[0];
       if (preferred) setHid(preferred.id);

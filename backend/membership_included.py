@@ -57,16 +57,18 @@ async def build(user: dict) -> dict:
         done = sum(1 for b in mine if b["status"] == "completed")
         booked = len(mine) - done
         state = "used" if planned and done >= planned else "scheduled" if mine else "none"
+        remaining = max(0, planned - len(mine))
         unit = unit_text(int(e.get("units_per_visit") or 1), e.get("unit_label") or s.get("unit_label") or "unit")
         chips.append(unit)
         items.append({"service_id": e["service_id"], "name": e.get("name") or s.get("name") or "Service", "units": int(e.get("units_per_visit") or 1), "unit_text": unit,
-                      "frequency": freq_label(vpm), "visits_per_month": vpm, "planned": planned, "done": done, "booked": booked, "state": state,
+                      "frequency": freq_label(vpm), "visits_per_month": vpm, "planned": planned, "done": done, "booked": booked, "state": state, "remaining": remaining, "can_book": m["status"] == "active" and remaining > 0,
                       "visits": [{"date": b["date"], "slot": b["slot"], "status": b["status"], "code": b.get("code")} for b in mine]})
     credits = await addon_credits(m)
     hh = await db.households.find_one({"id": m.get("household_id")}, {"_id": 0, "name": 1, "bathrooms": 1, "kitchens": 1})
     return {"membership": {"plan_name": (m.get("plan_snapshot") or {}).get("name"), "status": m["status"], "start_date": m["start_date"], "end_date": m["end_date"],
                            "cycle_start": c0.isoformat(), "cycle_end": c1.isoformat(), "days_left_in_cycle": max(0, (c1 - today).days),
                            "chips": chips[:6], "items": items, "addon_credits": credits if credits["per_month"] else None,
+                           "visits_to_book": sum(i["remaining"] for i in items if i["can_book"]),
                            "all_done": bool(items) and all(i["state"] == "used" for i in items if i["planned"]),
                            "home": {"name": (hh or {}).get("name"), "bathrooms": (hh or {}).get("bathrooms"), "kitchens": (hh or {}).get("kitchens")}}}
 
