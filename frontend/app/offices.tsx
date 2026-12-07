@@ -46,12 +46,6 @@ const PLANS: { name: string; price: string; who: string; items: string[]; best?:
   { name: "Standard", price: "₹32,000", who: "For offices of 20 to 60 people", best: true, items: ["Full-time 8-hour cleaner", "Washroom and pantry supplies", "AC service three times a year, all units", "Quarterly deep clean", "Live day log on WhatsApp"] },
   { name: "Pro", price: "₹39,000", who: "For offices that want zero admin", items: ["Everything in Standard", "4 technician visits a month", "Monthly pest control", "Monthly quality audit and report"] },
 ];
-const NEXT: [string, string][] = [
-  ["Offices", "Live in our launch area. Cleaning, washrooms, ACs and repairs."],
-  ["Housing societies", "Housekeeping with verified attendance and resident add-ons."],
-  ["Malls and retail", "Common areas, washrooms and food courts kept to an audited standard."],
-  ["Commercial buildings", "One team for lobbies, washrooms, ACs and tenant requests across floors."],
-];
 const PROMISES: [string, string][] = [
   ["Replacement in 4 hours", "If your cleaner is absent and we can't replace them, that day is free."],
   ["Pay only for verified shifts", "Every shift is logged by selfie and location. No check-in, no charge."],
@@ -66,7 +60,6 @@ const FAQ: [string, string][] = [
   ["Can we keep our current cleaner?", "Often, yes. If they are good, we can bring them onto our payroll with PF, ESIC and training, so you keep the person and lose the paperwork."],
   ["Which areas do you serve?", "We are starting in Gurgaon and expanding building by building. Tell us your area in the form and we will confirm."],
 ];
-const SEGMENTS = ["Office", "Housing society or apartment", "Mall or retail", "Commercial building", "Clinic, school or other"];
 const PLAN_OPTS = ["Not sure yet", "Basic", "Standard", "Pro", "Custom estimate from calculator"];
 const PAINS = ["Cleaner absent with no backup", "Dirty washrooms or no supplies", "ACs not serviced on time", "Hard to get an electrician or plumber", "Too many vendors and bills", "No proof work was done", "PF and ESIC compliance worries", "Cost is too high"];
 const SIZES = ["1-10", "11-25", "26-60", "60+"];
@@ -202,7 +195,6 @@ export default function Offices() {
 
   // form
   const [f, setF] = useState({ company: "", contact_name: "", mobile: "", email: "", area: "", note: "" });
-  const [segment, setSegment] = useState("Office");
   const [plan, setPlan] = useState("Not sure yet");
   const [size, setSize] = useState("11-25");
   const [pains, setPains] = useState<string[]>([]);
@@ -217,7 +209,7 @@ export default function Offices() {
     setBusy(true);
     try {
       const note = [pains.length ? `Headaches: ${pains.join("; ")}` : "", f.note.trim()].filter(Boolean).join("\n").slice(0, 400);
-      const r = await api<{ message: string }>("/offices/enquiry", { auth: false, body: { ...f, note, size, segment, plan, estimate: plan.startsWith("Custom") ? estimate : "" } });
+      const r = await api<{ message: string }>("/offices/enquiry", { auth: false, body: { ...f, note, size, segment: "Office", plan, estimate: plan.startsWith("Custom") ? estimate : "" } });
       setDone(r.message);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -236,7 +228,7 @@ export default function Offices() {
             <Txt w="extrabold" c={C.tealx} s={21}>TezHelp</Txt>
           </Pressable>
           <View style={{ flex: 1 }} />
-          {wide ? (["how:How it works", "plans:Plans", "calc:Price calculator", "next:Apartments & malls"] as const).map((x) => (
+          {wide ? (["how:How it works", "plans:Plans", "calc:Price calculator"] as const).map((x) => (
             <Pressable key={x} onPress={() => go(x.split(":")[0])}><Txt w="medium" s={14}>{x.split(":")[1]}</Txt></Pressable>
           )) : null}
           <Pressable onPress={() => router.push("/auth/login")} testID="offices-signin"><Txt w="medium" s={14} c={C.mute}>Sign in</Txt></Pressable>
@@ -401,20 +393,6 @@ export default function Offices() {
         <Txt s={13} c={C.mute}>Estimate based on launch rates: AC service three times a year at ₹600 per unit, deep cleaning at ₹6 per sq ft per quarter, technician visits at ₹500 each.</Txt>
       </Band>
 
-      {/* next */}
-      <Band bg={C.peach} wide={wide} onLayout={at("next")}>
-        <Head wide={wide}>Starting with offices. Next: apartments, malls and whole buildings.</Head>
-        <Txt c={C.mute} s={wide ? 18 : 16} style={{ maxWidth: 700 }}>Run a housing society, a mall or a commercial building? Join the early list and help shape the service.</Txt>
-        <Grid cols={wide ? 4 : mid ? 2 : 1}>
-          {NEXT.map(([t, d], i) => (
-            <View key={t} style={{ ...card, backgroundColor: i === 0 ? C.mint : C.card }}>
-              <Txt w="bold" s={18}>{t}</Txt><Txt c={C.mute} s={14}>{d}</Txt>
-              <View style={{ marginTop: 6, alignSelf: "flex-start" }}><Pill title={i === 0 ? "Book free audit" : "Join the early list"} variant="ghost" onPress={() => { setSegment(SEGMENTS[i]); go("audit"); }} testID={`offices-next-${i}`} /></View>
-            </View>
-          ))}
-        </Grid>
-      </Band>
-
       {/* promises and faq */}
       <Band wide={wide}>
         <View style={{ flexDirection: wide ? "row" : "column", gap: 40, alignItems: "flex-start" }}>
@@ -455,7 +433,6 @@ export default function Offices() {
                   <View style={{ flex: 1 }}><Input label="Work email" value={f.email} onChangeText={set("email")} keyboardType="email-address" autoCapitalize="none" testID="offices-email" /></View>
                 </View>
                 <Input label="City and area *" value={f.area} onChangeText={set("area")} placeholder="e.g. Cyber City, Gurgaon" testID="offices-area" />
-                <View style={{ gap: 8 }}><Txt w="semibold" s={14}>Property type</Txt><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{SEGMENTS.map((s) => <Opt key={s} label={s} on={segment === s} onPress={() => setSegment(s)} testID={`offices-seg-${s.split(" ")[0]}`} />)}</View></View>
                 <View style={{ gap: 8 }}><Txt w="semibold" s={14}>Team size</Txt><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{SIZES.map((s) => <Opt key={s} label={s} on={size === s} onPress={() => setSize(s)} testID={`offices-size-${s}`} />)}</View></View>
                 <View style={{ gap: 8 }}><Txt w="semibold" s={14}>Interested in</Txt><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{PLAN_OPTS.map((s) => <Opt key={s} label={s} on={plan === s} onPress={() => setPlan(s)} />)}</View></View>
                 <View style={{ gap: 4 }}><Txt w="semibold" s={14}>Biggest headaches today</Txt>{PAINS.map((p) => <Check key={p} label={p} on={pains.includes(p)} onPress={() => setPains((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]))} />)}</View>
