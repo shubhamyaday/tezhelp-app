@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -224,7 +225,7 @@ export default function Offices() {
       <View style={{ backgroundColor: "#F8F9F7", borderBottomWidth: 1, borderColor: C.rule, paddingTop: insets.top + 10, paddingBottom: 10 }}>
         <View style={{ width: "100%", maxWidth: 1180, alignSelf: "center", paddingHorizontal: wide ? 32 : 18, flexDirection: "row", alignItems: "center", gap: 18 }}>
           <Pressable onPress={() => scroll.current?.scrollTo({ y: 0, animated: true })} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: C.teal, alignItems: "center", justifyContent: "center" }}><Txt w="extrabold" c="#fff" s={16}>T</Txt></View>
+            <Image source={require("../assets/images/logo.png")} style={{ width: 36, height: 36, borderRadius: 18 }} contentFit="contain" accessibilityLabel="TezHelp logo" />
             <Txt w="extrabold" c={C.tealx} s={21}>TezHelp</Txt>
           </Pressable>
           <View style={{ flex: 1 }} />
@@ -448,7 +449,10 @@ export default function Offices() {
 
       <View style={{ backgroundColor: C.mint, borderTopWidth: 1, borderColor: C.rule, paddingVertical: 28 }}>
         <View style={{ width: "100%", maxWidth: 1180, alignSelf: "center", paddingHorizontal: wide ? 32 : 18, flexDirection: wide ? "row" : "column", justifyContent: "space-between", gap: 12 }}>
-          <View><Txt w="bold">TezHelp</Txt><Txt c={C.mute} s={14}>Office care: cleaning, washrooms, ACs and repairs on one plan.</Txt></View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Image source={require("../assets/images/logo.png")} style={{ width: 40, height: 40, borderRadius: 20 }} contentFit="contain" accessibilityLabel="" />
+            <View style={{ flexShrink: 1 }}><Txt w="bold">TezHelp</Txt><Txt c={C.mute} s={14}>Office care: cleaning, washrooms, ACs and repairs on one plan.</Txt></View>
+          </View>
           <View style={{ flexDirection: "row", gap: 16, alignItems: "center" }}>
             <Pressable onPress={() => router.push("/support")}><Txt s={14} c={C.mute}>Terms &amp; privacy</Txt></Pressable>
             <Pressable onPress={() => router.push("/auth/login")}><Txt s={14} c={C.mute}>Partner or admin sign in</Txt></Pressable>
