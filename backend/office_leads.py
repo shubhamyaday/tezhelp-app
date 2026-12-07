@@ -15,6 +15,7 @@ except ModuleNotFoundError:
 office_leads_router = APIRouter(prefix="/api")
 
 SIZES = ("1-10", "11-25", "26-60", "60+")
+SEGMENTS = ("Office", "Housing society or apartment", "Mall or retail", "Commercial building", "Clinic, school or other")
 NEEDS = ("daily_cleaning", "washrooms", "pantry", "deep_clean", "pest", "helpers", "not_sure")
 STATUSES = ("new", "called", "site_visit", "trial", "won", "lost")
 
@@ -27,6 +28,23 @@ class OfficeEnquiryIn(BaseModel):
     size: str = "11-25"
     needs: list[str] = []
     note: str = Field(default="", max_length=400)
+    email: str = Field(default="", max_length=80)
+    segment: str = "Office"
+    plan: str = Field(default="", max_length=40)
+    estimate: str = Field(default="", max_length=300)
+
+    @field_validator("segment")
+    @classmethod
+    def _segment(cls, v: str) -> str:
+        return v if v in SEGMENTS else "Office"
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("Enter a valid email address or leave it empty")
+        return v
 
     @field_validator("mobile")
     @classmethod

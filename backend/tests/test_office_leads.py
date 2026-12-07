@@ -24,6 +24,9 @@ def test_bad_mobile_is_rejected_and_needs_are_cleaned():
         OL.OfficeEnquiryIn(company="Acme", contact_name="Ravi", mobile="12345", area="Cyber City")
     b = OL.OfficeEnquiryIn(company="Acme", contact_name="Ravi", mobile="+91 98765 43210", area="Cyber City", needs=["washrooms", "washrooms", "bogus"])
     assert b.mobile == "9876543210" and b.needs == ["washrooms"]
+    assert b.segment == "Office" and OL.OfficeEnquiryIn(company="A1", contact_name="Ravi", mobile="9876543210", area="DLF", segment="x").segment == "Office"
+    with pytest.raises(ValidationError):
+        OL.OfficeEnquiryIn(company="Acme", contact_name="Ravi", mobile="9876543210", area="DLF", email="nope")
 
 
 def test_enquiry_saved_once_per_day_and_status_updates():

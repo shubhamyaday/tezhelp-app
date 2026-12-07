@@ -383,6 +383,10 @@ export function OfficeLeadsSection({ tick }: P) {
             <Badge label={l.status.replace("_", " ")} />
           </View>
           <T color={colors.muted}>{l.contact_name} · {l.mobile} · {l.area} · team {l.size}</T>
+          {l.segment && l.segment !== "Office" ? <T v="small" weight="bold">{l.segment}</T> : null}
+          {l.plan ? <T v="small">Interested in: {l.plan}</T> : null}
+          {l.estimate ? <T v="caption" color={colors.muted}>Calculator: {l.estimate}</T> : null}
+          {l.email ? <T v="caption" color={colors.muted}>{l.email}</T> : null}
           {l.needs?.length ? <T v="small">{l.needs.map((n: string) => NEED_LABEL[n] || n).join(", ")}</T> : null}
           {l.note ? <T v="small" color={colors.muted}>“{l.note}”</T> : null}
           <T v="caption" color={colors.muted}>{new Date(l.created_at).toLocaleString("en-IN")}</T>
