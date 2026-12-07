@@ -120,7 +120,7 @@ async def request_extra(bid: str, body: ExtraIn, user: dict = Depends(partner_on
         for a in await _admins():
             await notify(a, "booking_update", "Extra work needs your OK", f"{b['code']}: {summary} ({money_str(x['total'])}). The customer sees it once you approve.", "/admin")
     else:
-        await notify(b["user_id"], "booking_update", "Extra work needs your approval", f"{user['name'].split(' ')[0]} suggests: {summary} ({money_str(x['total'])}). Approve it in the app to go ahead.", f"/bookings/{bid}")
+        await notify(b["user_id"], "booking_update", "Extra work needs your approval", f"{user['name'].split(' ')[0]} suggests: {summary} ({money_str(x['total'])}). Approve it in the app to go ahead.", f"/bookings/{bid}", must_see=True)
     await audit(user, "extra_requested", "booking", bid, {"extra": x["id"], "total": x["total"], "custom": custom})
     return x
 
@@ -224,7 +224,7 @@ async def admin_decide_extra(xid: str, body: DecisionIn, admin: dict = Depends(a
     if not res.modified_count:
         raise HTTPException(409, "This request has already been handled")
     if body.approve:
-        await notify(x["user_id"], "booking_update", "Extra work needs your approval", f"{x['partner_name'].split(' ')[0]} suggests: {', '.join(l['name'] for l in x['lines'])[:100]} ({money_str(x['total'])}). Approve it in the app to go ahead.", f"/bookings/{x['booking_id']}")
+        await notify(x["user_id"], "booking_update", "Extra work needs your approval", f"{x['partner_name'].split(' ')[0]} suggests: {', '.join(l['name'] for l in x['lines'])[:100]} ({money_str(x['total'])}). Approve it in the app to go ahead.", f"/bookings/{x['booking_id']}", must_see=True)
     else:
         await notify(x["partner_id"], "booking_update", "Extra work was not approved", f"{x['code']}: {body.note.strip() or 'Please carry on with the booked service.'}", "/partner")
     await audit(admin, "extra_decided", "booking", x["booking_id"], {"extra": xid, "approve": body.approve})

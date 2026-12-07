@@ -98,11 +98,32 @@ export default function BookingDetail() {
   if (!b) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title="Booking" /><Loading /></View>;
   const h = b.household_snapshot;
   const justConfirmed = confirmed === "1" && b.status === "confirmed";
+  // extra work the partner is waiting on comes first, so it can't be missed
+  const waitingExtras = (b.extras || []).filter((x: any) => x.status === "pending_customer");
+  const otherExtras = (b.extras || []).filter((x: any) => !["pending_customer", "cancelled"].includes(x.status));
+  const extraCard = (x: any) => (
+    <Card key={x.id} style={{ gap: space.sm, borderWidth: x.status === "pending_customer" ? 2 : 1, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border, backgroundColor: x.status === "pending_customer" ? colors.warningSoft : undefined }} testID={`booking-extra-${x.id}`}>
+      <T v="h3">{x.status === "pending_customer" ? `${x.partner_name?.split(" ")[0] || "Your partner"} needs your OK` : "Extra work"}</T>
+      <T v="small" color={colors.muted}>{x.status === "pending_customer" ? "Extra work suggested" : `${x.partner_name?.split(" ")[0]} suggested`}{x.note ? `: “${x.note}”` : "."}</T>
+      {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount_incl_gst ?? l.amount + (l.gst || 0))} />)}
+      <Row label="Total (incl. GST)" value={money(x.total)} />
+      {x.status === "pending_customer" ? (
+        <>
+          <T v="caption" color={colors.muted}>Nothing is charged unless you approve.</T>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            <Button title={`Approve & pay ${money(x.total)}`} loading={busy} onPress={() => approveExtra(x.id)} style={{ flex: 2 }} testID={`extra-approve-${x.id}`} />
+            <Button variant="outline" title="Decline" onPress={() => declineExtra(x.id)} style={{ flex: 1 }} testID={`extra-decline-${x.id}`} />
+          </View>
+        </>
+      ) : <T v="small" color={x.status === "paid" ? colors.success : colors.muted}>{x.status === "paid" ? "Approved and paid" : x.status === "declined" ? "You declined this" : x.status === "rejected" ? "Not offered" : x.status}</T>}
+    </Card>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title={justConfirmed ? "Booking confirmed" : "Booking details"} back={!justConfirmed} right={justConfirmed ? <Button small variant="secondary" title="Done" onPress={() => router.replace("/(tabs)/home")} testID="booking-done-button" /> : undefined} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xl }}>
+        {waitingExtras.map(extraCard)}
         {justConfirmed ? (
           <FadeIn>
             <Card tone="brand" testID="booking-confirmation-banner" style={{ alignItems: "center", gap: space.sm, padding: space.xl, borderRadius: radius.xl }}>
@@ -138,20 +159,7 @@ export default function BookingDetail() {
             {b.start_code.locked ? <Button small variant="secondary" title="Make a new code" onPress={newCode} testID="booking-new-code" /> : null}
           </Card>
         ) : null}
-        {(b.extras || []).filter((x: any) => x.status !== "cancelled").map((x: any) => (
-          <Card key={x.id} style={{ gap: space.sm, borderColor: x.status === "pending_customer" ? colors.brandPrimary : colors.border }} testID={`booking-extra-${x.id}`}>
-            <T v="h3">{x.status === "pending_customer" ? "Extra work needs your approval" : "Extra work"}</T>
-            <T v="small" color={colors.muted}>{x.partner_name?.split(" ")[0]} suggests the following{x.note ? `: “${x.note}”` : "."}</T>
-            {x.lines.map((l: any) => <Row key={l.name} label={`${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`} value={money(l.amount_incl_gst ?? l.amount + (l.gst || 0))} />)}
-            <Row label="Total (incl. GST)" value={money(x.total)} />
-            {x.status === "pending_customer" ? (
-              <View style={{ flexDirection: "row", gap: space.sm }}>
-                <Button title={`Approve & pay ${money(x.total)}`} loading={busy} onPress={() => approveExtra(x.id)} style={{ flex: 2 }} testID={`extra-approve-${x.id}`} />
-                <Button variant="outline" title="Decline" onPress={() => declineExtra(x.id)} style={{ flex: 1 }} testID={`extra-decline-${x.id}`} />
-              </View>
-            ) : <T v="small" color={x.status === "paid" ? colors.success : colors.muted}>{x.status === "paid" ? "Approved and paid" : x.status === "declined" ? "You declined this" : x.status === "rejected" ? "Not offered" : x.status}</T>}
-          </Card>
-        ))}
+        {otherExtras.map(extraCard)}
         <PhotoStrip photos={b.photos} testID="booking-photos" />
         {b.status === "completed" ? <ReviewCard bookingId={b.id} /> : null}
         {b.status === "pending_payment" ? (

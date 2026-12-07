@@ -34,6 +34,7 @@ export default function PartnerJob() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [blocked, setBlocked] = useState(false);
+  const [pick, setPick] = useState<"before" | "after" | null>(null);
   const [declining, setDeclining] = useState(false);
   const [why, setWhy] = useState("");
   const [otp, setOtp] = useState("");
@@ -101,29 +102,40 @@ export default function PartnerJob() {
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
 
-  const photo = async (kind: "before" | "after") => {
-    if (Platform.OS !== "web") {
+  // Before/after photos: take one with the camera, or pick up to 5 from the gallery in one go (the job holds 12 in all)
+  const addPhotos = async (kind: "before" | "after", source: "camera" | "gallery") => {
+    setPick(null);
+    const room = 12 - (j?.photos || []).length;
+    if (room <= 0) { toast(t("Up to 12 photos per job."), "error"); return; }
+    if (source === "camera" && Platform.OS !== "web") {
       let perm = await ImagePicker.getCameraPermissionsAsync();
       if (!perm.granted && perm.canAskAgain) perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) { setBlocked(!perm.canAskAgain); toast(t("Allow camera access to add job photos."), "error"); return; }
     }
-    const res = Platform.OS === "web"
-      ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7 })
-      : await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7 });
-    if (res.canceled || !res.assets?.[0]) return;
-    const a = res.assets[0];
+    const limit = Math.min(5, room);
+    const res = source === "camera"
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7, allowsMultipleSelection: true, selectionLimit: limit });
+    if (res.canceled || !res.assets?.length) return;
+    const assets = res.assets.slice(0, limit);
     setBusy(kind);
+    let added = 0;
     try {
       const token = await loadToken();
       if (!token) throw new Error(t("Please sign in again."));
-      const r = await uploadForm(`${BACKEND_URL}/api${base}/photos?kind=${kind}`, {
-        headers: { Authorization: `Bearer ${token}` }, files: { file: { uri: a.uri, name: a.fileName ?? "job.jpg", mimeType: a.mimeType ?? "image/jpeg" } },
-      });
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.detail || t("Upload failed"));
-      setJ((x: any) => ({ ...x, photos: [...(x.photos || []), body] }));
-      toast(t("Photo added"));
-    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+      for (const a of assets) {
+        const r = await uploadForm(`${BACKEND_URL}/api${base}/photos?kind=${kind}`, {
+          headers: { Authorization: `Bearer ${token}` }, files: { file: { uri: a.uri, name: a.fileName ?? "job.jpg", mimeType: a.mimeType ?? "image/jpeg" } },
+        });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.detail || t("Upload failed"));
+        setJ((x: any) => ({ ...x, photos: [...(x.photos || []), body] }));
+        added += 1;
+      }
+      toast(added > 1 ? t("{n} photos added", { n: added }) : t("Photo added"));
+    } catch (e: any) {
+      toast(added ? `${t("{n} photos added", { n: added })}. ${e.message}` : e.message, "error");
+    } finally { setBusy(""); }
   };
 
   if (error) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title={t("Job")} /><ErrorView message={error} onRetry={load} /></View>;
@@ -197,9 +209,18 @@ export default function PartnerJob() {
           <T v="h3">{t("Before / after photos")}</T>
           <PhotoStrip photos={j.photos} />
           <View style={{ flexDirection: "row", gap: space.sm }}>
-            <Button icon="camera" variant="secondary" title={t("Before")} loading={busy === "before"} onPress={() => photo("before")} style={{ flex: 1 }} testID="partner-photo-before" />
-            <Button icon="camera" variant="secondary" title={t("After")} loading={busy === "after"} onPress={() => photo("after")} style={{ flex: 1 }} testID="partner-photo-after" />
+            <Button icon="camera" variant="secondary" title={t("Before")} loading={busy === "before"} onPress={() => setPick(pick === "before" ? null : "before")} style={{ flex: 1 }} testID="partner-photo-before" />
+            <Button icon="camera" variant="secondary" title={t("After")} loading={busy === "after"} onPress={() => setPick(pick === "after" ? null : "after")} style={{ flex: 1 }} testID="partner-photo-after" />
           </View>
+          {pick ? (
+            <View style={{ gap: space.sm }} testID="partner-photo-source">
+              <T v="small" color={colors.muted}>{t("Adding {kind} photos", { kind: pick === "before" ? t("Before") : t("After") })}</T>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button icon="camera" title={t("Take photo")} onPress={() => addPhotos(pick, "camera")} style={{ flex: 1 }} testID="partner-photo-camera" />
+                <Button icon="image" variant="outline" title={t("From gallery (up to 5)")} onPress={() => addPhotos(pick, "gallery")} style={{ flex: 1 }} testID="partner-photo-gallery" />
+              </View>
+            </View>
+          ) : null}
           {blocked ? <Button small variant="outline" title={t("Open Settings")} onPress={() => Linking.openSettings()} testID="partner-photo-settings" /> : null}
         </Card>
         {j.progress === "arrived" && j.status !== "completed" ? (

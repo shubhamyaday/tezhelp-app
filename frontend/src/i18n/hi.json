@@ -291,5 +291,10 @@
  "Write a message": "संदेश लिखें",
  "You": "आप",
  "e.g. Job for another customer": "जैसे: किसी और ग्राहक का काम",
- "{n} hours": "{n} घंटे"
+ "{n} hours": "{n} घंटे",
+ "Take photo": "फोटो खींचें",
+ "From gallery (up to 5)": "गैलरी से (5 तक)",
+ "{n} photos added": "{n} फोटो जुड़ गईं",
+ "Adding {kind} photos": "{kind} की फोटो जोड़ रहे हैं",
+ "Up to 12 photos per job.": "एक काम में 12 तक फोटो"
 }

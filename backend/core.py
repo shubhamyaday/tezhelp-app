@@ -667,7 +667,8 @@ async def addon_credits(m: dict | None, on_date: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- notifications
-async def notify(user_id: str, ntype: str, title: str, body: str, link: str = "", push: bool = True, dedupe: str | None = None):
+async def notify(user_id: str, ntype: str, title: str, body: str, link: str = "", push: bool = True, dedupe: str | None = None, must_see: bool = False):
+    """`must_see`: something the customer has to act on (an approval). It is never dropped by their notification-category settings."""
     if dedupe and await db.notifications.find_one({"dedupe": dedupe}):
         return
     user = await db.users.find_one({"id": user_id}, {"notif_prefs": 1})
@@ -675,7 +676,7 @@ async def notify(user_id: str, ntype: str, title: str, body: str, link: str = ""
     category = {"booking_confirmed": "bookings", "booking_update": "bookings", "booking_reminder": "reminders",
                 "membership": "membership", "payment": "payments", "tez_reminder": "reminders",
                 "account": "account"}.get(ntype, "account")
-    if prefs.get(category) is False and category not in ("account", "payments"):
+    if prefs.get(category) is False and category not in ("account", "payments") and not must_see:
         return
     await db.notifications.insert_one({"id": uid(), "user_id": user_id, "type": ntype, "title": title, "body": body,
                                        "link": link, "read": False, "dedupe": dedupe, "created_at": now_iso()})

@@ -64,7 +64,12 @@ export default function Home() {
       setError(e.message);
     }
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    load();
+    // while Home is open, a request from the partner (extra work to approve) appears without a refresh
+    const t = setInterval(() => { if (user) api("/my/activity").then(setFeed).catch(() => {}); }, 20000);
+    return () => clearInterval(t);
+  }, [load]));
 
   const price = plan ? money(planPrice(plan)) : "";
   const goServices = () => router.push("/(tabs)/book");

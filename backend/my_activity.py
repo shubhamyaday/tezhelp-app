@@ -131,7 +131,12 @@ async def build(user: dict) -> dict:
     if ids:
         async for x in db.booking_extras.find({"booking_id": {"$in": ids}, "status": "pending_customer"}, {"_id": 0}):
             title = next((o["title"] for o in out if o["id"] == x["booking_id"]), "your booking")
-            approvals.append({"kind": "extra", "title": f"Extra work on {title}", "text": str(x.get("title") or x.get("description") or "Your partner suggested extra work. Approve or decline it."), "cta": "Review", "href": f"/bookings/{x['booking_id']}", "ref": x["id"]})
+            names = ", ".join(l.get("name", "") for l in x.get("lines") or [] if l.get("name"))[:80]
+            who = (x.get("partner_name") or "Your partner").split(" ")[0]
+            total = float(x.get("total") or 0)
+            price = ("₹%.2f" % total).removesuffix(".00")
+            text = f"{who} suggests {names}. {price} incl. GST. Nothing is charged unless you approve." if names else f"{who} suggests extra work. {price} incl. GST."
+            approvals.append({"kind": "extra", "title": f"Approve extra work on {title}", "text": text, "cta": "Review", "href": f"/bookings/{x['booking_id']}", "ref": x["id"], "amount": total})
 
     # ---- marketplace jobs and quotes, grouped by the Tez request they belong to
     reqs = {} if not fx["vendor_marketplace"] else {r["_id"]: r async for r in db.te_requests.find({"customer_id": uid}, {"description": 1, "category": 1, "subcategory": 1, "status": 1}).sort("created_at", -1).limit(100)}

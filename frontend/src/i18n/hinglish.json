@@ -291,5 +291,10 @@
  "Write a message": "Message likhein",
  "You": "Aap",
  "e.g. Job for another customer": "jaise: kisi aur customer ka kaam",
- "{n} hours": "{n} ghante"
+ "{n} hours": "{n} ghante",
+ "Take photo": "Photo khichein",
+ "From gallery (up to 5)": "Gallery se (5 tak)",
+ "{n} photos added": "{n} photo add ho gayi",
+ "Adding {kind} photos": "{kind} ki photo add kar rahe hain",
+ "Up to 12 photos per job.": "Ek job mein 12 tak photo"
 }
