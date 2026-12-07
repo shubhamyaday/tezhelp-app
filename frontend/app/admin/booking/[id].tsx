@@ -9,7 +9,7 @@ import { householdLine } from "@/src/components/Household";
 import SlotPicker from "@/src/components/SlotPicker";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, ErrorView, Header, Input, Loading, Row, Sheet, T, toast, Chip } from "@/src/ui";
-import { PriceBreakdown } from "../../booking/[serviceId]";
+import { PriceBreakdown } from "@/src/components/PriceBreakdown";
 
 export default function AdminBooking() {
   const { id } = useLocalSearchParams<{ id: string }>();

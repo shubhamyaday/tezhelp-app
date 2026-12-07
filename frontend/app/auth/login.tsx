@@ -32,7 +32,7 @@ export default function Login() {
       await signIn(r.token);
       if (r.user.role === "admin") router.replace("/admin");
       else if (r.user.role === "partner") router.replace("/partner");
-      else router.replace((next as any) || "/(tabs)/home");
+      else router.replace("/offices");
     } catch (e: any) {
       if (e.message === "ACTIVATION_REQUIRED") {
         setNeedsActivation(true);
@@ -79,7 +79,6 @@ export default function Login() {
         <GoogleButton label="Log in with Google" testID="login-google-button" />
         <View style={{ gap: space.sm }}>
           <T v="small" color={colors.muted} style={{ textAlign: "center" }}>New to TezHelp?</T>
-          <Button testID="login-register-button" variant="outline" title="Create an account" onPress={() => router.push({ pathname: "/auth/register", params: { next: next || "" } })} />
         </View>
         <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>TezHelp partners and vendors: sign in with the number and PIN TezHelp gave you. You'll land on your own work screen.</T>
       </KeyboardAwareScrollView>

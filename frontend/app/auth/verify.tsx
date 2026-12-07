@@ -33,7 +33,7 @@ export default function Verify() {
       const r = await api("/auth/set-pin", { auth: false, body: { identifier: identifier.trim(), code, pin, confirm_pin: confirm } });
       await signIn(r.token);
       toast(purpose === "activate" ? "Account activated" : "PIN updated");
-      router.replace(r.user.role === "admin" ? "/admin" : "/(tabs)/home");
+      router.replace(r.user.role === "admin" ? "/admin" : r.user.role === "partner" ? "/partner" : "/offices");
     } catch (e: any) {
       setError(e.message);
     } finally {

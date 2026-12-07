@@ -44,7 +44,7 @@ export default function Admin() {
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/admin" } }} />;
-  if (user.role !== "admin") return <Redirect href="/(tabs)/home" />;
+  if (user.role !== "admin") return <Redirect href="/offices" />;
   const props = { tick, go: setSection as any };
 
   const hidden: string[] = [...(fx.tez_ai ? [] : ["ops", "te"]), ...(fx.vendor_marketplace ? [] : ["cases"])];
@@ -101,7 +101,6 @@ export default function Admin() {
           </ScrollView>
           <View style={{ gap: space.sm }}>
             <T v="small" color="#9FB5A9" numberOfLines={1} style={{ paddingHorizontal: space.sm }}>{user.name || user.mobile || "Admin"}</T>
-            <Button small variant="secondary" title="Open customer app" onPress={() => router.push("/(tabs)/home")} testID="admin-open-app-button" />
             <Button small variant="danger" title="Log out" onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="admin-logout-button" />
           </View>
         </View>
@@ -117,8 +116,7 @@ export default function Admin() {
           <T v="caption" color={colors.muted}>TEZHELP ADMIN</T>
           <T v="h1">Dashboard</T>
         </View>
-        <Button small variant="secondary" title="App" onPress={() => router.push("/(tabs)/home")} testID="admin-open-app-button" />
-        <Button small variant="danger" title="Log out" onPress={async () => { await signOut(); router.replace("/(tabs)/home"); }} testID="admin-logout-button" />
+        <Button small variant="danger" title="Log out" onPress={async () => { await signOut(); router.replace("/offices"); }} testID="admin-logout-button" />
       </View>
       <View style={{ height: 56, justifyContent: "center", marginTop: space.sm }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
