@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import PartnerEarnings from "@/src/components/PartnerEarnings";
+import PartnerShifts from "@/src/components/PartnerShifts";
 import PartnerSites from "@/src/components/PartnerSites";
 import VendorHome from "@/src/components/VendorHome";
 import { Avatar, progressLabel } from "@/src/components/Partner";
@@ -40,6 +41,7 @@ export default function PartnerHome() {
   const [me, setMe] = useState<any>(null);
   const [jobs, setJobs] = useState<any>(null);
   const [sites, setSites] = useState<any[] | null>(null);
+  const [shifts, setShifts] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   useAccountLanguage(me?.language);
@@ -52,10 +54,16 @@ export default function PartnerHome() {
       if (m.type !== "vendor") {
         setJobs(await api("/partner/jobs"));
         setSites(await api("/partner/sites").catch(() => []));
+        setShifts(await api("/partner/attendance/today").catch(() => []));
       }
     } catch (e: any) { setError(e.message); }
   }, []);
-  useFocusEffect(useCallback(() => { if (user?.role === "partner") load(); }, [load, user?.role]));
+  useFocusEffect(useCallback(() => {
+    if (user?.role !== "partner") return;
+    load();
+    const id = setInterval(load, 60000);
+    return () => clearInterval(id);
+  }, [load, user?.role]));
 
   if (!ready) return <Loading />;
   if (user?.role !== "partner") {
@@ -95,6 +103,7 @@ export default function PartnerHome() {
         <LanguageSwitch />
         {!jobs ? <Loading /> : (
           <>
+            <PartnerShifts shifts={shifts} reload={load} />
             <PartnerSites sites={sites} />
             {me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
             <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>

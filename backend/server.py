@@ -885,6 +885,11 @@ except ModuleNotFoundError:
     from b2b import b2b_router
 app.include_router(b2b_router)
 try:
+    from backend.b2b_attendance import attendance_router
+except ModuleNotFoundError:
+    from b2b_attendance import attendance_router
+app.include_router(attendance_router)
+try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:
     from warranty import warranty_router

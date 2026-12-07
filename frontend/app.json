@@ -51,7 +51,13 @@
       "expo-status-bar",
       "@clerk/expo",
       "@react-native-vector-icons/lucide",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "TezHelp uses your location once, when you check in at an office, to confirm you are at the site."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

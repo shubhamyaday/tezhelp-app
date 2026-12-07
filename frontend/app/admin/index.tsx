@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
 import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
+import { AttendanceSection } from "@/src/admin/attendance";
 import { ClientsSection } from "@/src/admin/clients";
 import { ImportSection, OfficeLeadsSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
@@ -21,13 +22,13 @@ import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["clients", "office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
+  ["Operate", ["attendance", "clients", "office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
   ["Money", ["revenue", "payouts", "memberships", "reviews"]],
   ["Setup", ["catalog", "import", "tez"]],
 ];
 
 const SECTIONS = [
-  ["clients", "Clients & sites"], ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["attendance", "Attendance"], ["clients", "Clients & sites"], ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
   ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests (all)"], ["cases", "Vendor jobs (all)"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
@@ -38,7 +39,7 @@ export default function Admin() {
   const { user, ready, signOut } = useAuth();
   const wide = useWide();
   const fx = useFeatures();
-  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("clients");
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("attendance");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => setTick((t) => t + 1), []));
@@ -66,6 +67,7 @@ export default function Admin() {
       {section === "customers" ? <CustomersSection {...props} /> : null}
       {section === "memberships" ? <MembershipsSection {...props} /> : null}
       {section === "catalog" ? <CatalogSection {...props} /> : null}
+      {section === "attendance" ? <AttendanceSection {...props} /> : null}
       {section === "clients" ? <ClientsSection {...props} /> : null}
       {section === "office_leads" ? <OfficeLeadsSection {...props} /> : null}
       {section === "import" ? <ImportSection {...props} /> : null}

@@ -4,7 +4,7 @@ from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 try:
     from backend.core import *  # noqa
@@ -104,6 +104,12 @@ class Shift(BaseModel):
         if not HHMM.match(v):
             raise ValueError("Use 24 hour times like 09:00")
         return v
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.end <= self.start:
+            raise ValueError("The shift must end after it starts, on the same day")
+        return self
 
 
 class OnSite(BaseModel):
