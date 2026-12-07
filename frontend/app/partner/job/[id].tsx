@@ -172,6 +172,7 @@ export default function PartnerJob() {
           {j.notes ? <T v="small" color={colors.muted}>{t("Note")}: {j.notes}</T> : null}
           {tel ? <Button icon="phone" title={t("Call {name}", { name: j.customer_name.split(" ")[0] })} variant="outline" onPress={() => Linking.openURL(`tel:${tel}`)} testID="partner-call-button" /> : null}
           {j.map_url ? <Button icon="navigation" title={t("Navigate to the home")} variant="secondary" onPress={() => Linking.openURL(j.map_url)} testID="partner-navigate-button" /> : null}
+          {j.map_url && j.map_precise === false ? <T v="caption" color={colors.muted} testID="partner-no-pin-hint">{t("No exact map pin for this home. Check the address above, and call the customer if the map looks wrong.")}</T> : null}
           {j.contact_hidden ? <T v="caption" color={colors.muted}>{t("For privacy, the customer's phone number and address are removed once the job is completed.")}</T> : null}
         </Card>
         {j.breakup ? (

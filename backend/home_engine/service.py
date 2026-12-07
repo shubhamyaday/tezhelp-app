@@ -272,6 +272,11 @@ async def save_details(hid: str, data: dict) -> dict:
     mirror = {k: data[k] for k in ("access_instructions", "preferences") if k in data and isinstance(data[k], str)}
     if mirror:
         await db().households.update_one({"id": hid}, {"$set": {k: v[:400] for k, v in mirror.items()}})
+        try:
+            from backend.household_sync import sync_bookings
+        except ModuleNotFoundError:
+            from household_sync import sync_bookings
+        await sync_bookings(db(), hid)
     await refresh_profile(hid)
     return await db().home_profiles.find_one({"household_id": hid}, {"_id": 0})
 
@@ -288,6 +293,11 @@ async def fill_address(hid: str, data: dict) -> dict:
         raise HTTPException(409, "The address is already set. To change it, use Profile > Households; changes go to TezHelp for approval.")
     upd = {k: str(data[k]).strip()[:120] for k in ("name", "flat", "society", "address", "locality", "city", "pincode") if data.get(k)}
     await db().households.update_one({"id": hid}, {"$set": upd})
+    try:
+        from backend.household_sync import sync_bookings
+    except ModuleNotFoundError:
+        from household_sync import sync_bookings
+    await sync_bookings(db(), hid)                      # visits already booked follow the completed address
     await refresh_profile(hid)
     return await db().households.find_one({"id": hid}, {"_id": 0})
 

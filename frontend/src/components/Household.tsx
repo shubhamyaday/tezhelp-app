@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
@@ -8,16 +8,18 @@ import { Button, Icon, Input, T, toast } from "@/src/ui";
 export type Household = {
   id: string; name: string; flat: string; society: string; address: string; locality: string; city: string;
   pincode: string; access_instructions: string; bathrooms: number; preferences?: string; pending_change?: any;
+  map_link?: string; lat?: number | null; lng?: number | null;
 };
 
-export const householdLine = (h: Household) => [h.flat, h.society, h.locality, h.city].filter(Boolean).join(", ");
+export const householdLine = (h: Household) => [h.flat, h.society, h.address, h.locality, h.city].filter(Boolean).join(", ");
+export const hasMapPin = (h: Partial<Household>) => !!(h.map_link || (h.lat != null && h.lng != null));
 
 export function HouseholdForm({ initial, onSaved, adminUserId }: { initial?: Partial<Household>; onSaved: (h: Household) => void; adminUserId?: string }) {
   const { colors } = useTheme();
   const [f, setF] = useState({
     name: initial?.name ?? "Home", flat: initial?.flat ?? "", society: initial?.society ?? "", address: initial?.address ?? "",
     locality: initial?.locality ?? "", city: initial?.city ?? "Gurugram", pincode: initial?.pincode ?? "",
-    access_instructions: initial?.access_instructions ?? "", bathrooms: String(initial?.bathrooms ?? 1), preferences: initial?.preferences ?? "",
+    access_instructions: initial?.access_instructions ?? "", bathrooms: String(initial?.bathrooms ?? 1), preferences: initial?.preferences ?? "", map_link: initial?.map_link ?? "",
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -52,6 +54,13 @@ export function HouseholdForm({ initial, onSaved, adminUserId }: { initial?: Par
       <View style={{ flexDirection: "row", gap: space.md }}>
         <View style={{ flex: 1 }}><Input testID="household-city-input" label="City" value={f.city} onChangeText={set("city")} /></View>
         <View style={{ flex: 1 }}><Input testID="household-pincode-input" label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} /></View>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Input testID="household-maplink-input" label="Map pin (recommended)" value={f.map_link} onChangeText={set("map_link")} placeholder="Paste a Google Maps link" autoCapitalize="none" autoCorrect={false} />
+        <T v="caption" color={colors.muted}>Our partner uses this to reach your door without calling. In Google Maps, drop a pin on your building, tap Share, copy the link and paste it here.</T>
+        <Pressable onPress={() => Linking.openURL("https://www.google.com/maps")} testID="household-open-maps" accessibilityRole="link" hitSlop={8} style={{ alignSelf: "flex-start" }}>
+          <T v="small" weight="bold" color={colors.brandPrimary}>Open Google Maps</T>
+        </Pressable>
       </View>
       <View style={{ gap: 6 }}>
         <T v="label" color={colors.onSurfaceTertiary}>Bathrooms at home</T>

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
-import { Household, HouseholdForm, householdLine } from "@/src/components/Household";
+import { Household, HouseholdForm, hasMapPin, householdLine } from "@/src/components/Household";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Empty, ErrorView, Header, Loading, Row, Sheet, T, toast } from "@/src/ui";
 
@@ -38,6 +38,8 @@ export default function Households() {
           <Card key={h.id} testID={`household-card-${h.id}`} style={{ gap: space.sm }}>
             <T v="h3">{h.name}</T>
             <T v="small" color={colors.muted}>{householdLine(h)}{h.pincode ? ` – ${h.pincode}` : ""}</T>
+            {hasMapPin(h) ? <T v="caption" color={colors.success}>Map pin saved. Your partner can navigate straight to you.</T>
+              : <T v="caption" color={colors.muted}>No map pin yet. Add one so your partner finds you without calling.</T>}
             <Row label="Bathrooms" value={String(h.bathrooms)} />
             {h.access_instructions ? <T v="small">Access: {h.access_instructions}</T> : null}
             {h.pending_change ? <Badge label="Address change awaiting approval" status="paused" /> : null}

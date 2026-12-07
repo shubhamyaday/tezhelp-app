@@ -174,6 +174,28 @@ class AdminHouseholdIn(BaseModel):
     access_instructions: str = ""
     bathrooms: int = 1
     preferences: str = ""
+    map_link: str = ""
+
+
+def _admin_home_data(body) -> dict:
+    try:
+        from backend.geo import clean_map_link, with_pin
+    except ModuleNotFoundError:
+        from geo import clean_map_link, with_pin
+    d = body.model_dump()
+    try:
+        d["map_link"] = clean_map_link(d.get("map_link", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return with_pin(d)
+
+
+async def _sync_home(hid: str) -> None:
+    try:
+        from backend.household_sync import sync_bookings
+    except ModuleNotFoundError:
+        from household_sync import sync_bookings
+    await sync_bookings(db, hid)
 
 
 @admin_router.get("/households")
@@ -190,7 +212,7 @@ async def households(q: str = "", admin: dict = A):
 async def admin_create_household(body: AdminHouseholdIn, admin: dict = A):
     if not await db.users.find_one({"id": body.user_id}):
         raise HTTPException(404, "Customer not found")
-    h = {"id": uid(), **body.model_dump(), "created_at": now_iso()}
+    h = {"id": uid(), **_admin_home_data(body), "created_at": now_iso()}
     await db.households.insert_one(h)
     await audit(admin, "household_created", "household", h["id"])
     return clean(h)
@@ -198,9 +220,10 @@ async def admin_create_household(body: AdminHouseholdIn, admin: dict = A):
 
 @admin_router.put("/households/{hid}")
 async def admin_update_household(hid: str, body: AdminHouseholdIn, admin: dict = A):
-    res = await db.households.update_one({"id": hid}, {"$set": body.model_dump()})
+    res = await db.households.update_one({"id": hid}, {"$set": _admin_home_data(body)})
     if not res.matched_count:
         raise HTTPException(404, "Household not found")
+    await _sync_home(hid)
     await audit(admin, "household_updated", "household", hid)
     return clean(await db.households.find_one({"id": hid}))
 
@@ -213,6 +236,7 @@ async def household_change(hid: str, decision: str, admin: dict = A):
     change = {k: v for k, v in h["pending_change"].items() if k != "requested_at"}
     if decision == "approve":
         await db.households.update_one({"id": hid}, {"$set": change, "$unset": {"pending_change": ""}})
+        await _sync_home(hid)
         await notify(h["user_id"], "account", "Address update approved", "Your household address change has been approved.", "/households")
     else:
         await db.households.update_one({"id": hid}, {"$unset": {"pending_change": ""}})

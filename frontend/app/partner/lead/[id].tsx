@@ -91,6 +91,7 @@ export default function VendorLead() {
             {l.job.scheduled_for ? <Row label={t("Scheduled")} value={l.job.scheduled_for} /> : null}
             {l.job.customer_mobile ? <Button small variant="secondary" icon="phone" title={t("Call customer")} onPress={() => Linking.openURL(`tel:${l.job.customer_mobile}`)} style={{ alignSelf: "flex-start" }} /> : null}
             {l.job.map_url ? <Button small variant="secondary" icon="navigation" title={t("Navigate to the home")} onPress={() => Linking.openURL(l.job.map_url)} style={{ alignSelf: "flex-start" }} testID="vendor-navigate-button" /> : null}
+            {l.job.map_url && l.job.map_precise === false ? <T v="caption" color={colors.muted}>{t("No exact map pin for this home. Check the address above, and call the customer if the map looks wrong.")}</T> : null}
             {l.job.contact_hidden ? <T v="caption" color={colors.muted}>{t("The customer's phone number and address are removed once the job is completed.")}</T> : null}
             {l.job.breakup ? (
               <View style={{ gap: 4, marginTop: space.sm }} testID="vendor-job-breakup">

@@ -61,6 +61,7 @@
  "Note": "नोट",
  "Call {name}": "{name} को कॉल करें",
  "Navigate to the home": "घर तक का रास्ता देखें",
+ "No exact map pin for this home. Check the address above, and call the customer if the map looks wrong.": "इस घर का सटीक मैप पिन नहीं है। ऊपर दिया पता देखें, और मैप गलत लगे तो ग्राहक को कॉल करें।",
  "For privacy, the customer's phone number and address are removed once the job is completed.": "गोपनीयता के लिए, काम पूरा होने पर ग्राहक का फ़ोन नंबर और पता हटा दिया जाता है।",
  "Job amount": "काम की राशि",
  "covered by plan": "प्लान में शामिल",

@@ -135,6 +135,11 @@ async def apply(core, srv, uid: str, op: str, args: dict) -> dict:
         h = await _home(core, uid, args["home_id"])
         # re-check at approval time against what is on file now (the home may have changed since the card was shown)
         await core.db.households.update_one({"id": h["id"]}, {"$set": args["set"], "$unset": {"pending_change": ""}})
+        try:
+            from backend.household_sync import sync_bookings
+        except ModuleNotFoundError:
+            from household_sync import sync_bookings
+        await sync_bookings(core.db, h["id"])           # upcoming visits follow the corrected address
         await core.audit(user, "household_updated_via_tez", "household", h["id"], {"before": {k: h.get(k) for k in args["set"]}, "after": args["set"]})
         return {"message": "Your home address is updated." if op == "update_address" else "Your home details are updated."}
     if op == "update_profile":

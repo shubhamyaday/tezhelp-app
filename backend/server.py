@@ -228,6 +228,21 @@ class HouseholdIn(BaseModel):
     access_instructions: str = Field(default="", max_length=400)
     bathrooms: int = Field(default=1, ge=1, le=10)
     preferences: str = Field(default="", max_length=400)
+    map_link: str = Field(default="", max_length=500)        # the customer's own Google Maps pin, so the partner reaches the right door
+
+
+def _household_data(body) -> dict:
+    """The household fields to store: a checked map link, and the pin read from it."""
+    try:
+        from backend.geo import clean_map_link, with_pin
+    except ModuleNotFoundError:
+        from geo import clean_map_link, with_pin
+    d = body.model_dump()
+    try:
+        d["map_link"] = clean_map_link(d.get("map_link", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return with_pin(d)
 
 
 @api.get("/households")
@@ -239,7 +254,7 @@ async def list_households(user: dict = Depends(current_user)):
 async def create_household(body: HouseholdIn, user: dict = Depends(current_user)):
     if await db.households.count_documents({"user_id": user["id"], "archived": {"$ne": True}}) >= 10:
         raise HTTPException(400, "You can save up to 10 households")
-    h = {"id": uid(), "user_id": user["id"], **body.model_dump(), "created_at": now_iso()}
+    h = {"id": uid(), "user_id": user["id"], **_household_data(body), "created_at": now_iso()}
     await db.households.insert_one(h)
     return clean(h)
 
@@ -249,7 +264,7 @@ async def update_household(hid: str, body: HouseholdIn, user: dict = Depends(cur
     h = await db.households.find_one({"id": hid, "user_id": user["id"]})
     if not h:
         raise HTTPException(404, "Household not found")
-    data = body.model_dump()
+    data = _household_data(body)
     # address changes on a household with an active membership go to admin approval
     locked = await db.memberships.find_one({"household_id": hid, "status": {"$in": ["active", "paused"]}})
     restricted = {k: data[k] for k in ("flat", "society", "address", "locality", "city", "pincode") if data[k] != h.get(k)}
@@ -258,8 +273,10 @@ async def update_household(hid: str, body: HouseholdIn, user: dict = Depends(cur
             data.pop(k)
         await db.households.update_one({"id": hid}, {"$set": {**data, "pending_change": {**restricted, "requested_at": now_iso()}}})
         await audit(user, "household_change_requested", "household", hid, restricted)
+        await sync_bookings(db, hid)                        # the map pin and notes apply now; the address itself waits for approval
         return {**clean(await db.households.find_one({"id": hid})), "approval_required": True}
     await db.households.update_one({"id": hid}, {"$set": data})
+    await sync_bookings(db, hid)                            # upcoming visits follow the corrected home
     return clean(await db.households.find_one({"id": hid}))
 
 
@@ -802,6 +819,7 @@ try:
     from backend.my_activity import activity_router
     from backend.membership_included import included_router
     from backend.membership_rollover import settle_due
+    from backend.household_sync import sync_bookings
     from backend.membership_pause import auto_resume_due, pause_router
     from backend.membership_schedule import gap_conflict, min_gap_days, run_schedules, schedule_router
     from backend.features import FeatureGate, features_router, on as feature_on
@@ -822,6 +840,7 @@ except ModuleNotFoundError:
     from my_activity import activity_router
     from membership_included import included_router
     from membership_rollover import settle_due
+    from household_sync import sync_bookings
     from membership_pause import auto_resume_due, pause_router
     from membership_schedule import gap_conflict, min_gap_days, run_schedules, schedule_router
     from features import FeatureGate, features_router, on as feature_on

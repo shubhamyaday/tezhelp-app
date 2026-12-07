@@ -61,6 +61,7 @@
  "Note": "Note",
  "Call {name}": "{name} ko call karein",
  "Navigate to the home": "Ghar tak ka raasta dekhein",
+ "No exact map pin for this home. Check the address above, and call the customer if the map looks wrong.": "Is ghar ka exact map pin nahi hai. Upar diya pata dekhein, aur map galat lage to customer ko call karein.",
  "For privacy, the customer's phone number and address are removed once the job is completed.": "Privacy ke liye, kaam poora hone par customer ka phone number aur address hata diya jaata hai.",
  "Job amount": "Kaam ki raashi",
  "covered by plan": "plan mein shaamil",

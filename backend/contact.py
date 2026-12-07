@@ -10,8 +10,28 @@ def address_of(h: dict) -> str:
     return ", ".join(x for x in (h.get("flat"), h.get("society"), h.get("address"), h.get("locality"), h.get("city"), h.get("pincode")) if x)
 
 
-def map_url(address: str) -> str:
-    return f"https://www.google.com/maps/dir/?api=1&destination={quote(address)}&travelmode=driving" if address else ""
+def map_query(h: dict) -> str:
+    """What Google Maps is asked to find when there is no pin. The flat number is left out: it is not on the map and makes the search miss the building."""
+    h = h or {}
+    return ", ".join(x for x in (h.get("society"), h.get("address"), h.get("locality"), h.get("city"), h.get("pincode")) if x)
+
+
+def has_pin(h: dict) -> bool:
+    h = h or {}
+    return (h.get("lat") is not None and h.get("lng") is not None) or bool(h.get("map_link"))
+
+
+def map_url(home) -> str:
+    """The Navigate link. The customer's own pin wins, then their Google Maps link, then a search of the whole address (a plain string still works)."""
+    if isinstance(home, str):
+        return f"https://www.google.com/maps/dir/?api=1&destination={quote(home)}&travelmode=driving" if home else ""
+    h = home or {}
+    if h.get("lat") is not None and h.get("lng") is not None:
+        return f"https://www.google.com/maps/dir/?api=1&destination={h['lat']},{h['lng']}&travelmode=driving"
+    if h.get("map_link"):
+        return h["map_link"]
+    q = map_query(h)
+    return f"https://www.google.com/maps/dir/?api=1&destination={quote(q)}&travelmode=driving" if q else ""
 
 
 def customer_block(name: str, mobile: str, home: dict, done: bool) -> dict:
@@ -20,7 +40,7 @@ def customer_block(name: str, mobile: str, home: dict, done: bool) -> dict:
         return {"customer_name": name or "Customer", "customer_mobile": "", "address": "", "access_instructions": "", "preferences": "", "map_url": "", "contact_hidden": True}
     a = address_of(home)
     return {"customer_name": name or "Customer", "customer_mobile": mobile or "", "address": a, "access_instructions": (home or {}).get("access_instructions", ""),
-            "preferences": (home or {}).get("preferences", ""), "map_url": map_url(a), "contact_hidden": False}
+            "preferences": (home or {}).get("preferences", ""), "map_url": map_url(home or {}), "map_precise": has_pin(home or {}), "contact_hidden": False}
 
 
 def r2(x: float) -> float:
