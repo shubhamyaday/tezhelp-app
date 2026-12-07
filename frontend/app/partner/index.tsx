@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import PartnerEarnings from "@/src/components/PartnerEarnings";
+import PartnerSites from "@/src/components/PartnerSites";
 import VendorHome from "@/src/components/VendorHome";
 import { Avatar, progressLabel } from "@/src/components/Partner";
 import LanguageSwitch, { useAccountLanguage } from "@/src/components/LanguageSwitch";
@@ -38,6 +39,7 @@ export default function PartnerHome() {
   const { user, ready, signOut } = useAuth();
   const [me, setMe] = useState<any>(null);
   const [jobs, setJobs] = useState<any>(null);
+  const [sites, setSites] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   useAccountLanguage(me?.language);
@@ -47,7 +49,10 @@ export default function PartnerHome() {
     try {
       const m = await api("/partner/me");
       setMe(m);
-      if (m.type !== "vendor") setJobs(await api("/partner/jobs"));
+      if (m.type !== "vendor") {
+        setJobs(await api("/partner/jobs"));
+        setSites(await api("/partner/sites").catch(() => []));
+      }
     } catch (e: any) { setError(e.message); }
   }, []);
   useFocusEffect(useCallback(() => { if (user?.role === "partner") load(); }, [load, user?.role]));
@@ -90,6 +95,7 @@ export default function PartnerHome() {
         <LanguageSwitch />
         {!jobs ? <Loading /> : (
           <>
+            <PartnerSites sites={sites} />
             {me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
             <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>
               {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title={t("No jobs today")} text={t("Enjoy your day — new jobs show here.")} />}

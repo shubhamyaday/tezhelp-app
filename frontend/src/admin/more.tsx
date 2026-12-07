@@ -363,10 +363,14 @@ export function TezSection({ tick }: P) {
 
 const NEED_LABEL: Record<string, string> = { daily_cleaning: "Daily cleaning", washrooms: "Washrooms", pantry: "Pantry", deep_clean: "Deep clean", pest: "Pest control", helpers: "Helpers", not_sure: "Not sure" };
 
-export function OfficeLeadsSection({ tick }: P) {
+export function OfficeLeadsSection({ tick, go }: P) {
   const { colors } = useTheme();
   const q = useLoad<{ leads: any[]; statuses: string[] }>("/admin/office-leads", [tick]);
   const [note, setNote] = useState<Record<string, string>>({});
+  const convert = async (id: string) => {
+    try { const r = await api<{ created: boolean }>(`/admin/office-leads/${id}/convert`, { method: "POST", body: {} }); toast(r.created ? "Client created. Find it under Clients & sites." : "Already a client. Find it under Clients & sites."); q.load(); go("clients"); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
   const save = async (id: string, body: any) => {
     try { await api(`/admin/office-leads/${id}`, { body }); setNote((n) => ({ ...n, [id]: "" })); q.load(); }
     catch (e: any) { toast(e.message, "error"); }
@@ -392,6 +396,7 @@ export function OfficeLeadsSection({ tick }: P) {
           <T v="caption" color={colors.muted}>{new Date(l.created_at).toLocaleString("en-IN")}</T>
           {(l.notes || []).map((n: any, i: number) => <T key={i} v="caption" color={colors.muted}>{n.by}: {n.text}</T>)}
           <View style={{ flexDirection: "row", gap: space.xs, flexWrap: "wrap" }}>
+            <Button small icon="building" title={l.client_id ? "Open client" : "Make client"} onPress={() => convert(l.id)} testID={`office-lead-${l.id}-convert`} />
             <Button small variant="light" icon="phone" title="Call" onPress={() => Linking.openURL(`tel:+91${l.mobile}`)} />
             <Button small variant="light" icon="message-circle" title="WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${l.mobile}`)} />
             {q.data!.statuses.filter((s) => s !== l.status).map((s) => <Chip key={s} label={s.replace("_", " ")} onPress={() => save(l.id, { status: s })} testID={`office-lead-${l.id}-${s}`} />)}
