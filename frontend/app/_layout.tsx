@@ -69,7 +69,7 @@ function WebFrame({ children }: { children: React.ReactNode }) {
   const wide = useWide(700);
   const path = usePathname();
   if (!wide) return <>{children}</>;
-  if (path === "/admin" || path === "/admin/") return <>{children}</>;
+  if (path === "/admin" || path === "/admin/" || path === "/offices") return <>{children}</>;
   const admin = path.startsWith("/admin");
   return (
     <View style={{ flex: 1, backgroundColor: "#E9EEEA", alignItems: "center" }}>

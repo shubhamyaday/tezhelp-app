@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
 import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
-import { ImportSection, TezSection } from "@/src/admin/more";
+import { ImportSection, OfficeLeadsSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
 import { OpsSection } from "@/src/admin/ops";
 import { TeSection } from "@/src/admin/te";
@@ -20,13 +20,13 @@ import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
+  ["Operate", ["office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
   ["Money", ["revenue", "payouts", "memberships", "reviews"]],
   ["Setup", ["catalog", "import", "tez"]],
 ];
 
 const SECTIONS = [
-  ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
   ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests (all)"], ["cases", "Vendor jobs (all)"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
@@ -65,6 +65,7 @@ export default function Admin() {
       {section === "customers" ? <CustomersSection {...props} /> : null}
       {section === "memberships" ? <MembershipsSection {...props} /> : null}
       {section === "catalog" ? <CatalogSection {...props} /> : null}
+      {section === "office_leads" ? <OfficeLeadsSection {...props} /> : null}
       {section === "import" ? <ImportSection {...props} /> : null}
       {section === "homes" ? <HomesSection {...props} /> : null}
       {section === "cases" ? <CasesSection {...props} /> : null}
