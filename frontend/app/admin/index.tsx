@@ -4,33 +4,28 @@ import { Redirect, useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
-import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { AttendanceSection } from "@/src/admin/attendance";
 import { ClientsSection } from "@/src/admin/clients";
 import { TicketsSection } from "@/src/admin/tickets";
-import { ImportSection, OfficeLeadsSection, TezSection } from "@/src/admin/more";
-import { HomesSection } from "@/src/admin/homes";
-import { OpsSection } from "@/src/admin/ops";
-import { TeSection } from "@/src/admin/te";
-import { CasesSection } from "@/src/admin/cases";
-import { BookingsSection } from "@/src/admin/bookings";
-import { ReportsSection } from "@/src/admin/money";
-import { PayoutHub } from "@/src/admin/payouts";
-import { PartnersSection, RevenueSection, ReviewsSection } from "@/src/admin/insights";
+import { OfficeLeadsSection } from "@/src/admin/enquiries";
+import { TodaySection } from "@/src/admin/today";
+import { StaffSection } from "@/src/admin/staff";
+import { BillingSection } from "@/src/admin/billing";
+import { ReportsSection } from "@/src/admin/reports";
 import { radius, space, useTheme } from "@/src/theme";
-import { useFeatures } from "@/src/features";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["attendance", "tickets", "clients", "office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
-  ["Money", ["revenue", "payouts", "memberships", "reviews"]],
-  ["Setup", ["catalog", "import", "tez"]],
+  ["", ["today"]],
+  ["Daily work", ["attendance", "tickets", "clients", "staff"]],
+  ["Money", ["billing", "reports"]],
+  ["Growth", ["office_leads"]],
 ];
 
 const SECTIONS = [
-  ["attendance", "Attendance"], ["tickets", "Repair tickets"], ["clients", "Clients & sites"], ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
-  ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests (all)"], ["cases", "Vendor jobs (all)"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
+  ["today", "Today"], ["attendance", "Attendance & checklists"], ["tickets", "Repair tickets"], ["clients", "Clients & sites"], ["staff", "Staff"],
+  ["billing", "Billing"], ["reports", "Reports"], ["office_leads", "Enquiries"],
 ] as const;
 
 export default function Admin() {
@@ -39,8 +34,7 @@ export default function Admin() {
   const router = useRouter();
   const { user, ready, signOut } = useAuth();
   const wide = useWide();
-  const fx = useFeatures();
-  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("attendance");
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("today");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => setTick((t) => t + 1), []));
@@ -50,7 +44,7 @@ export default function Admin() {
   if (user.role !== "admin") return <Redirect href="/offices" />;
   const props = { tick, go: setSection as any };
 
-  const hidden: string[] = [...(fx.tez_ai ? [] : ["ops", "te"]), ...(fx.vendor_marketplace ? [] : ["cases"])];
+  const hidden: string[] = [];
   const label = (k: string) => SECTIONS.find(([x]) => x === k)?.[1] ?? k;
   const content = (
     <ScrollView
@@ -59,26 +53,14 @@ export default function Admin() {
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}
     >
       {wide ? <T v="h1">{label(section)}</T> : null}
-      {section === "ops" ? <OpsSection {...props} /> : null}
-      {section === "overview" ? <Overview {...props} /> : null}
-      {section === "revenue" ? <RevenueSection {...props} /> : null}
-      {section === "partners" ? <PartnersSection {...props} /> : null}
-      {section === "reviews" ? <ReviewsSection {...props} /> : null}
-      {section === "bookings" ? <BookingsSection {...props} /> : null}
-      {section === "customers" ? <CustomersSection {...props} /> : null}
-      {section === "memberships" ? <MembershipsSection {...props} /> : null}
-      {section === "catalog" ? <CatalogSection {...props} /> : null}
+      {section === "today" ? <TodaySection {...props} /> : null}
       {section === "attendance" ? <AttendanceSection {...props} /> : null}
       {section === "tickets" ? <TicketsSection {...props} /> : null}
       {section === "clients" ? <ClientsSection {...props} /> : null}
-      {section === "office_leads" ? <OfficeLeadsSection {...props} /> : null}
-      {section === "import" ? <ImportSection {...props} /> : null}
-      {section === "homes" ? <HomesSection {...props} /> : null}
-      {section === "cases" ? <CasesSection {...props} /> : null}
-      {section === "payouts" ? <PayoutHub {...props} /> : null}
+      {section === "staff" ? <StaffSection {...props} /> : null}
+      {section === "billing" ? <BillingSection {...props} /> : null}
       {section === "reports" ? <ReportsSection {...props} /> : null}
-      {section === "te" ? <TeSection {...props} /> : null}
-      {section === "tez" ? <TezSection {...props} /> : null}
+      {section === "office_leads" ? <OfficeLeadsSection {...props} /> : null}
     </ScrollView>
   );
 
@@ -93,7 +75,7 @@ export default function Admin() {
           <ScrollView contentContainerStyle={{ gap: space.lg }}>
             {DESK_GROUPS.map(([group, all]) => { const keys = all.filter((k) => !hidden.includes(k)); return (
               <View key={group} style={{ gap: 2 }}>
-                <T v="caption" color="#7E968A" style={{ paddingHorizontal: space.sm, paddingBottom: 4 }}>{group.toUpperCase()}</T>
+                {group ? <T v="caption" color="#7E968A" style={{ paddingHorizontal: space.sm, paddingBottom: 4 }}>{group.toUpperCase()}</T> : null}
                 {keys.map((k) => {
                   const on = section === k;
                   return (

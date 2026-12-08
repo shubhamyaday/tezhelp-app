@@ -896,9 +896,18 @@ except ModuleNotFoundError:
 app.include_router(checklist_router)
 try:
     from backend.b2b_tickets import tickets_router
+    from backend.b2b_billing import billing_router
+    from backend.b2b_reports import reports_router
+    from backend.b2b_staff import staff_router
 except ModuleNotFoundError:
     from b2b_tickets import tickets_router
+    from b2b_billing import billing_router
+    from b2b_reports import reports_router
+    from b2b_staff import staff_router
 app.include_router(tickets_router)
+app.include_router(billing_router)
+app.include_router(reports_router)
+app.include_router(staff_router)
 try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:

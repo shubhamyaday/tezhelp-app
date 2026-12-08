@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { api, fileUrl } from "@/src/api";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Sheet, T, toast } from "@/src/ui";
-import { useLoad } from "./sections";
+import { useLoad } from "./useLoad";
 
 type P = { tick: number; go: (s: string) => void };
 
