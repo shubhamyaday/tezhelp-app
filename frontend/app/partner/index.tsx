@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fmtDate, fmtSlot } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import PartnerEarnings from "@/src/components/PartnerEarnings";
+import PartnerChecklist from "@/src/components/PartnerChecklist";
 import PartnerShifts from "@/src/components/PartnerShifts";
+import PartnerTickets from "@/src/components/PartnerTickets";
 import PartnerSites from "@/src/components/PartnerSites";
 import VendorHome from "@/src/components/VendorHome";
 import { Avatar, progressLabel } from "@/src/components/Partner";
@@ -42,6 +44,8 @@ export default function PartnerHome() {
   const [jobs, setJobs] = useState<any>(null);
   const [sites, setSites] = useState<any[] | null>(null);
   const [shifts, setShifts] = useState<any[] | null>(null);
+  const [lists, setLists] = useState<any[] | null>(null);
+  const [tickets, setTickets] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   useAccountLanguage(me?.language);
@@ -55,6 +59,8 @@ export default function PartnerHome() {
         setJobs(await api("/partner/jobs"));
         setSites(await api("/partner/sites").catch(() => []));
         setShifts(await api("/partner/attendance/today").catch(() => []));
+        setLists(await api("/partner/checklist/today").catch(() => []));
+        setTickets(await api("/partner/tickets").catch(() => []));
       }
     } catch (e: any) { setError(e.message); }
   }, []);
@@ -104,6 +110,8 @@ export default function PartnerHome() {
         {!jobs ? <Loading /> : (
           <>
             <PartnerShifts shifts={shifts} reload={load} />
+            <PartnerChecklist lists={lists} reload={load} />
+            <PartnerTickets tickets={tickets} sites={sites} reload={load} />
             <PartnerSites sites={sites} />
             {me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
             <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>

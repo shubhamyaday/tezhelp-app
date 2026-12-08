@@ -7,6 +7,7 @@ import { useAuth } from "@/src/auth";
 import { CatalogSection, CustomersSection, MembershipsSection, Overview } from "@/src/admin/sections";
 import { AttendanceSection } from "@/src/admin/attendance";
 import { ClientsSection } from "@/src/admin/clients";
+import { TicketsSection } from "@/src/admin/tickets";
 import { ImportSection, OfficeLeadsSection, TezSection } from "@/src/admin/more";
 import { HomesSection } from "@/src/admin/homes";
 import { OpsSection } from "@/src/admin/ops";
@@ -22,13 +23,13 @@ import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
 const DESK_GROUPS: [string, string[]][] = [
-  ["Operate", ["attendance", "clients", "office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
+  ["Operate", ["attendance", "tickets", "clients", "office_leads", "ops", "bookings", "overview", "customers", "partners", "homes", "te", "cases", "reports"]],
   ["Money", ["revenue", "payouts", "memberships", "reviews"]],
   ["Setup", ["catalog", "import", "tez"]],
 ];
 
 const SECTIONS = [
-  ["attendance", "Attendance"], ["clients", "Clients & sites"], ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
+  ["attendance", "Attendance"], ["tickets", "Repair tickets"], ["clients", "Clients & sites"], ["office_leads", "Office enquiries"], ["ops", "Operations"], ["bookings", "Bookings"], ["overview", "Overview"], ["revenue", "Revenue"], ["partners", "Partners"], ["customers", "Customers"], ["memberships", "Memberships"],
   ["catalog", "Services & add-ons"], ["reviews", "Reviews"], ["import", "CSV import"], ["homes", "Homes"], ["te", "Tez requests (all)"], ["cases", "Vendor jobs (all)"], ["payouts", "Payouts"], ["reports", "Service reports"], ["tez", "Settings"],
 ] as const;
 
@@ -68,6 +69,7 @@ export default function Admin() {
       {section === "memberships" ? <MembershipsSection {...props} /> : null}
       {section === "catalog" ? <CatalogSection {...props} /> : null}
       {section === "attendance" ? <AttendanceSection {...props} /> : null}
+      {section === "tickets" ? <TicketsSection {...props} /> : null}
       {section === "clients" ? <ClientsSection {...props} /> : null}
       {section === "office_leads" ? <OfficeLeadsSection {...props} /> : null}
       {section === "import" ? <ImportSection {...props} /> : null}

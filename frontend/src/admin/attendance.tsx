@@ -88,6 +88,34 @@ function ShiftRow({ r, reload }: { r: any; reload: () => void }) {
   );
 }
 
+function Checklists({ date }: { date: string }) {
+  const { colors } = useTheme();
+  const q = useLoad<any>(`/admin/b2b/checklists?date=${date}`, [date]);
+  if (q.error) return <ErrorView message={q.error} onRetry={q.load} />;
+  if (!q.data) return <Loading />;
+  if (!q.data.runs.length) return <Empty icon="clipboard-check" title="No checklists this day" text="Add a checklist to a site under Clients & sites. It then appears here on that site's working days." />;
+  return (
+    <View style={{ gap: space.md }}>
+      <Card tone="sage"><T v="caption" color={colors.muted}>Overall completion</T><T v="h1">{q.data.pct}%</T><T v="caption" color={colors.muted}>{q.data.done} of {q.data.total} tasks done</T></Card>
+      {q.data.runs.map((r: any) => (
+        <Card key={r.id} style={{ gap: space.xs }} testID={`run-${r.id}`}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><View style={{ flex: 1 }}><T v="h3">{r.client_name}</T><T v="caption" color={colors.muted}>{r.site_name}</T></View><T v="h3" color={r.pct === 100 ? colors.success : colors.warning}>{r.done}/{r.total}</T></View>
+          {r.items.map((it: any) => (
+            <View key={it.task_id} style={{ flexDirection: "row", gap: space.sm, alignItems: "center", paddingVertical: 4 }}>
+              <T style={{ width: 22 }} color={it.done ? colors.success : colors.muted}>{it.done ? "✓" : "○"}</T>
+              <View style={{ flex: 1 }}>
+                <T color={it.done ? colors.onSurface : colors.muted}>{it.title}</T>
+                {it.done ? <T v="caption" color={colors.muted}>{it.done_by_name} · {hm(it.done_at)}{it.note ? ` · ${it.note}` : ""}</T> : it.photo_required ? <T v="caption" color={colors.muted}>Needs photo proof</T> : null}
+              </View>
+              {it.photo_url ? <Image source={{ uri: fileUrl(it.photo_url) }} style={{ width: 44, height: 44, borderRadius: 8 }} contentFit="cover" /> : null}
+            </View>
+          ))}
+        </Card>
+      ))}
+    </View>
+  );
+}
+
 function Month() {
   const { colors } = useTheme();
   const [m, setM] = useState(new Date().toLocaleDateString("en-CA").slice(0, 7));
@@ -114,7 +142,7 @@ function Month() {
 
 export function AttendanceSection({ tick }: P) {
   const { colors } = useTheme();
-  const [view, setView] = useState<"day" | "month">("day");
+  const [view, setView] = useState<"day" | "list" | "month">("day");
   const [date, setDate] = useState(ymd(new Date()));
   const q = useLoad<any>(`/admin/b2b/attendance?date=${date}`, [date, tick, view]);
   const c = q.data?.counts;
@@ -127,6 +155,7 @@ export function AttendanceSection({ tick }: P) {
     <View style={{ gap: space.md }}>
       <View style={{ flexDirection: "row", gap: space.sm }}>
         <Chip label="Day board" selected={view === "day"} onPress={() => setView("day")} testID="att-tab-day" />
+        <Chip label="Checklists" selected={view === "list"} onPress={() => setView("list")} testID="att-tab-list" />
         <Chip label="Month summary" selected={view === "month"} onPress={() => setView("month")} testID="att-tab-month" />
       </View>
       {view === "month" ? <Month /> : (
@@ -139,7 +168,7 @@ export function AttendanceSection({ tick }: P) {
             </View>
             <Button small variant="light" icon="chevron-right" title="Next" onPress={() => setDate(shift(date, 1))} testID="att-next" />
           </View>
-          {q.error ? <ErrorView message={q.error} onRetry={q.load} /> : !q.data ? <Loading /> : (
+          {view === "list" ? <Checklists date={date} /> : q.error ? <ErrorView message={q.error} onRetry={q.load} /> : !q.data ? <Loading /> : (
             <>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                 {stat("Expected", c.expected)}{stat("Present", c.present)}{stat("Late", c.late, true)}{stat("Missing", c.missing, true)}{stat("Absent", c.absent, true)}

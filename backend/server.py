@@ -890,6 +890,16 @@ except ModuleNotFoundError:
     from b2b_attendance import attendance_router
 app.include_router(attendance_router)
 try:
+    from backend.b2b_checklist import checklist_router
+except ModuleNotFoundError:
+    from b2b_checklist import checklist_router
+app.include_router(checklist_router)
+try:
+    from backend.b2b_tickets import tickets_router
+except ModuleNotFoundError:
+    from b2b_tickets import tickets_router
+app.include_router(tickets_router)
+try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:
     from warranty import warranty_router

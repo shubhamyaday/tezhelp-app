@@ -142,11 +142,53 @@ function StaffSheet({ site, onClose, onChanged }: { site: any; onClose: () => vo
   );
 }
 
+
+// ---------------------------------------------------------------- checklist template editor
+function ChecklistSheet({ site, onClose, onSaved }: { site: any; onClose: () => void; onSaved: () => void }) {
+  const { colors } = useTheme();
+  const [items, setItems] = useState<any[]>((site.checklist || []).map((i: any) => ({ ...i })));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const patch = (i: number, k: string, v: any) => setItems((x) => x.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
+  const useDefault = async () => {
+    try { const r = await api<{ items: any[] }>("/admin/b2b/checklist-template"); setItems(r.items.map((i) => ({ ...i, id: "" }))); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const save = async () => {
+    setErr(""); setBusy(true);
+    try { await api(`/admin/b2b/sites/${site.id}/checklist`, { method: "PUT", body: { items: items.filter((i) => i.title.trim()) } }); toast("Checklist saved. It applies from the next new day."); onSaved(); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <ScrollView contentContainerStyle={{ gap: space.md }} keyboardShouldPersistTaps="handled">
+      <T color={colors.muted}>What staff must do at {site.name} on each working day. Tasks with photo proof cannot be ticked without a photo. Changes apply to days that have not started yet.</T>
+      {!items.length ? <Button variant="light" title="Start from the standard office template" onPress={useDefault} testID="checklist-default" /> : null}
+      {items.map((it, i) => (
+        <Card key={i} style={{ gap: space.sm }}>
+          <Input label={`Task ${i + 1}`} value={it.title} onChangeText={(v) => patch(i, "title", v)} testID={`checklist-title-${i}`} />
+          <Input label="Area (e.g. Washrooms)" value={it.area || ""} onChangeText={(v) => patch(i, "area", v)} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+            <Chip label="Every working day" selected={!(it.days || []).length} onPress={() => patch(i, "days", [])} />
+            {DAYS.map((d, n) => <Chip key={d} label={d} selected={(it.days || []).includes(n)} onPress={() => patch(i, "days", (it.days || []).includes(n) ? it.days.filter((x: number) => x !== n) : [...(it.days || []), n].sort())} />)}
+          </View>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            <Chip label={it.photo_required ? "Photo proof required" : "No photo needed"} selected={!!it.photo_required} onPress={() => patch(i, "photo_required", !it.photo_required)} />
+            <Button small variant="danger" title="Remove" onPress={() => setItems((x) => x.filter((_, j) => j !== i))} />
+          </View>
+        </Card>
+      ))}
+      <Button small variant="light" icon="plus" title="Add a task" onPress={() => setItems((x) => [...x, { id: "", title: "", area: "", days: [], photo_required: false }])} testID="checklist-add" />
+      {err ? <T color="#C0392B">{err}</T> : null}
+      <Button title="Save checklist" loading={busy} onPress={save} testID="checklist-save" />
+    </ScrollView>
+  );
+}
+
 // ---------------------------------------------------------------- client detail
 function SiteCard({ s, reload, cid }: { s: any; reload: () => void; cid: string }) {
   const { colors } = useTheme();
   const [edit, setEdit] = useState(false);
   const [staff, setStaff] = useState(false);
+  const [list, setList] = useState(false);
   const remove = async (pid: string) => {
     try { await api(`/admin/b2b/sites/${s.id}/staff/${pid}`, { method: "DELETE" }); reload(); } catch (e: any) { toast(e.message, "error"); }
   };
@@ -170,9 +212,11 @@ function SiteCard({ s, reload, cid }: { s: any; reload: () => void; cid: string 
       )) : <T v="small" color={colors.warning}>Nobody assigned yet.</T>}
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
         <Button small title="Add staff" icon="user-plus" onPress={() => setStaff(true)} testID={`site-addstaff-${s.id}`} />
+        <Button small variant="light" icon="clipboard-check" title={`Checklist (${(s.checklist || []).length})`} onPress={() => setList(true)} testID={`site-checklist-${s.id}`} />
         <Button small variant="light" title="Edit site" onPress={() => setEdit(true)} />
       </View>
       <Sheet visible={edit} onClose={() => setEdit(false)} title="Edit site"><SiteForm cid={cid} initial={s} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload(); }} /></Sheet>
+      <Sheet visible={list} onClose={() => setList(false)} title={`Checklist for ${s.name}`}><ChecklistSheet site={s} onClose={() => setList(false)} onSaved={() => { setList(false); reload(); }} /></Sheet>
       <Sheet visible={staff} onClose={() => setStaff(false)} title={`Add staff to ${s.name}`}><StaffSheet site={s} onClose={() => setStaff(false)} onChanged={reload} /></Sheet>
     </Card>
   );

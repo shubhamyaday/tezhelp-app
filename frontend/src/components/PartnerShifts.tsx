@@ -1,11 +1,9 @@
 import React, { useState } from "react";
-import { Linking, Platform, View } from "react-native";
-import * as ImagePicker from "expo-image-picker";
+import { Linking, View } from "react-native";
 
-import { BACKEND_URL, loadToken } from "@/src/api";
+import { postForm, takePhoto } from "@/src/utils/formPost";
 import { space, useTheme } from "@/src/theme";
 import { currentFix } from "@/src/utils/location";
-import { uploadForm } from "@/src/utils/upload";
 import { Badge, Button, Card, Icon, Section, T, toast } from "@/src/ui";
 
 const LABEL: Record<string, string> = {
@@ -20,29 +18,15 @@ export default function PartnerShifts({ shifts, reload }: { shifts: any[] | null
   const [blocked, setBlocked] = useState(false);
   if (!shifts?.length) return null;
 
-  const post = async (s: any, path: "check-in" | "check-out", fields: Record<string, string>, file?: { uri: string; name: string; mimeType: string }) => {
-    const token = await loadToken();
-    if (!token) throw new Error("Please sign in again.");
-    const r = await uploadForm(`${BACKEND_URL}/api/partner/attendance/${s.id}/${path}`, { headers: { Authorization: `Bearer ${token}` }, fields, files: file ? { file } : {} });
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.");
-    return body;
-  };
-
   const checkIn = async (s: any) => {
     setBusy(s.id);
     try {
-      if (Platform.OS !== "web") {
-        let perm = await ImagePicker.getCameraPermissionsAsync();
-        if (!perm.granted && perm.canAskAgain) perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) { setBlocked(!perm.canAskAgain); toast("Allow camera access to take your check-in selfie.", "error"); return; }
-      }
+      const { photo, denied } = await takePhoto({ front: true });
+      if (denied) { setBlocked(true); toast("Allow camera access to take your check-in selfie.", "error"); return; }
+      if (!photo) return;
       const fix = await currentFix();
-      const res = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6, cameraType: ImagePicker.CameraType.front });
-      if (res.canceled || !res.assets?.length) return;
-      const a = res.assets[0];
       const fields: Record<string, string> = fix ? { lat: String(fix.lat), lng: String(fix.lng), ...(fix.accuracy != null ? { accuracy: String(fix.accuracy) } : {}) } : {};
-      await post(s, "check-in", fields, { uri: a.uri, name: a.fileName ?? "selfie.jpg", mimeType: a.mimeType ?? "image/jpeg" });
+      await postForm(`/partner/attendance/${s.id}/check-in`, fields, photo);
       toast(fix ? "Checked in" : "Checked in. Turn on location next time so the office can confirm you are at the site.");
       reload();
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
@@ -52,7 +36,7 @@ export default function PartnerShifts({ shifts, reload }: { shifts: any[] | null
     setBusy(s.id);
     try {
       const fix = await currentFix(6000);
-      await post(s, "check-out", fix ? { lat: String(fix.lat), lng: String(fix.lng) } : {});
+      await postForm(`/partner/attendance/${s.id}/check-out`, fix ? { lat: String(fix.lat), lng: String(fix.lng) } : {});
       toast("Checked out. Thank you.");
       reload();
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
