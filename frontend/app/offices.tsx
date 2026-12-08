@@ -22,10 +22,10 @@ const DAY: [string, string, string, boolean?][] = [
   ["17:35", "Tap washer replaced, no extra charge", "Fixed in 75 min"],
 ];
 const OLD: [string, string, string][] = [
-  ["Daily cleaning", "An office boy or agency worker. No backup on leave days, attendance on paper.", "Trained cleaner with selfie check-in and a replacement within 4 hours."],
+  ["Daily cleaning", "An office boy or agency worker. No backup on leave days, attendance on paper.", "Trained cleaner with selfie check-in and a replacement within 2 hours."],
   ["Washrooms", "Cleaned when someone complains. Soap and tissue run out.", "QR-checked rounds through the day and supplies refilled on schedule."],
   ["ACs", "Serviced when one breaks in May. No record of which unit was done.", "Every AC tagged, serviced three times a year, history in the app."],
-  ["Repairs", "Hunt for the usual electrician's number and haggle each time.", "Raise it on WhatsApp. A technician arrives within 4 hours at fixed rates."],
+  ["Repairs", "Hunt for the usual electrician's number and haggle each time.", "Call us. A technician arrives within 4 hours at fixed rates."],
   ["Billing and compliance", "Five vendors, five bills, often no GST. PF risk sits with you.", "One GST invoice with staff PF and ESIC proof attached."],
 ];
 const SERVICES: [string, string, string, string][] = [
@@ -43,12 +43,12 @@ const STEPS: [string, string][] = [
   ["Proof every day", "Check-ins, washroom rounds and repairs show up live on WhatsApp and in the app."],
 ];
 const PLANS: { name: string; price: string; who: string; items: string[]; best?: boolean }[] = [
-  { name: "Basic", price: "₹14,500", who: "For offices of 5 to 20 people", items: ["Shared cleaner, 4 hours a day, 6 days a week", "Washroom supplies included", "Replacement within 4 hours", "One GST invoice"] },
+  { name: "Basic", price: "₹14,500", who: "For offices of 5 to 20 people", items: ["Shared cleaner, 4 hours a day, 6 days a week", "Washroom supplies included", "Replacement within 2 hours", "One GST invoice"] },
   { name: "Standard", price: "₹32,000", who: "For offices of 20 to 60 people", best: true, items: ["Full-time 8-hour cleaner", "Washroom and pantry supplies", "AC service three times a year, all units", "Quarterly deep clean", "Live day log on WhatsApp"] },
   { name: "Pro", price: "₹39,000", who: "For offices that want zero admin", items: ["Everything in Standard", "4 technician visits a month", "Monthly pest control", "Monthly quality audit and report"] },
 ];
 const PROMISES: [string, string][] = [
-  ["Replacement in 4 hours", "If your cleaner is absent and we can't replace them, that day is free."],
+  ["Replacement in 2 hours", "If your cleaner is absent and we can't replace them, that day is free."],
   ["Pay only for verified shifts", "Every shift is logged by selfie and location. No check-in, no charge."],
   ["Compliance you can see", "Staff PF, ESIC and wage proof is attached to every invoice."],
   ["Fixed technician rates", "A published rate card. No haggling and no surprise bills."],
@@ -255,7 +255,7 @@ export default function Offices() {
               </View>
             </View>
             <View style={{ flex: wide ? 1 : undefined, gap: 12 }}>
-              {[["4 hours", "replacement if your cleaner is absent"], ["1 invoice", "for cleaning, ACs, repairs and supplies"], ["100%", "staff PF and ESIC proof sent every month"]].map(([b, t]) => (
+              {[["2 hours", "replacement if your cleaner is absent"], ["1 invoice", "for cleaning, ACs, repairs and supplies"], ["100%", "staff PF and ESIC proof sent every month"]].map(([b, t]) => (
                 <View key={b} style={{ backgroundColor: C.card, borderWidth: 1, borderColor: C.rule, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 }}>
                   <Txt w="extrabold" c={C.tealx} s={24}>{b}</Txt><Txt c={C.mute} s={14}>{t}</Txt>
                 </View>
@@ -414,7 +414,7 @@ export default function Offices() {
           <View style={{ flex: wide ? 0.8 : undefined, gap: 14 }}>
             <Head wide={wide}>Book a free office audit</Head>
             <Txt c={C.mute} s={wide ? 18 : 16}>We visit for 30 minutes, check your washrooms, ACs and cleaning routine, and send a written plan and quote within 48 hours. No obligation.</Txt>
-            <Txt c={C.mute} s={wide ? 18 : 16}>Pilot offer for the first 20 offices: your first AC service for every unit is free.</Txt>
+            <Txt c={C.mute} s={wide ? 18 : 16}>We visit your office, see what it needs, and send your quote after the audit.</Txt>
           </View>
           <View style={{ flex: wide ? 1.2 : undefined, width: wide ? undefined : "100%", backgroundColor: C.card, borderWidth: 1, borderColor: C.rule, borderRadius: 20, padding: wide ? 28 : 18, gap: 16 }}>
             {done ? (
