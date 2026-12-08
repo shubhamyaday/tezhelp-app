@@ -1,7 +1,7 @@
 import React from "react";
 import { Linking, View } from "react-native";
 
-import { money } from "@/src/api";
+import { api, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Badge, Button, Card, ErrorView, Icon, Loading, T } from "@/src/ui";
@@ -38,6 +38,8 @@ function Alert({ icon, title, text, onPress, tone }: { icon: string; title: stri
 export function TodaySection({ tick, go }: P) {
   const { colors } = useTheme();
   const q = useLoad<any>("/admin/b2b/today", [tick]);
+  const al = useLoad<any>("/admin/b2b/alerts", [tick]);
+  const dismiss = async () => { try { await api("/admin/b2b/alerts/read", { body: {} }); al.load(); } catch {} };
   if (q.error) return <ErrorView message={q.error} onRetry={q.load} />;
   if (!q.data) return <Loading />;
   const d = q.data, a = d.attendance, tk = d.tickets;
@@ -50,6 +52,18 @@ export function TodaySection({ tick, go }: P) {
         <Stat label="Checklists done" value={d.checklists.pct == null ? "–" : `${d.checklists.pct}%`} hint={d.checklists.total ? `${d.checklists.done} of ${d.checklists.total} tasks` : "No checklists today"} onPress={() => go("attendance")} />
         <Stat label="Open repairs" value={tk.active} tone={tk.overdue ? "bad" : undefined} hint={tk.overdue ? `${tk.overdue} waiting over 4 hours` : `${tk.to_review} to review`} onPress={() => go("tickets")} />
       </View>
+
+      {al.data?.unread ? (
+        <Card tone="sage" style={{ gap: space.sm }} testID="today-alerts">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+            <T v="label" style={{ flex: 1 }}>New alerts</T>
+            <Button small variant="light" title="Dismiss all" onPress={dismiss} testID="today-alerts-dismiss" />
+          </View>
+          {al.data.alerts.filter((x: any) => !x.read).map((x: any) => (
+            <View key={x.id}><T weight="bold">{x.title}</T><T v="caption" color={colors.muted}>{x.body}</T></View>
+          ))}
+        </Card>
+      ) : null}
 
       <T v="h2">Needs your attention</T>
       {nothing ? <Card tone="sage"><T weight="bold">All clear</T><T color={colors.muted}>Nobody is missing, no repairs are stuck, and nothing is waiting to be billed.</T></Card> : null}

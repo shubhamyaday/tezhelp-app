@@ -899,15 +899,18 @@ try:
     from backend.b2b_billing import billing_router
     from backend.b2b_reports import reports_router
     from backend.b2b_staff import staff_router
+    from backend.b2b_alerts import alerts_router, alert_loop
 except ModuleNotFoundError:
     from b2b_tickets import tickets_router
     from b2b_billing import billing_router
     from b2b_reports import reports_router
     from b2b_staff import staff_router
+    from b2b_alerts import alerts_router, alert_loop
 app.include_router(tickets_router)
 app.include_router(billing_router)
 app.include_router(reports_router)
 app.include_router(staff_router)
+app.include_router(alerts_router)
 try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:
@@ -998,11 +1001,12 @@ async def startup():
         app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
         app.state.vendor_agent_task = asyncio.create_task(agent_loop())
         app.state.partner_job_task = asyncio.create_task(partner_job_loop())
+        app.state.office_alert_task = asyncio.create_task(alert_loop())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    for name in ("reminder_task", "vendor_job_task", "vendor_agent_task", "partner_job_task"):
+    for name in ("reminder_task", "vendor_job_task", "vendor_agent_task", "partner_job_task", "office_alert_task"):
         task = getattr(app.state, name, None)
         if task:
             task.cancel()
