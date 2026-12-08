@@ -4,6 +4,7 @@ import { Linking, ScrollView, View } from "react-native";
 import { api, money } from "@/src/api";
 import { space, useTheme } from "@/src/theme";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Sheet, T, toast } from "@/src/ui";
+import { downloadAuthed } from "./download";
 import { useLoad } from "./useLoad";
 
 type P = { tick: number; go: (s: string) => void };
@@ -132,7 +133,7 @@ function StaffSheet({ site, onClose, onChanged }: { site: any; onClose: () => vo
   return (
     <ScrollView contentContainerStyle={{ gap: space.md }}>
       <Pick label="Role at this site" options={ROLES} value={role} onChange={setRole} />
-      {pool.error ? <ErrorView message={pool.error} onRetry={pool.load} /> : !pool.data ? <Loading /> : !pool.data.length ? <Empty icon="users" title="No staff yet" text="Add staff under Partners first, then assign them here." /> : pool.data.map((p) => (
+      {pool.error ? <ErrorView message={pool.error} onRetry={pool.load} /> : !pool.data ? <Loading /> : !pool.data.length ? <Empty icon="users" title="No staff yet" text="Add staff under Staff first, then assign them here." /> : pool.data.map((p) => (
         <Card key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <View style={{ flex: 1 }}><T weight="bold">{p.name}</T><T v="caption" color={colors.muted}>{p.mobile}{p.categories?.length ? ` · ${p.categories.join(", ")}` : ""}</T></View>
           {taken.has(p.id) ? <Badge label="On site" /> : <Button small title="Add" onPress={() => add(p.id)} testID={`staff-add-${p.id}`} />}
@@ -183,12 +184,52 @@ function ChecklistSheet({ site, onClose, onSaved }: { site: any; onClose: () => 
   );
 }
 
+
+// ---------------------------------------------------------------- check-in QR
+function QrSheet({ site, onClose }: { site: any; onClose: () => void }) {
+  const { colors } = useTheme();
+  const q = useLoad<any>(`/admin/b2b/sites/${site.id}/qr`, [site.id]);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (q.error) return <ErrorView message={q.error} onRetry={q.load} />;
+  if (!q.data) return <Loading />;
+  const rows: string[] = q.data.rows;
+  const n = rows.length;
+  const cell = Math.floor(240 / (n + 2));
+  const rotate = async () => {
+    setBusy(true);
+    try { const r = await api(`/admin/b2b/sites/${site.id}/qr/rotate`, { body: {} }); q.setData(r); setConfirm(false); toast("New QR code made. Print it and replace the old one."); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <ScrollView contentContainerStyle={{ gap: space.md, alignItems: "stretch" }}>
+      <T color={colors.muted}>Stick this at the entrance of {site.name}. Staff scan it with their phone camera, sign in, and tap Check in. Only people rostered here today can use it.</T>
+      <View style={{ alignSelf: "center", padding: cell, backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: colors.border }} accessibilityLabel="Check-in QR code" testID="qr-preview">
+        {rows.map((r, y) => (
+          <View key={y} style={{ flexDirection: "row" }}>
+            {r.split("").map((c, x) => <View key={x} style={{ width: cell, height: cell, backgroundColor: c === "1" ? "#0B3D2C" : "#fff" }} />)}
+          </View>
+        ))}
+      </View>
+      <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>{q.data.url}</T>
+      <Button icon="download" title="Download printable A4 page" onPress={() => downloadAuthed(`/admin/b2b/sites/${site.id}/qr.pdf`, `checkin-qr-${site.name.replace(/\s+/g, "-")}.pdf`)} testID="qr-download" />
+      {!confirm ? <Button variant="outline" title="Replace this QR code" onPress={() => setConfirm(true)} /> : (
+        <Card style={{ gap: space.sm }}>
+          <T>The old printed code will stop working straight away. Do this only if the code was lost or shared.</T>
+          <Button variant="danger" title="Yes, replace it" loading={busy} onPress={rotate} testID="qr-rotate" />
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
 // ---------------------------------------------------------------- client detail
 function SiteCard({ s, reload, cid }: { s: any; reload: () => void; cid: string }) {
   const { colors } = useTheme();
   const [edit, setEdit] = useState(false);
   const [staff, setStaff] = useState(false);
   const [list, setList] = useState(false);
+  const [qr, setQr] = useState(false);
   const remove = async (pid: string) => {
     try { await api(`/admin/b2b/sites/${s.id}/staff/${pid}`, { method: "DELETE" }); reload(); } catch (e: any) { toast(e.message, "error"); }
   };
@@ -213,9 +254,11 @@ function SiteCard({ s, reload, cid }: { s: any; reload: () => void; cid: string 
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
         <Button small title="Add staff" icon="user-plus" onPress={() => setStaff(true)} testID={`site-addstaff-${s.id}`} />
         <Button small variant="light" icon="clipboard-check" title={`Checklist (${(s.checklist || []).length})`} onPress={() => setList(true)} testID={`site-checklist-${s.id}`} />
+        <Button small variant="light" icon="qr-code" title="Check-in QR" onPress={() => setQr(true)} testID={`site-qr-${s.id}`} />
         <Button small variant="light" title="Edit site" onPress={() => setEdit(true)} />
       </View>
       <Sheet visible={edit} onClose={() => setEdit(false)} title="Edit site"><SiteForm cid={cid} initial={s} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload(); }} /></Sheet>
+      <Sheet visible={qr} onClose={() => setQr(false)} title={`Check-in QR for ${s.name}`}>{qr ? <QrSheet site={s} onClose={() => setQr(false)} /> : null}</Sheet>
       <Sheet visible={list} onClose={() => setList(false)} title={`Checklist for ${s.name}`}><ChecklistSheet site={s} onClose={() => setList(false)} onSaved={() => { setList(false); reload(); }} /></Sheet>
       <Sheet visible={staff} onClose={() => setStaff(false)} title={`Add staff to ${s.name}`}><StaffSheet site={s} onClose={() => setStaff(false)} onChanged={reload} /></Sheet>
     </Card>

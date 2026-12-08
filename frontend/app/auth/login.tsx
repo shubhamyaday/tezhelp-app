@@ -28,7 +28,7 @@ export default function Login() {
       const r = await api("/auth/login", { body: { identifier: identifier.trim(), pin }, auth: false });
       await signIn(r.token);
       if (r.user.role === "admin") router.replace("/admin");
-      else if (r.user.role === "partner") router.replace("/partner");
+      else if (r.user.role === "partner") router.replace(typeof next === "string" && /^\/c\/[\w-]{6,40}$/.test(next) ? (next as any) : "/partner");
       else router.replace("/offices");
     } catch (e: any) {
       setError(e.message === "ACTIVATION_REQUIRED" ? "Your account needs a new PIN. Tap Forgot PIN, or ask the TezHelp office to set one." : e.message);

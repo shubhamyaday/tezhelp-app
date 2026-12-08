@@ -116,6 +116,8 @@ def flags_of(r: dict) -> list:
         f.append(f"{int(ci['away_m'])} m from site")
     if co.get("early_min"):
         f.append(f"left {co['early_min']} min early")
+    if ci.get("method") == "qr" and not ci.get("photo_url") and ci.get("lat") is None:
+        f.append("QR scan only, no selfie or location")
     if r.get("manual"):
         f.append("marked by office")
     return f
@@ -148,10 +150,8 @@ async def _mine(aid: str, user: dict) -> dict:
     return r
 
 
-@attendance_router.post("/partner/attendance/{aid}/check-in")
-async def check_in(aid: str, file: UploadFile = File(...), lat: Optional[float] = Form(None), lng: Optional[float] = Form(None),
-                   accuracy: Optional[float] = Form(None), user: dict = Depends(partner_only)):
-    r = await _mine(aid, user)
+async def do_check_in(r: dict, user: dict, file: Optional[UploadFile], lat: Optional[float], lng: Optional[float], accuracy: Optional[float], method: str = "app") -> dict:
+    """Shared by the app (selfie) and the site QR code (selfie optional). `r` is the partner's own shift row."""
     now = ist_now()
     if r["status"] != "scheduled":
         raise HTTPException(409, "You have already checked in for this shift" if r["status"] in ("checked_in", "checked_out") else "This shift is closed. Ask the office if this is a mistake.")
@@ -164,30 +164,41 @@ async def check_in(aid: str, file: UploadFile = File(...), lat: Optional[float] 
         raise HTTPException(400, "Location is not valid")
     site = await db.b2b_sites.find_one({"id": r["site_id"]}, {"_id": 0}) or {}
     away = metres(lat, lng, site["lat"], site["lng"]) if lat is not None and site.get("lat") is not None else None
-    photo = await store_image(file, user, "photo")
+    photo = await store_image(file, user, "photo") if file is not None and getattr(file, "filename", "") else None
     late = max(0, int((now - start).total_seconds() // 60))
-    ci = {"at": now.isoformat(), "photo_url": photo["url"], "lat": lat, "lng": lng, "accuracy": accuracy, "away_m": None if away is None else round(away)}
+    ci = {"at": now.isoformat(), "photo_url": photo["url"] if photo else "", "lat": lat, "lng": lng, "accuracy": accuracy, "away_m": None if away is None else round(away), "method": method}
     upd = {"status": "checked_in", "check_in": ci, "late_minutes": late if late > LATE_MIN else 0}
-    res = await db.b2b_attendance.update_one({"id": aid, "status": "scheduled"}, {"$set": upd, "$push": {"history": {"at": now_iso(), "by": user["name"], "event": "checked in"}}})
+    event = "checked in" if method == "app" else "checked in by scanning the site QR code"
+    res = await db.b2b_attendance.update_one({"id": r["id"], "status": "scheduled"}, {"$set": upd, "$push": {"history": {"at": now_iso(), "by": user["name"], "event": event}}})
     if not res.modified_count:
         raise HTTPException(409, "You have already checked in for this shift")
-    return (await _view([await db.b2b_attendance.find_one({"id": aid}, {"_id": 0})], now))[0]
+    return (await _view([await db.b2b_attendance.find_one({"id": r["id"]}, {"_id": 0})], now))[0]
 
 
-@attendance_router.post("/partner/attendance/{aid}/check-out")
-async def check_out(aid: str, file: Optional[UploadFile] = File(None), lat: Optional[float] = Form(None), lng: Optional[float] = Form(None), user: dict = Depends(partner_only)):
-    r = await _mine(aid, user)
+async def do_check_out(r: dict, user: dict, file: Optional[UploadFile], lat: Optional[float], lng: Optional[float], method: str = "app") -> dict:
     now = ist_now()
     if r["status"] != "checked_in":
         raise HTTPException(409, "Check in first" if r["status"] == "scheduled" else "You have already checked out" if r["status"] == "checked_out" else "This shift is closed")
     cin = datetime.fromisoformat(r["check_in"]["at"])
     end = _at(r["date"], r["end"])
-    photo = await store_image(file, user, "photo") if file is not None and file.filename else None
+    photo = await store_image(file, user, "photo") if file is not None and getattr(file, "filename", "") else None
     early = max(0, int((end - now).total_seconds() // 60))
-    co = {"at": now.isoformat(), "photo_url": photo["url"] if photo else "", "lat": lat, "lng": lng, "early_min": early if early > EARLY_LEAVE_MIN else 0}
-    await db.b2b_attendance.update_one({"id": aid, "status": "checked_in"}, {"$set": {"status": "checked_out", "check_out": co, "minutes_worked": max(0, int((now - cin).total_seconds() // 60))},
-                                                                         "$push": {"history": {"at": now_iso(), "by": user["name"], "event": "checked out"}}})
-    return (await _view([await db.b2b_attendance.find_one({"id": aid}, {"_id": 0})], now))[0]
+    co = {"at": now.isoformat(), "photo_url": photo["url"] if photo else "", "lat": lat, "lng": lng, "early_min": early if early > EARLY_LEAVE_MIN else 0, "method": method}
+    event = "checked out" if method == "app" else "checked out by scanning the site QR code"
+    await db.b2b_attendance.update_one({"id": r["id"], "status": "checked_in"}, {"$set": {"status": "checked_out", "check_out": co, "minutes_worked": max(0, int((now - cin).total_seconds() // 60))},
+                                                                             "$push": {"history": {"at": now_iso(), "by": user["name"], "event": event}}})
+    return (await _view([await db.b2b_attendance.find_one({"id": r["id"]}, {"_id": 0})], now))[0]
+
+
+@attendance_router.post("/partner/attendance/{aid}/check-in")
+async def check_in(aid: str, file: UploadFile = File(...), lat: Optional[float] = Form(None), lng: Optional[float] = Form(None),
+                   accuracy: Optional[float] = Form(None), user: dict = Depends(partner_only)):
+    return await do_check_in(await _mine(aid, user), user, file, lat, lng, accuracy)
+
+
+@attendance_router.post("/partner/attendance/{aid}/check-out")
+async def check_out(aid: str, file: Optional[UploadFile] = File(None), lat: Optional[float] = Form(None), lng: Optional[float] = Form(None), user: dict = Depends(partner_only)):
+    return await do_check_out(await _mine(aid, user), user, file, lat, lng)
 
 
 # ---------------------------------------------------------------- admin

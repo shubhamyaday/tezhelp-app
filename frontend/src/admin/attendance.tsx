@@ -68,7 +68,7 @@ function ShiftRow({ r, reload }: { r: any; reload: () => void }) {
             <T weight="bold" style={{ flex: 1 }}>{r.partner_name} <T v="caption" color={colors.muted}>{r.cover ? "cover" : r.role}</T></T>
             <Badge label={LABEL[r.state] || r.state} />
           </View>
-          <T v="small" color={colors.muted}>{r.start} to {r.end}{r.check_in?.at ? ` · in ${hm(r.check_in.at)}` : ""}{r.check_out?.at ? ` · out ${hm(r.check_out.at)}` : ""}{r.minutes_worked ? ` · ${Math.floor(r.minutes_worked / 60)}h ${r.minutes_worked % 60}m` : ""}</T>
+          <T v="small" color={colors.muted}>{r.start} to {r.end}{r.check_in?.at ? ` · in ${hm(r.check_in.at)}${r.check_in.method === "qr" ? " (QR)" : ""}` : ""}{r.check_out?.at ? ` · out ${hm(r.check_out.at)}${r.check_out.method === "qr" ? " (QR)" : ""}` : ""}{r.minutes_worked ? ` · ${Math.floor(r.minutes_worked / 60)}h ${r.minutes_worked % 60}m` : ""}</T>
           {r.flags?.length ? <T v="caption" color={colors.warning}>{r.flags.join(" · ")}</T> : null}
           {r.covering ? <T v="caption" color={colors.muted}>Covering {r.covering}</T> : null}
           {r.note ? <T v="caption" color={colors.muted}>Note: {r.note}</T> : null}
