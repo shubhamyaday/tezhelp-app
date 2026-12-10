@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { Linking, View } from "react-native";
 
 import { api, money } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
-import { Badge, Button, Card, ErrorView, Icon, Loading, T } from "@/src/ui";
+import { Badge, Button, Card, ErrorView, Icon, Loading, Sheet, T, toast } from "@/src/ui";
+import { ScrollView } from "react-native";
 import { monthLabel } from "./monthNav";
 import { useLoad } from "./useLoad";
 
@@ -31,6 +32,37 @@ function Alert({ icon, title, text, onPress, tone }: { icon: string; title: stri
       <View style={{ flex: 1 }}><T weight="bold">{title}</T>{text ? <T v="caption" color={colors.muted}>{text}</T> : null}</View>
       <Icon name="chevron-right" size={18} color={colors.muted} />
     </Card>
+  );
+}
+
+/** Offices that asked for a same-day replacement. TezHelp picks one of its own staff. */
+function Replacements({ tick }: { tick: number }) {
+  const { colors } = useTheme();
+  const q = useLoad<any[]>("/admin/b2b/replacements", [tick]);
+  const pool = useLoad<any[]>("/admin/b2b/staff", []);
+  const [sel, setSel] = useState<any>(null);
+  const pick = async (pid: string) => {
+    try { await api(`/admin/b2b/replacements/${sel.id}/assign`, { body: { partner_id: pid } }); toast("Assigned. The office has been told."); setSel(null); q.load(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
+  const hm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "");
+  if (!q.data?.length) return null;
+  return (
+    <View style={{ gap: space.sm }}>
+      <T v="h2">Replacement requests</T>
+      {q.data.map((r: any) => (
+        <Card key={r.id} style={{ gap: 4, borderLeftWidth: 4, borderLeftColor: r.status === "requested" ? "#C0392B" : colors.success }} testID={`rep-${r.id}`}>
+          <View style={{ flexDirection: "row", gap: space.sm }}><T weight="bold" style={{ flex: 1 }}>{r.client_name} · {r.site_name}</T><Badge label={r.status === "requested" ? "Needs someone" : "Assigned"} /></View>
+          <T v="small" color={colors.muted}>{r.role} for {r.date}, {r.start} to {r.end} · replacing {r.missing_name} · {money(r.price)}{r.status === "requested" ? ` · must arrive by ${hm(r.deadline)}` : ` · ${r.assigned_name} ${r.assigned_mobile || ""}`}</T>
+          {r.status === "requested" ? <View style={{ flexDirection: "row" }}><Button small title="Assign someone" onPress={() => setSel(r)} testID={`rep-assign-${r.id}`} /></View> : null}
+        </Card>
+      ))}
+      <Sheet visible={!!sel} onClose={() => setSel(null)} title="Who goes?">
+        <ScrollView contentContainerStyle={{ gap: space.md }}>
+          {(pool.data || []).map((p) => <Card key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}><View style={{ flex: 1 }}><T weight="bold">{p.name}</T><T v="caption" color={colors.muted}>{p.mobile}</T></View><Button small title="Send" onPress={() => pick(p.id)} /></Card>)}
+        </ScrollView>
+      </Sheet>
+    </View>
   );
 }
 
@@ -65,6 +97,7 @@ export function TodaySection({ tick, go }: P) {
         </Card>
       ) : null}
 
+      <Replacements tick={tick} />
       <T v="h2">Needs your attention</T>
       {nothing ? <Card tone="sage"><T weight="bold">All clear</T><T color={colors.muted}>Nobody is missing, no repairs are stuck, and nothing is waiting to be billed.</T></Card> : null}
       {d.attention.map((x: any) => (

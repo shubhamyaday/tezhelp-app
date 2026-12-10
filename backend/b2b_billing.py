@@ -136,6 +136,10 @@ async def _build(client: dict, month: str, keep: Optional[dict] = None) -> dict:
     async for t in db.b2b_tickets.find(tq, {"_id": 0}).sort("closed_at", 1):
         ticket_ids.append(t["id"])
         lines.append({"kind": "repair", "description": f"Repair {t['ticket_no']}: {t['title']}", "qty": 1, "rate": r2(t["cost"]), "amount": r2(t["cost"]), "ticket_id": t["id"]})
+    replacement_ids = []
+    async for rp in db.b2b_replacements.find({"client_id": client["id"], "status": "assigned", "price": {"$gt": 0}, "date": {"$regex": f"^{month}"}, "$or": [{"invoice_id": {"$exists": False}}, {"invoice_id": None}, {"invoice_id": keep.get("id", "-")}]}, {"_id": 0}).sort("date", 1):
+        replacement_ids.append(rp["id"])
+        lines.append({"kind": "replacement", "description": f"Replacement {rp['role']} for {rp['date']} at {rp.get('site_name', '')}", "qty": 1, "rate": r2(rp["price"]), "amount": r2(rp["price"]), "replacement_id": rp["id"]})
     for e in keep.get("extra_lines") or []:
         lines.append({"kind": "extra", "description": e["description"], "qty": 1, "rate": r2(e["amount"]), "amount": r2(e["amount"])})
     if not lines:
@@ -146,7 +150,7 @@ async def _build(client: dict, month: str, keep: Optional[dict] = None) -> dict:
     seller = _state(cfg.get("business_gstin", ""))
     buyer = _state(client.get("gst_no", "")) or seller
     same = (seller == buyer)
-    return {"lines": lines, "service_days": sd, "ticket_ids": ticket_ids, "place_of_supply": buyer, "intra_state": same, **money_split(sub, same)}
+    return {"lines": lines, "service_days": sd, "ticket_ids": ticket_ids, "replacement_ids": replacement_ids, "place_of_supply": buyer, "intra_state": same, **money_split(sub, same)}
 
 
 def _public(inv: dict) -> dict:
@@ -238,6 +242,8 @@ async def issue(iid: str, admin: dict = Depends(admin_only)):
     await db.b2b_invoices.update_one({"id": iid, "status": "draft"}, {"$set": {"status": "issued", "number": number, "issued_on": today.isoformat(), "due_date": (today + timedelta(days=DUE_DAYS)).isoformat(), "issued_at": now_iso()}})
     if inv.get("ticket_ids"):
         await db.b2b_tickets.update_many({"id": {"$in": inv["ticket_ids"]}}, {"$set": {"invoice_id": iid}})
+    if inv.get("replacement_ids"):
+        await db.b2b_replacements.update_many({"id": {"$in": inv["replacement_ids"]}}, {"$set": {"invoice_id": iid}})
     await audit(admin, "b2b_invoice_issued", "b2b_invoice", iid, {"number": number, "total": inv["total"]})
     return _public(await _get(iid))
 

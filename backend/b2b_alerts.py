@@ -16,11 +16,13 @@ try:
     from backend.partners import admin_only
     from backend.b2b_attendance import ensure_day, ist_now, LATE_MIN
     from backend.b2b_reports import _unbilled
+    from backend.b2b_replace import alert_office_late
 except ModuleNotFoundError:
     from core import *  # noqa
     from partners import admin_only
     from b2b_attendance import ensure_day, ist_now, LATE_MIN
     from b2b_reports import _unbilled
+    from b2b_replace import alert_office_late
 
 alerts_router = APIRouter(prefix="/api")
 
@@ -74,6 +76,11 @@ async def check_shifts(now: datetime) -> dict:
             s = await db.b2b_sites.find_one({"id": r["site_id"]}, {"name": 1}) or {}
             c = await db.b2b_clients.find_one({"id": r["client_id"]}, {"name": 1}) or {}
             sites[r["site_id"]] = f"{c.get('name', '')} · {s.get('name', '')}"
+    for r in fresh:                                    # the office hears too, with a replacement offer
+        try:
+            await alert_office_late(r, names[r["partner_id"]], sites[r["site_id"]].split(" · ", 1)[-1])
+        except Exception as e:
+            logger.error(f"office late alert failed: {e}")
     if len(fresh) > 3:
         lines = "; ".join(f"{names[r['partner_id']]} ({sites[r['site_id']]}, {r['start']})" for r in fresh[:6]) + ("…" if len(fresh) > 6 else "")
         await _tell_admins(f"{len(fresh)} staff have not checked in", lines, f"b2b_late_batch:{d}:{now.strftime('%H%M')}")

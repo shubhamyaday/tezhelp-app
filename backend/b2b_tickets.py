@@ -84,7 +84,7 @@ async def _view(rows: list, partner: bool = False) -> list:
         v.update({"site_name": (sites.get(r["site_id"]) or {}).get("name", ""), "client_name": clients.get(r["client_id"], ""),
                   "assigned_name": (users.get(r.get("assigned_to")) or {}).get("name", ""), "assigned_mobile": (users.get(r.get("assigned_to")) or {}).get("mobile", ""),
                   "raised_by_name": r["raised_by"].get("name") or (users.get(r["raised_by"].get("id")) or {}).get("name", ""),
-                  "overdue": r["status"] == "open" and age_h > SLA_HOURS, "age_hours": round(age_h, 1)})
+                  "overdue": r["status"] == "open" and age_h > SLA_HOURS and r.get("handler", "tezhelp") == "tezhelp", "handler": r.get("handler", "tezhelp"), "age_hours": round(age_h, 1)})
         if partner:
             for k in ("cost", "billable"):
                 v.pop(k, None)
@@ -98,12 +98,12 @@ def _event(by: str, text: str) -> dict:
     return {"at": now_iso(), "by": by, "event": text}
 
 
-async def _create(body: TicketIn, raised_by: dict, photo_url: str = "") -> dict:
+async def _create(body: TicketIn, raised_by: dict, photo_url: str = "", handler: str = "tezhelp") -> dict:
     site = await db.b2b_sites.find_one({"id": body.site_id, "client_id": body.client_id}, {"_id": 0, "id": 1})
     if not site:
         raise HTTPException(404, "Site not found for this client")
     doc = {"id": uid(), "ticket_no": await _next_no(), "client_id": body.client_id, "site_id": body.site_id, "title": _clean(body.title, 100), "description": _clean(body.description, 500),
-           "category": body.category, "priority": body.priority, "reported_by": _clean(body.reported_by, 60), "status": "open", "assigned_to": None, "raised_by": raised_by,
+           "category": body.category, "priority": body.priority, "reported_by": _clean(body.reported_by, 60), "status": "open", "assigned_to": None, "raised_by": raised_by, "handler": handler,
            "photos": [{"kind": "before", "url": photo_url, "by": raised_by["name"], "at": now_iso()}] if photo_url else [], "cost": 0, "billable": False, "resolution": "",
            "created_at": ist_now().isoformat(), "history": [_event(raised_by["name"], "ticket raised")]}
     await db.b2b_tickets.insert_one(doc)
@@ -113,7 +113,7 @@ async def _create(body: TicketIn, raised_by: dict, photo_url: str = "") -> dict:
 # ---------------------------------------------------------------- admin
 @tickets_router.get("/admin/b2b/tickets")
 async def list_tickets(group: str = "active", client_id: Optional[str] = None, admin: dict = Depends(admin_only)):
-    q: dict = {"client_id": client_id} if client_id else {}
+    q: dict = {"client_id": client_id} if client_id else {"handler": {"$ne": "office"}}
     counts = {"active": 0, "overdue": 0, "done": 0}
     async for t in db.b2b_tickets.find(q, {"status": 1, "created_at": 1}):
         if t["status"] in ACTIVE:
@@ -232,9 +232,14 @@ async def raise_ticket(site_id: str = Form(...), title: str = Form(...), descrip
     except Exception:
         raise HTTPException(400, "Please add a short title and choose a valid type")
     photo = await store_image(file, user, "photo") if file is not None and file.filename else None
-    doc = await _create(body, {"kind": "partner", "id": user["id"], "name": user["name"]}, photo["url"] if photo else "")
-    for aid in await _admins():
-        await notify(aid, "account", f"Problem reported: {doc['ticket_no']}", f"{doc['title']} (by {user['name']})", "/admin", must_see=True)
+    mine = bool(user.get("client_id"))                      # staff an office added report to that office, which decides who fixes it
+    doc = await _create(body, {"kind": "partner", "id": user["id"], "name": user["name"]}, photo["url"] if photo else "", handler="office" if mine else "tezhelp")
+    if mine:
+        async for o in db.users.find({"role": "client", "client_id": user["client_id"], "status": "active"}, {"id": 1}):
+            await notify(o["id"], "b2b_alert", f"Problem reported: {doc['title']}", f"{user['name']} reported it at {s.get('name', 'your site')}. Fix it yourself or ask TezHelp.", "/office", must_see=True)
+    else:
+        for aid in await _admins():
+            await notify(aid, "account", f"Problem reported: {doc['ticket_no']}", f"{doc['title']} (by {user['name']})", "/admin", must_see=True)
     return (await _view([await db.b2b_tickets.find_one({"id": doc["id"]}, {"_id": 0})], partner=True))[0]
 
 
@@ -266,6 +271,10 @@ async def resolve(tid: str, note: str = Form(...), file: UploadFile = File(...),
     await db.b2b_tickets.update_one({"id": tid, "status": {"$in": ["assigned", "in_progress"]}},
                                     {"$set": {"status": "resolved", "resolution": note, "resolved_at": ist_now().isoformat()},
                                      "$push": {"photos": {"kind": "after", "url": photo["url"], "by": user["name"], "at": now_iso()}, "history": _event(user["name"], f"resolved: {note}")}})
-    for aid in await _admins():
-        await notify(aid, "account", f"Fixed: {t['ticket_no']}", f"{t['title']} resolved by {user['name']}. Please review and close.", "/admin", must_see=True)
+    if t.get("handler") == "office":
+        async for o in db.users.find({"role": "client", "client_id": t["client_id"], "status": "active"}, {"id": 1}):
+            await notify(o["id"], "b2b_alert", f"Fixed: {t['title']}", f"{user['name']} says it is fixed. Please check and close it.", "/office", must_see=True)
+    else:
+        for aid in await _admins():
+            await notify(aid, "account", f"Fixed: {t['ticket_no']}", f"{t['title']} resolved by {user['name']}. Please review and close.", "/admin", must_see=True)
     return (await _view([await db.b2b_tickets.find_one({"id": tid}, {"_id": 0})], partner=True))[0]

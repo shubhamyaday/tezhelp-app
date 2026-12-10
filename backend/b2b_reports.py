@@ -46,9 +46,9 @@ async def today(admin: dict = Depends(admin_only)):
             c["late"] += 1
     attention.sort(key=lambda x: x["start"])
 
-    tk = {"active": 0, "unassigned": 0, "overdue": 0, "to_review": await db.b2b_tickets.count_documents({"status": "resolved"})}
+    tk = {"active": 0, "unassigned": 0, "overdue": 0, "to_review": await db.b2b_tickets.count_documents({"status": "resolved", "handler": {"$ne": "office"}})}
     urgent = []
-    async for t in db.b2b_tickets.find({"status": {"$in": list(ACTIVE)}}, {"_id": 0}).sort("created_at", 1):
+    async for t in db.b2b_tickets.find({"status": {"$in": list(ACTIVE)}, "handler": {"$ne": "office"}}, {"_id": 0}).sort("created_at", 1):
         tk["active"] += 1
         old = (now - datetime.fromisoformat(t["created_at"])).total_seconds() > SLA_HOURS * 3600
         if t["status"] == "open":

@@ -37,6 +37,31 @@ function Form({ p, onClose, onDone }: { p?: any; onClose: () => void; onDone: ()
   );
 }
 
+function Rates() {
+  const { colors } = useTheme();
+  const q = useLoad<any>("/admin/b2b/replacement-rates", []);
+  const [c, setC] = useState<string | null>(null);
+  const [t, setT] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!q.data) return null;
+  const save = async () => {
+    setBusy(true);
+    try { await api("/admin/b2b/replacement-rates", { method: "PUT", body: { cleaner: Number(c ?? q.data.cleaner), technician: Number(t ?? q.data.technician) } }); toast("Rates saved"); setC(null); setT(null); q.load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Card style={{ gap: space.sm }} testID="rep-rates">
+      <T v="h3">Same-day replacement price</T>
+      <T v="caption" color={colors.muted}>Offered to an office when its staff have not checked in 15 minutes after the shift starts. Per day, before GST. Leave 0 to offer nothing.</T>
+      <View style={{ flexDirection: "row", gap: space.sm }}>
+        <View style={{ flex: 1 }}><Input label="Cleaner, per day" value={c ?? String(q.data.cleaner || "")} onChangeText={setC} keyboardType="numeric" testID="rate-cleaner" /></View>
+        <View style={{ flex: 1 }}><Input label="Technician, per day" value={t ?? String(q.data.technician || "")} onChangeText={setT} keyboardType="numeric" testID="rate-tech" /></View>
+      </View>
+      <View style={{ flexDirection: "row" }}><Button small title="Save rates" loading={busy} disabled={c === null && t === null} onPress={save} testID="rate-save" /></View>
+    </Card>
+  );
+}
+
 export function StaffSection({ tick }: P) {
   const { colors } = useTheme();
   const q = useLoad<any[]>("/admin/b2b/staff-list", [tick]);
@@ -45,6 +70,7 @@ export function StaffSection({ tick }: P) {
   if (!q.data) return <Loading />;
   return (
     <View style={{ gap: space.md }}>
+      <Rates />
       <Button small icon="plus" title="Add staff member" onPress={() => setForm({})} testID="staff-add" />
       {!q.data.length ? <Empty icon="users" title="No staff yet" text="Add the people who clean and repair at your client offices. They sign in on their phone." /> : q.data.map((p) => (
         <Card key={p.id} onPress={() => setForm(p)} style={{ gap: 4 }} testID={`staff-${p.id}`}>

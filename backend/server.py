@@ -903,6 +903,8 @@ try:
     from backend.b2b_qr import qr_router
     from backend.b2b_portal import portal_router
     from backend.b2b_zones import zones_router
+    from backend.web_push import webpush_router
+    from backend.b2b_replace import replace_router
 except ModuleNotFoundError:
     from b2b_tickets import tickets_router
     from b2b_billing import billing_router
@@ -912,6 +914,8 @@ except ModuleNotFoundError:
     from b2b_qr import qr_router
     from b2b_portal import portal_router
     from b2b_zones import zones_router
+    from web_push import webpush_router
+    from b2b_replace import replace_router
 app.include_router(tickets_router)
 app.include_router(billing_router)
 app.include_router(reports_router)
@@ -920,6 +924,8 @@ app.include_router(alerts_router)
 app.include_router(qr_router)
 app.include_router(portal_router)
 app.include_router(zones_router)
+app.include_router(webpush_router)
+app.include_router(replace_router)
 try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:

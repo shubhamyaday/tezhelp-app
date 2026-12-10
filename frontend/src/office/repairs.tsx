@@ -10,7 +10,7 @@ import { postForm, takePhoto, Photo } from "@/src/utils/formPost";
 
 const CATS = ["plumbing", "electrical", "carpentry", "ac", "cleaning", "pest", "other"];
 const cap = (s: string) => (s === "ac" ? "AC" : s.charAt(0).toUpperCase() + s.slice(1));
-const STATUS: Record<string, string> = { open: "Received", assigned: "Assigned", in_progress: "In progress", resolved: "Fixed", closed: "Closed", cancelled: "Cancelled" };
+const STATUS: Record<string, string> = { open: "Open", assigned: "Assigned", in_progress: "In progress", resolved: "Fixed, to close", closed: "Closed", cancelled: "Cancelled" };
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 function NewRepair({ sites, onClose, onDone }: { sites: any[]; onClose: () => void; onDone: () => void }) {
@@ -25,7 +25,7 @@ function NewRepair({ sites, onClose, onDone }: { sites: any[]; onClose: () => vo
   const snap = async () => { const r = await takePhoto(); if (r.photo) setPhoto(r.photo); else if (r.denied) toast("Camera access is blocked in settings.", "error"); };
   const send = async () => {
     setBusy(true);
-    try { await postForm("/office/tickets", { site_id: sid, title, description: desc, category: cat, priority: urgent ? "urgent" : "normal" }, photo); toast("Sent. We respond within 4 hours."); onDone(); onClose(); }
+    try { await postForm("/office/tickets", { site_id: sid, title, description: desc, category: cat, priority: urgent ? "urgent" : "normal" }, photo); toast("Reported. Fix it yourself or ask TezHelp."); onDone(); onClose(); }
     catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
   return (
@@ -44,6 +44,29 @@ function NewRepair({ sites, onClose, onDone }: { sites: any[]; onClose: () => vo
   );
 }
 
+function Actions({ t, staff, reload }: { t: any; staff: any[]; reload: () => void }) {
+  const [note, setNote] = useState("");
+  const [fix, setFix] = useState(false);
+  const [pick, setPick] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (path: string, body: any, ok: string) => { setBusy(true); try { await api(path, { body }); toast(ok); setFix(false); setPick(false); reload(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } };
+  if (t.handler === "tezhelp") return <T v="caption" color="#5A6A62">{["closed", "cancelled"].includes(t.status) ? "" : "TezHelp is handling this one."}</T>;
+  if (["closed", "cancelled"].includes(t.status)) return null;
+  if (t.status === "resolved") return <View style={{ flexDirection: "row", gap: space.sm }}><Button small title="Looks good, close it" loading={busy} onPress={() => run(`/office/tickets/${t.id}/close`, {}, "Closed")} /><Button small variant="light" title="Ask TezHelp instead" onPress={() => run(`/office/tickets/${t.id}/ask-tezhelp`, {}, "TezHelp has been asked")} /></View>;
+  const techs = staff.filter((p) => p.status === "active" && p.kind === "technician");
+  return (
+    <View style={{ gap: space.sm }}>
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+        <Button small variant="light" title="I fixed it" onPress={() => setFix(!fix)} testID={`orepair-fix-${t.id}`} />
+        {techs.length ? <Button small variant="light" title="Give to my technician" onPress={() => setPick(!pick)} /> : null}
+        <Button small title="Ask TezHelp to fix" loading={busy} onPress={() => run(`/office/tickets/${t.id}/ask-tezhelp`, {}, "TezHelp has been asked. We respond within 4 hours.")} testID={`orepair-ask-${t.id}`} />
+      </View>
+      {fix ? <View style={{ gap: space.sm }}><Input label="What was done?" value={note} onChangeText={setNote} /><Button small title="Mark as fixed" disabled={note.trim().length < 3} loading={busy} onPress={() => run(`/office/tickets/${t.id}/fix`, { note }, "Marked as fixed")} /></View> : null}
+      {pick ? <View style={{ flexDirection: "row", gap: space.xs, flexWrap: "wrap" }}>{techs.map((p) => <Chip key={p.id} label={p.name} selected={t.assigned_to === p.id} onPress={() => run(`/office/tickets/${t.id}/assign`, { partner_id: p.id }, `Given to ${p.name}`)} />)}</View> : null}
+    </View>
+  );
+}
+
 export function RepairsTab({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const [group, setGroup] = useState<"active" | "done">("active");
@@ -59,7 +82,7 @@ export function RepairsTab({ tick }: { tick: number }) {
         <View style={{ flex: 1 }} />
         <Button small icon="plus" title="Report a problem" onPress={() => setAdd(true)} testID="orepair-new" />
       </View>
-      {q.error ? <ErrorView message={q.error} onRetry={q.load} /> : !q.data ? <Loading /> : !q.data.length ? <Empty icon="tool" title={group === "active" ? "Nothing open" : "Nothing here yet"} text="Report a leak, a broken light or an AC fault. We respond within 4 hours." /> : q.data.map((t) => (
+      {q.error ? <ErrorView message={q.error} onRetry={q.load} /> : !q.data ? <Loading /> : !q.data.length ? <Empty icon="tool" title={group === "active" ? "Nothing open" : "Nothing here yet"} text="Report a leak, a broken light or an AC fault. You can fix it yourself, or ask TezHelp, who respond within 4 hours." /> : q.data.map((t) => (
         <Card key={t.id} style={{ gap: 4 }} testID={`orepair-${t.id}`}>
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
             <T v="h3" style={{ flex: 1 }}>{t.title}</T>{t.priority === "urgent" ? <Badge label="Urgent" /> : null}<Badge label={STATUS[t.status] || t.status} />
@@ -69,7 +92,8 @@ export function RepairsTab({ tick }: { tick: number }) {
           {t.assigned_name ? <T v="small" color={colors.muted}>Technician: {t.assigned_name}</T> : null}
           {t.resolution ? <T v="small">Fixed: {t.resolution}</T> : null}
           <View style={{ flexDirection: "row", gap: space.xs }}>{(t.photos || []).filter((p: any) => p.url).map((p: any, i: number) => <Image key={i} source={{ uri: fileUrl(p.url) }} style={{ width: 56, height: 56, borderRadius: 10 }} contentFit="cover" />)}</View>
-          {t.status === "open" ? <View style={{ flexDirection: "row" }}><Button small variant="ghost" title="Cancel request" onPress={() => cancel(t.id)} /></View> : null}
+          <Actions t={t} staff={me.data?.staff || []} reload={q.load} />
+          {t.status === "open" && t.handler !== "tezhelp" ? <View style={{ flexDirection: "row" }}><Button small variant="ghost" title="Cancel" onPress={() => cancel(t.id)} /></View> : null}
         </Card>
       ))}
       <Sheet visible={add} onClose={() => setAdd(false)} title="Report a problem">{add ? <NewRepair sites={(me.data?.sites || []).filter((s: any) => s.status === "active")} onClose={() => setAdd(false)} onDone={q.load} /> : null}</Sheet>

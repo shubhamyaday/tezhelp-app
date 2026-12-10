@@ -14,6 +14,7 @@ import b2b_alerts as AL
 import b2b_attendance as A
 import b2b_billing as BL
 import b2b_reports as R
+import b2b_replace as RR
 import core
 
 
@@ -23,7 +24,7 @@ def at(h, m, d=(2026, 12, 8)):
 
 async def setup(staff=1):
     d = AsyncMongoMockClient()["al_test"]
-    for m in (core, B, A, AL, R, BL):
+    for m in (core, B, A, AL, R, RR, BL):
         m.db = d
     await d.users.insert_one({"id": "a1", "name": "Admin", "mobile": "9999999999", "role": "admin", "status": "active"})
     await d.users.insert_one({"id": "a2", "name": "Boss", "mobile": "9999999998", "role": "admin", "status": "active"})

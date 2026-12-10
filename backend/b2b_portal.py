@@ -301,9 +301,7 @@ async def raise_ticket(site_id: str = Form(...), title: str = Form(...), descrip
     except Exception:
         raise HTTPException(400, "Please add a short title and choose a valid type")
     photo = await store_image(file, me, "photo") if file is not None and file.filename else None
-    doc = await _create_ticket(body, {"kind": "client", "id": me["id"], "name": me["name"]}, photo["url"] if photo else "")
-    for aid in await _admins():
-        await notify(aid, "account", f"Repair requested: {doc['ticket_no']}", f"{doc['title']} ({me['client']['name']})", "/admin", must_see=True)
+    doc = await _create_ticket(body, {"kind": "client", "id": me["id"], "name": me["name"]}, photo["url"] if photo else "", handler="office")      # the office decides: fix it itself, or ask TezHelp
     return _ticket_public((await _ticket_view([await db.b2b_tickets.find_one({"id": doc["id"]}, {"_id": 0})]))[0])
 
 

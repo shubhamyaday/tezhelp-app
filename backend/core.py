@@ -680,6 +680,15 @@ async def notify(user_id: str, ntype: str, title: str, body: str, link: str = ""
         return
     await db.notifications.insert_one({"id": uid(), "user_id": user_id, "type": ntype, "title": title, "body": body,
                                        "link": link, "read": False, "dedupe": dedupe, "created_at": now_iso()})
+    if push:
+        try:
+            try:
+                from web_push import send_web_push
+            except ModuleNotFoundError:
+                from backend.web_push import send_web_push
+            await send_web_push(user_id, title, body, link or "/")
+        except Exception as e:  # never block
+            logger.warning(f"Web push failed (non-blocking): {e}")
     if push and prefs.get("push", True):
         try:
             from push import send_push
