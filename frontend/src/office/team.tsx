@@ -5,6 +5,7 @@ import { api } from "@/src/api";
 import { ChecklistSheet, Pick, SiteForm } from "@/src/admin/clients";
 import { useLoad } from "@/src/admin/useLoad";
 import { space, useTheme } from "@/src/theme";
+import { QrSheet, SuppliesSheet } from "./qr";
 import { Badge, Button, Card, Chip, Empty, ErrorView, Input, Loading, Sheet, T, toast } from "@/src/ui";
 
 const KINDS = ["cleaner", "technician"];
@@ -62,6 +63,7 @@ function SiteCard({ s, staff, reload }: { s: any; staff: any[]; reload: () => vo
   const [edit, setEdit] = useState(false);
   const [list, setList] = useState(false);
   const [add, setAdd] = useState(false);
+  const [qr, setQr] = useState(false);
   const [tpl, setTpl] = useState<any>(null);
   const openList = async () => {
     try { const r = await api(`/office/sites/${s.id}/checklist`); setTpl({ ...s, checklist: r.items.map((i: any) => ({ ...i })) }); setList(true); } catch (e: any) { toast(e.message, "error"); }
@@ -80,9 +82,11 @@ function SiteCard({ s, staff, reload }: { s: any; staff: any[]; reload: () => vo
       ))}
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", marginTop: space.xs }}>
         <Button small icon="user-plus" title="Add staff" onPress={() => setAdd(true)} testID={`osite-add-${s.id}`} />
+        <Button small variant="light" icon="grid" title="QR codes" onPress={() => setQr(true)} testID={`osite-qr-${s.id}`} />
         <Button small variant="light" title="Checklist" onPress={openList} />
         <Button small variant="light" title="Edit site" onPress={() => setEdit(true)} />
       </View>
+      <Sheet visible={qr} onClose={() => setQr(false)} title={`QR codes for ${s.name}`}>{qr ? <QrSheet site={s} /> : null}</Sheet>
       <Sheet visible={edit} onClose={() => setEdit(false)} title="Edit site"><SiteForm office cid="" initial={s} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload(); }} /></Sheet>
       <Sheet visible={add} onClose={() => setAdd(false)} title={`Add staff to ${s.name}`}><AssignSheet site={s} staff={staff} onClose={() => setAdd(false)} onChanged={reload} /></Sheet>
       <Sheet visible={list} onClose={() => setList(false)} title={`Checklist for ${s.name}`}>{tpl ? <ChecklistSheet office site={tpl} onClose={() => setList(false)} onSaved={() => { setList(false); reload(); }} /> : null}</Sheet>
@@ -96,6 +100,7 @@ export function TeamTab({ tick }: { tick: number }) {
   const [view, setView] = useState<"sites" | "staff">("sites");
   const [addSite, setAddSite] = useState(false);
   const [form, setForm] = useState<any>(null);
+  const [sup, setSup] = useState(false);
   if (q.error) return <ErrorView message={q.error} onRetry={q.load} />;
   if (!q.data) return <Loading />;
   const { sites, staff } = q.data;
@@ -107,7 +112,7 @@ export function TeamTab({ tick }: { tick: number }) {
       </View>
       {view === "sites" ? (
         <>
-          <View style={{ flexDirection: "row" }}><Button small icon="plus" title="Add site" onPress={() => setAddSite(true)} testID="osite-new" /></View>
+          <View style={{ flexDirection: "row" }}><Button small icon="plus" title="Add site" onPress={() => setAddSite(true)} testID="osite-new" /><View style={{ width: space.sm }} /><Button small variant="light" title="Supply items" onPress={() => setSup(true)} /></View>
           {!sites.length ? <Empty icon="building" title="Add your first site" text="A site is the floor or branch where your staff work. Add its address and shift timings." /> : sites.map((s: any) => <SiteCard key={s.id} s={s} staff={staff} reload={q.load} />)}
         </>
       ) : (
@@ -116,7 +121,7 @@ export function TeamTab({ tick }: { tick: number }) {
           {!staff.length ? <Empty icon="users" title="No staff yet" text="Add your own cleaners and technicians. They sign in on their phone and check in at your site." /> : staff.map((p: any) => (
             <Card key={p.id} onPress={() => setForm(p)} style={{ gap: 4 }}>
               <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
-                <T v="h3" style={{ flex: 1 }}>{p.name}</T><Badge label={p.kind === "technician" ? "Technician" : "Cleaner"} />{p.status !== "active" ? <Badge label="Off" /> : null}
+                <T v="h3" style={{ flex: 1 }}>{p.name}</T><Badge label={p.kind === "technician" ? "Our technician" : "Our cleaner"} />{p.status !== "active" ? <Badge label="Off" /> : null}
               </View>
               <T color={colors.muted}>{p.mobile}</T>
               <T v="caption" color={colors.muted}>{p.sites.length ? p.sites.map((s: any) => s.site).join(" · ") : "Not on any site yet"}</T>
@@ -125,6 +130,7 @@ export function TeamTab({ tick }: { tick: number }) {
           ))}
         </>
       )}
+      <Sheet visible={sup} onClose={() => setSup(false)} title="Supply items">{sup ? <SuppliesSheet onClose={() => setSup(false)} /> : null}</Sheet>
       <Sheet visible={addSite} onClose={() => setAddSite(false)} title="Add site"><SiteForm office cid="" onClose={() => setAddSite(false)} onSaved={() => { setAddSite(false); q.load(); }} /></Sheet>
       <Sheet visible={!!form} onClose={() => setForm(null)} title={form?.id ? "Edit staff member" : "Add staff member"}>{form ? <StaffForm p={form.id ? form : undefined} onClose={() => setForm(null)} onDone={q.load} /> : null}</Sheet>
     </View>

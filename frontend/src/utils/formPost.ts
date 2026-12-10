@@ -28,3 +28,14 @@ export async function takePhoto(opts: { front?: boolean } = {}): Promise<{ photo
   const a = res.assets[0];
   return { photo: { uri: a.uri, name: a.fileName ?? "photo.jpg", mimeType: a.mimeType ?? "image/jpeg" }, denied: false };
 }
+
+/** Same as postForm, with several named photos (for example a selfie and a before photo). Missing photos are skipped. */
+export async function postFiles<T = any>(path: string, fields: Record<string, string>, files: Record<string, Photo | null | undefined>): Promise<T> {
+  const token = await loadToken();
+  if (!token) throw new Error("Please sign in again.");
+  const picked = Object.fromEntries(Object.entries(files).filter(([, v]) => !!v)) as Record<string, Photo>;
+  const r = await uploadForm(`${BACKEND_URL}/api${path}`, { headers: { Authorization: `Bearer ${token}` }, fields, files: picked });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.");
+  return body as T;
+}

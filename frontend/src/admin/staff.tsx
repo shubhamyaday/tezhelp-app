@@ -50,7 +50,7 @@ export function StaffSection({ tick }: P) {
         <Card key={p.id} onPress={() => setForm(p)} style={{ gap: 4 }} testID={`staff-${p.id}`}>
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
             <T v="h3" style={{ flex: 1 }}>{p.name}</T>
-            <Badge label={KINDS.find(([k]) => k === p.kind)?.[1] || "Staff"} />
+            <Badge label={p.client_id ? `Client staff · ${p.client_name}` : "TezHelp staff"} /><Badge label={KINDS.find(([k]) => k === p.kind)?.[1] || "Staff"} />
             {p.status !== "active" ? <Badge label={p.status === "banned" ? "Banned" : "Inactive"} /> : null}
           </View>
           <T color={colors.muted}>{p.mobile}</T>

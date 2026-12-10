@@ -4,7 +4,7 @@ Each site has a template (what must be done, where, whether a photo is needed). 
 created from the template and frozen, so editing the template later never rewrites history. Staff tick tasks off only after they have
 checked in, and a task that needs proof cannot be ticked without a photo.
 """
-from datetime import date
+from datetime import date, datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -149,11 +149,16 @@ async def tick(rid: str, task_id: str, done: bool = Form(True), note: str = Form
         photo = await store_image(file, user, "photo") if file is not None and file.filename else None
         if item["photo_required"] and not photo and not item.get("photo_url"):
             raise HTTPException(400, "This task needs a photo as proof")
-        sets = {"items.$.done": True, "items.$.done_at": ist_now().isoformat(), "items.$.done_by": user["id"], "items.$.done_by_name": user["name"], "items.$.note": " ".join(note.split())[:200]}
+        now_t = ist_now()
+        marks = [datetime.fromisoformat(here["check_in"]["at"])] if (here.get("check_in") or {}).get("at") else []
+        marks += [datetime.fromisoformat(i["done_at"]) for i in run["items"] if i.get("done_at") and i["task_id"] != task_id]
+        started = max([m for m in marks if m <= now_t], default=None)          # started when the last task ended, or at check-in
+        timing = {"items.$.started_at": started.isoformat(), "items.$.minutes": max(0, round((now_t - started).total_seconds() / 60))} if started else {}
+        sets = {**timing, "items.$.done": True, "items.$.done_at": now_t.isoformat(), "items.$.done_by": user["id"], "items.$.done_by_name": user["name"], "items.$.note": " ".join(note.split())[:200]}
         if photo:
             sets["items.$.photo_url"] = photo["url"]
     else:
-        sets = {"items.$.done": False, "items.$.done_at": None, "items.$.done_by": None, "items.$.done_by_name": None, "items.$.note": "", "items.$.photo_url": None}
+        sets = {"items.$.done": False, "items.$.started_at": None, "items.$.minutes": None, "items.$.done_at": None, "items.$.done_by": None, "items.$.done_by_name": None, "items.$.note": "", "items.$.photo_url": None}
     await db.b2b_checklist_runs.update_one({"id": rid, "items.task_id": task_id}, {"$set": sets})
     run = await db.b2b_checklist_runs.find_one({"id": rid}, {"_id": 0})
     return {**run, **_counts(run), **await _names(run), "can_tick": True}

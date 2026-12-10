@@ -475,7 +475,14 @@ async def auto_assign(b: dict) -> None:
 # ------------------------------------------------------------------ partner app
 @partners_router.get("/partner/me")
 async def partner_me(user: dict = Depends(partner_only)):
-    return partner_card(user)
+    card = partner_card(user)
+    cid = user.get("client_id")
+    if cid:                                                    # staff an office added themselves: no jobs, earnings or availability
+        c = await db.b2b_clients.find_one({"id": cid}, {"_id": 0, "name": 1}) or {}
+        card = {**card, "employer": "office", "client_name": c.get("name", ""), "shows_earnings": False}
+    else:
+        card = {**card, "employer": "tezhelp", "client_name": ""}
+    return card
 
 
 class OnlineIn(BaseModel):

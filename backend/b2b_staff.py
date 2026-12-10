@@ -24,7 +24,7 @@ class StaffIn(BaseModel):
 
 def _card(u: dict, sites: list) -> dict:
     p = u.get("partner") or {}
-    return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u["status"], "kind": p.get("kind", "cleaner"), "sites": sites, "created_at": u.get("created_at")}
+    return {"id": u["id"], "name": u["name"], "mobile": u["mobile"], "status": u["status"], "kind": p.get("kind", "cleaner"), "sites": sites, "created_at": u.get("created_at"), "client_id": u.get("client_id") or ""}
 
 
 @staff_router.get("/admin/b2b/staff-list")
@@ -34,7 +34,8 @@ async def staff_list(admin: dict = Depends(admin_only)):
         for m in s.get("staff", []):
             on.setdefault(m["partner_id"], []).append({"site": s["name"], "role": m["role"]})
     q = {"role": "partner", "partner.type": {"$nin": ["vendor", "crew"]}}
-    return [_card(u, on.get(u["id"], [])) async for u in db.users.find(q, {"_id": 0, "pin_hash": 0}).sort("name", 1)]
+    names = {c["id"]: c["name"] async for c in db.b2b_clients.find({}, {"_id": 0, "id": 1, "name": 1})}
+    return [{**_card(u, on.get(u["id"], [])), "client_name": names.get(u.get("client_id"), "")} async for u in db.users.find(q, {"_id": 0, "pin_hash": 0}).sort("name", 1)]
 
 
 @staff_router.post("/admin/b2b/staff-list")

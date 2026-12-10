@@ -18,9 +18,10 @@ const hm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { 
 export function TodayTab({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const [date, setDate] = useState(ymd(new Date()));
-  const [view, setView] = useState<"att" | "list">("att");
+  const [view, setView] = useState<"att" | "list" | "visits">("att");
   const att = useLoad<any>(`/office/attendance?date=${date}`, [date, tick]);
   const lists = useLoad<any>(`/office/checklists?date=${date}`, [date, tick]);
+  const vis = useLoad<any>(`/office/visits?date=${date}`, [date, tick]);
   const c = att.data?.counts;
   const stat = (label: string, v: number, warn?: boolean) => (
     <Card style={{ flex: 1, minWidth: 80 }}><T v="caption" color={colors.muted}>{label}</T><T v="h1" color={warn && v ? colors.error : colors.onSurface}>{v}</T></Card>
@@ -30,6 +31,7 @@ export function TodayTab({ tick }: { tick: number }) {
       <View style={{ flexDirection: "row", gap: space.sm }}>
         <Chip label="Attendance" selected={view === "att"} onPress={() => setView("att")} testID="off-tab-att" />
         <Chip label="Checklists" selected={view === "list"} onPress={() => setView("list")} testID="off-tab-list" />
+        <Chip label="Washrooms & supplies" selected={view === "visits"} onPress={() => setView("visits")} testID="off-tab-visits" />
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Button small variant="light" icon="chevron-left" title="Prev" onPress={() => setDate(shift(date, -1))} />
@@ -39,7 +41,20 @@ export function TodayTab({ tick }: { tick: number }) {
         </View>
         <Button small variant="light" icon="chevron-right" title="Next" onPress={() => setDate(shift(date, 1))} />
       </View>
-      {view === "att" ? (att.error ? <ErrorView message={att.error} onRetry={att.load} /> : !att.data ? <Loading /> : (
+      {view === "visits" ? (vis.error ? <ErrorView message={vis.error} onRetry={vis.load} /> : !vis.data ? <Loading /> : (
+        <>
+          <View style={{ flexDirection: "row", gap: space.sm }}>{stat("Washrooms cleaned", vis.data.washroom)}{stat("Restocks", vis.data.supply)}{stat("In progress", vis.data.in_progress)}</View>
+          {!vis.data.visits.length ? <Empty icon="droplet" title="Nothing logged yet" text="When staff scan a washroom or supply QR, each visit shows here with its photos and time. Print the codes under Team, QR codes." /> : vis.data.visits.map((v: any) => (
+            <Card key={v.id} style={{ gap: space.xs }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm }}><T weight="bold" style={{ flex: 1 }}>{v.zone_name}</T><Badge label={v.status === "done" ? `${v.minutes} min` : "In progress"} /></View>
+              <T v="small" color={colors.muted}>{v.partner_name} · {v.site_name} · {hm(v.started_at)}{v.ended_at ? ` to ${hm(v.ended_at)}` : ""}</T>
+              {v.items?.length ? <T v="small">{v.items.map((i: any) => `${i.qty} ${i.unit} ${i.item}`).join(" · ")}</T> : null}
+              <View style={{ flexDirection: "row", gap: space.xs }}>{[v.selfie_url, v.before_url, v.after_url].filter(Boolean).map((u: string, i: number) => <Image key={i} source={{ uri: fileUrl(u) }} style={{ width: 64, height: 64, borderRadius: 10 }} contentFit="cover" />)}</View>
+              <T v="caption" color={colors.muted}>{[v.selfie_url ? "selfie" : "", v.before_url ? "before" : "", v.after_url ? "after" : ""].filter(Boolean).join(" · ")}</T>
+            </Card>
+          ))}
+        </>
+      )) : view === "att" ? (att.error ? <ErrorView message={att.error} onRetry={att.load} /> : !att.data ? <Loading /> : (
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{stat("Expected", c.expected)}{stat("Present", c.present)}{stat("Late", c.late, true)}{stat("Missing", c.missing, true)}</View>
           {!att.data.rows.length ? <Empty icon="calendar" title="No shifts this day" text="Add your staff to a site under Team. Shifts follow the site's working days." /> : att.data.rows.map((r: any) => (
@@ -68,7 +83,7 @@ export function TodayTab({ tick }: { tick: number }) {
                   <T style={{ width: 22 }} color={it.done ? colors.success : colors.muted}>{it.done ? "✓" : "○"}</T>
                   <View style={{ flex: 1 }}>
                     <T color={it.done ? colors.onSurface : colors.muted}>{it.title}</T>
-                    {it.done ? <T v="caption" color={colors.muted}>{it.done_by_name} · {hm(it.done_at)}{it.note ? ` · ${it.note}` : ""}</T> : null}
+                    {it.done ? <T v="caption" color={colors.muted}>{it.done_by_name} · {hm(it.started_at)}{it.started_at ? " to " : ""}{hm(it.done_at)}{it.minutes != null ? ` (${it.minutes} min)` : ""}{it.note ? ` · ${it.note}` : ""}</T> : null}
                   </View>
                   {it.photo_url ? <Image source={{ uri: fileUrl(it.photo_url) }} style={{ width: 44, height: 44, borderRadius: 8 }} contentFit="cover" /> : null}
                 </View>

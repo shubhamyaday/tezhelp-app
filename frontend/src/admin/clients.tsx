@@ -10,7 +10,7 @@ import { useLoad } from "./useLoad";
 type P = { tick: number; go: (s: string) => void };
 
 const STATUS = ["prospect", "trial", "active", "paused", "ended"];
-const PLANS = ["Basic", "Standard", "Pro", "Custom"];
+const PLANS = ["Free", "Basic", "Standard", "Pro", "Custom"];
 const ROLES = ["cleaner", "technician", "supervisor"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const tone = (s: string) => ({ active: "success", trial: "info", prospect: "muted", paused: "warning", ended: "muted" } as Record<string, string>)[s] || "muted";

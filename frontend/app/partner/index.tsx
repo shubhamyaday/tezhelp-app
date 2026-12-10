@@ -77,6 +77,7 @@ export default function PartnerHome() {
   }
   if (!me && !error) return <Loading />;
   if (me?.type === "vendor") return <VendorHome me={me} user={user} signOut={async () => { await signOut(); router.replace("/auth/login"); }} />;
+  const officeStaff = me?.employer === "office";
   const toggle = async (online: boolean) => {
     setMe((m: any) => ({ ...m, online }));
     try { await api("/partner/online", { method: "PUT", body: { online } }); toast(online ? t("You're online for new jobs") : t("You're offline — no new jobs will be assigned")); }
@@ -89,14 +90,14 @@ export default function PartnerHome() {
         <Avatar url={me?.photo_url} />
         <View style={{ flex: 1 }}>
           <T v="h2" testID="partner-name">{user.name}</T>
-          <T v="caption" color={colors.muted}>{t("TezHelp partner")}{me?.engagement === "part_time" ? ` · ${t("part-time")}` : ""}{me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
+          <T v="caption" color={colors.muted}>{officeStaff ? `Staff at ${me.client_name}` : "TezHelp staff"}{!officeStaff && me?.engagement === "part_time" ? ` · ${t("part-time")}` : ""}{!officeStaff && me?.categories?.length ? ` · ${me.categories.join(", ")}` : ""}</T>
         </View>
         <Button small variant="ghost" title={t("Sign out")} onPress={async () => { await signOut(); router.replace("/auth/login"); }} testID="partner-signout" />
       </View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
         {error ? <ErrorView message={error} onRetry={load} /> : null}
-        {me ? (
+        {me && !officeStaff ? (
           <Card tone={me.online ? "sage" : undefined} testID="partner-online-card" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <Icon name={me.online ? "circle-check" : "circle-pause"} size={24} color={me.online ? colors.success : colors.muted} />
             <View style={{ flex: 1 }}>
@@ -113,12 +114,14 @@ export default function PartnerHome() {
             <PartnerChecklist lists={lists} reload={load} />
             <PartnerTickets tickets={tickets} sites={sites} reload={load} />
             <PartnerSites sites={sites} />
-            {me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
+            {!officeStaff && me?.shows_earnings ? <PartnerEarnings incentive={me?.engagement === "full_time"} /> : null}
+            {!officeStaff ? <>
             <Section title={jobs.today.length === 1 ? t("Today · {n} job", { n: 1 }) : t("Today · {n} jobs", { n: jobs.today.length })}>
               {jobs.today.length ? jobs.today.map((j: any) => <JobCard key={j.id} j={j} />) : <Empty icon="sun" title={t("No jobs today")} text={t("Enjoy your day — new jobs show here.")} />}
             </Section>
             {jobs.upcoming.length ? <Section title={t("Upcoming")}>{jobs.upcoming.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
             {jobs.recent.length ? <Section title={t("Recent")}>{jobs.recent.map((j: any) => <JobCard key={j.id} j={j} />)}</Section> : null}
+            </> : null}
           </>
         )}
       </ScrollView>

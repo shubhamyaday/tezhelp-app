@@ -35,7 +35,7 @@ async def setup():
     for m in (A, BL, CL, T, P):
         m.ist_now = lambda: NOW
         m.today_ist = lambda: date(2026, 12, 8)
-    core._RATE = getattr(core, "_RATE", {})
+    core._hits.clear()
     return d
 
 

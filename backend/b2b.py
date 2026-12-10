@@ -21,7 +21,7 @@ b2b_router = APIRouter(prefix="/api")
 
 CLIENT_STATUS = ("prospect", "trial", "active", "paused", "ended")
 LIVE_STATUS = ("trial", "active")            # partners see sites of these clients only
-PLANS = ("Basic", "Standard", "Pro", "Custom")
+PLANS = ("Free", "Basic", "Standard", "Pro", "Custom")
 STAFF_ROLES = ("cleaner", "technician", "supervisor")
 GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -256,7 +256,7 @@ async def update_site(sid: str, body: SiteIn, admin: dict = Depends(admin_only))
 @b2b_router.get("/admin/b2b/staff")
 async def staff_pool(admin: dict = Depends(admin_only)):
     """Active partners who can be put on a site: people, not vendor businesses."""
-    q = {"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor"]}}
+    q = {"role": "partner", "status": "active", "partner.type": {"$nin": ["vendor"]}, "client_id": {"$exists": False}}      # TezHelp's own staff only
     return [{"id": u["id"], "name": u["name"], "mobile": u["mobile"], "categories": (u.get("partner") or {}).get("categories", [])}
             async for u in db.users.find(q, {"_id": 0, "id": 1, "name": 1, "mobile": 1, "partner.categories": 1}).sort("name", 1)]
 
@@ -269,6 +269,9 @@ async def assign_staff(sid: str, body: AssignIn, admin: dict = Depends(admin_onl
     p = await db.users.find_one({"id": body.partner_id, "role": "partner", "status": "active"}, {"_id": 0, "id": 1, "name": 1, "partner.type": 1})
     if not p or (p.get("partner") or {}).get("type") == "vendor":
         raise HTTPException(400, "Choose an active staff member")
+    owner = (await db.users.find_one({"id": body.partner_id}, {"client_id": 1}) or {}).get("client_id")
+    if owner and owner != s["client_id"]:
+        raise HTTPException(400, "This person works for another office")
     if any(x["partner_id"] == body.partner_id for x in s.get("staff", [])):
         raise HTTPException(409, f"{p['name']} is already on this site")
     await db.b2b_sites.update_one({"id": sid}, {"$push": {"staff": {"partner_id": body.partner_id, "role": body.role, "since": now_iso()}}})

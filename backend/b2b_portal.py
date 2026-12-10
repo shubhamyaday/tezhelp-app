@@ -97,9 +97,10 @@ async def signup(body: SignupIn, request: Request):
     if await db.b2b_clients.find_one({"name_key": name.lower()}):
         raise HTTPException(409, "An office with this name is already on TezHelp. Ask them to add you, or call us.")
     cid, user_id = uid(), uid()
+    free_seq = (await db.counters.find_one_and_update({"id": "free_office"}, {"$inc": {"n": 1}}, upsert=True, return_document=True))["n"]
     client = {"id": cid, "name_key": name.lower(), "name": name, "contact_name": _txt(body.contact_name, 60), "mobile": mobile, "email": email or "",
-              "gst_no": body.gst_no, "billing_address": _txt(body.address, 300), "status": "trial", "plan": "Standard", "monthly_fee": 0,
-              "start_date": today_ist().isoformat(), "notes": "Signed up on the app. Set the plan and monthly fee.", "self_signup": True, "owner_id": user_id,
+              "gst_no": body.gst_no, "billing_address": _txt(body.address, 300), "status": "trial", "plan": "Free", "free_seq": free_seq, "monthly_fee": 0,
+              "start_date": today_ist().isoformat(), "notes": "Signed up on the app on the free plan.", "self_signup": True, "owner_id": user_id,
               "created_at": now_iso(), "history": [{"at": now_iso(), "by": body.contact_name, "event": "signed up on the app"}]}
     user = {"id": user_id, "name": _txt(body.contact_name, 60), "mobile": mobile, "email": email, "pin_hash": hash_pin(body.pin), "role": "client", "client_id": cid,
             "status": "active", "source": "office_signup", "notif_prefs": {}, "session_version": 0, "created_at": now_iso()}
@@ -110,14 +111,14 @@ async def signup(body: SignupIn, request: Request):
         await db.b2b_clients.delete_one({"id": cid})
         raise HTTPException(409, "ACCOUNT_EXISTS")
     for aid in await _admins():
-        await notify(aid, "account", f"New office signed up: {name}", f"{body.contact_name}, {mobile}. Live as a trial. Set the plan and fee.", "/admin", must_see=True)
+        await notify(aid, "account", f"New office signed up: {name}", f"{body.contact_name}, {mobile}. Free plan, office number {free_seq}.", "/admin", must_see=True)
     await audit(user, "office_signup", "b2b_client", cid)
     return session_response(user)
 
 
 # ---------------------------------------------------------------- me and sites
 def _client_view(c: dict) -> dict:
-    return {k: c.get(k, "") for k in ("id", "name", "contact_name", "mobile", "email", "gst_no", "billing_address", "status", "plan")}
+    return {k: c.get(k, "") for k in ("id", "name", "contact_name", "mobile", "email", "gst_no", "billing_address", "status", "plan", "free_seq")}
 
 
 @portal_router.get("/office/me")

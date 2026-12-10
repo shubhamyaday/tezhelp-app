@@ -75,12 +75,10 @@ async def rotate_qr(sid: str, admin: dict = Depends(admin_only)):
     return await get_qr(sid, admin)
 
 
-@qr_router.get("/admin/b2b/sites/{sid}/qr.pdf")
-async def qr_pdf(sid: str, admin: dict = Depends(admin_only)):
+def qr_page(title: str, client_name: str, site_name: str, url: str, steps: str, filename: str) -> Response:
+    """One printable A4 page: a big QR code with a heading and three short steps for staff."""
     from fpdf import FPDF
-    s = await _site(sid)
-    c = await db.b2b_clients.find_one({"id": s["client_id"]}, {"_id": 0, "name": 1}) or {}
-    m = _matrix(qr_url(await ensure_token(s)))
+    m = _matrix(url)
     n = len(m)
     p = FPDF(format="A4")
     p.add_page()
@@ -90,10 +88,10 @@ async def qr_pdf(sid: str, admin: dict = Depends(admin_only)):
     p.set_text_color(248, 249, 247)
     p.set_font("Helvetica", "B", 30)
     p.set_xy(15, 14)
-    p.cell(180, 14, "Scan to check in")
+    p.cell(180, 14, title)
     p.set_font("Helvetica", "", 14)
     p.set_xy(15, 32)
-    p.cell(180, 8, f"{c.get('name', '')}  |  {s['name']}")
+    p.cell(180, 8, f"{client_name}  |  {site_name}")
     p.set_text_color(11, 61, 44)
     size = 120.0
     cell = size / (n + 8)                       # 4 modules of quiet zone each side
@@ -113,12 +111,22 @@ async def qr_pdf(sid: str, admin: dict = Depends(admin_only)):
     p.cell(180, 10, "TezHelp staff", align="C")
     p.set_font("Helvetica", "", 14)
     p.set_xy(30, 218)
-    p.multi_cell(150, 8, "1. Open your phone camera and point it at this code.\n2. Tap the link and sign in with your mobile number and PIN.\n3. Tap Check in when you arrive. Scan again to check out when you leave.", align="L")
+    p.multi_cell(150, 8, steps, align="L")
     p.set_font("Helvetica", "", 10)
     p.set_text_color(90, 106, 98)
     p.set_xy(15, 280)
     p.cell(180, 6, "Please do not remove or photograph this code. TezHelp  |  99355 56714", align="C")
-    return Response(bytes(p.output()), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="checkin-qr-{s["name"][:30].replace(" ", "-")}.pdf"'})
+    return Response(bytes(p.output()), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{filename}"'})
+
+
+CHECKIN_STEPS = "1. Open your phone camera and point it at this code.\n2. Tap the link and sign in with your mobile number and PIN.\n3. Tap Check in when you arrive. Scan again to check out when you leave."
+
+
+@qr_router.get("/admin/b2b/sites/{sid}/qr.pdf")
+async def qr_pdf(sid: str, admin: dict = Depends(admin_only)):
+    s = await _site(sid)
+    c = await db.b2b_clients.find_one({"id": s["client_id"]}, {"_id": 0, "name": 1}) or {}
+    return qr_page("Scan to check in", c.get("name", ""), s["name"], qr_url(await ensure_token(s)), CHECKIN_STEPS, f'checkin-qr-{s["name"][:30].replace(" ", "-")}.pdf')
 
 
 # ---------------------------------------------------------------- staff
