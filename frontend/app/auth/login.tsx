@@ -29,6 +29,7 @@ export default function Login() {
       await signIn(r.token);
       if (r.user.role === "admin") router.replace("/admin");
       else if (r.user.role === "partner") router.replace(typeof next === "string" && /^\/c\/[\w-]{6,40}$/.test(next) ? (next as any) : "/partner");
+      else if (r.user.role === "client") router.replace("/office");
       else router.replace("/offices");
     } catch (e: any) {
       setError(e.message === "ACTIVATION_REQUIRED" ? "Your account needs a new PIN. Tap Forgot PIN, or ask the TezHelp office to set one." : e.message);
@@ -47,7 +48,7 @@ export default function Login() {
         <Image source={require("../../assets/images/logo.png")} style={{ width: 64, height: 64, borderRadius: 16 }} />
         <View style={{ gap: space.sm }}>
           <T v="display">Sign in to TezHelp</T>
-          <T color={colors.muted}>For TezHelp staff and the office team. Use your mobile number and 4-digit PIN.</T>
+          <T color={colors.muted}>For offices and their staff. Use your mobile number and 4-digit PIN.</T>
         </View>
         <Input testID="login-identifier-input" label="Mobile number" value={identifier} onChangeText={setIdentifier} placeholder="98765 43210" autoCapitalize="none" autoComplete="username" keyboardType="phone-pad" />
         <PinInput testID="login-pin-input" label="4-digit PIN" value={pin} onChange={setPin} />
@@ -56,7 +57,9 @@ export default function Login() {
         <Pressable testID="login-forgot-pin-link" onPress={() => codeScreen("reset")} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
           <T v="small" weight="bold" color={colors.brandPrimary}>Forgot PIN?</T>
         </Pressable>
-        <T v="caption" color={colors.muted}>Want TezHelp at your office? Visit the offices page and send an enquiry.</T>
+        <View style={{ height: 1, backgroundColor: colors.border }} />
+        <T weight="bold">New to TezHelp?</T>
+        <Button testID="login-create-account" variant="light" title="Create an office account" onPress={() => router.push("/auth/register")} />
       </KeyboardAwareScrollView>
     </View>
   );

@@ -16,7 +16,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const tone = (s: string) => ({ active: "success", trial: "info", prospect: "muted", paused: "warning", ended: "muted" } as Record<string, string>)[s] || "muted";
 const pretty = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Pick({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
+export function Pick({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
   return (
     <View style={{ gap: 6 }}>
       <T v="label">{label}</T>
@@ -65,7 +65,7 @@ function ClientForm({ initial, onClose, onSaved }: { initial?: any; onClose: () 
 }
 
 // ---------------------------------------------------------------- site form
-function SiteForm({ cid, initial, onClose, onSaved }: { cid: string; initial?: any; onClose: () => void; onSaved: () => void }) {
+export function SiteForm({ cid, initial, onClose, onSaved, office }: { cid: string; initial?: any; onClose: () => void; onSaved: () => void; office?: boolean }) {
   const [f, setF] = useState({
     name: initial?.name || "", address: initial?.address || "", city: initial?.city || "Gurgaon", map_link: initial?.map_link || "", access_instructions: initial?.access_instructions || "",
     area_sqft: String(initial?.area_sqft || ""), ac_count: String(initial?.ac_count || ""), washrooms: String(initial?.washrooms || ""),
@@ -84,7 +84,8 @@ function SiteForm({ cid, initial, onClose, onSaved }: { cid: string; initial?: a
         area_sqft: Number(f.area_sqft || 0), ac_count: Number(f.ac_count || 0), washrooms: Number(f.washrooms || 0),
         on_site: { name: f.on_name, mobile: f.on_mobile }, shift: { days, start: f.start, end: f.end },
       };
-      if (initial) await api(`/admin/b2b/sites/${initial.id}`, { method: "PUT", body }); else await api(`/admin/b2b/clients/${cid}/sites`, { body });
+      const base = office ? "/office" : "/admin/b2b";
+      if (initial) await api(`${base}/sites/${initial.id}`, { method: "PUT", body }); else await api(office ? "/office/sites" : `/admin/b2b/clients/${cid}/sites`, { body });
       toast(initial ? "Site updated" : "Site added");
       onSaved();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -120,6 +121,42 @@ function SiteForm({ cid, initial, onClose, onSaved }: { cid: string; initial?: a
   );
 }
 
+
+// ---------------------------------------------------------------- the office's own login
+function ClientLoginCard({ c }: { c: any }) {
+  const { colors } = useTheme();
+  const q = useLoad<any>(`/admin/b2b/clients/${c.id}/login`, [c.id]);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const start = () => { setName(q.data?.name || c.contact_name || ""); setMobile(q.data?.mobile || c.mobile || ""); setPin(""); setOpen(true); };
+  const save = async () => {
+    setBusy(true);
+    try { await api(`/admin/b2b/clients/${c.id}/login`, { method: "PUT", body: { name, mobile, pin } }); toast(q.data?.exists ? "Login updated" : "Login created"); setOpen(false); q.load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Card style={{ gap: space.xs }}>
+      <T v="h3">Client login</T>
+      {q.data?.exists
+        ? <T color={colors.muted}>{q.data.name} signs in with {q.data.mobile} and their PIN to see this office's dashboard.</T>
+        : <T color={colors.muted}>No login yet. Set a mobile number and PIN so this office can sign in, manage its staff and see its dashboard.</T>}
+      <View style={{ flexDirection: "row" }}><Button small variant="light" icon="key" title={q.data?.exists ? "Change PIN or number" : "Create login"} onPress={start} testID="client-login-open" /></View>
+      <Sheet visible={open} onClose={() => setOpen(false)} title={q.data?.exists ? "Change client login" : "Create client login"}>
+        <ScrollView contentContainerStyle={{ gap: space.md }} keyboardShouldPersistTaps="handled">
+          <Input label="Person's name *" value={name} onChangeText={setName} testID="client-login-name" />
+          <Input label="Mobile number *" value={mobile} onChangeText={setMobile} keyboardType="phone-pad" testID="client-login-mobile" />
+          <Input label="PIN, 4 digits *" value={pin} onChangeText={(v) => setPin(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" secureTextEntry testID="client-login-pin" />
+          <T v="caption" color={colors.muted}>Tell them the PIN yourself. Saving signs them out of any old session.</T>
+          <Button title="Save login" loading={busy} disabled={name.trim().length < 2 || mobile.trim().length < 10 || pin.length !== 4} onPress={save} testID="client-login-save" />
+        </ScrollView>
+      </Sheet>
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------- staff picker
 function StaffSheet({ site, onClose, onChanged }: { site: any; onClose: () => void; onChanged: () => void }) {
   const { colors } = useTheme();
@@ -145,18 +182,18 @@ function StaffSheet({ site, onClose, onChanged }: { site: any; onClose: () => vo
 
 
 // ---------------------------------------------------------------- checklist template editor
-function ChecklistSheet({ site, onClose, onSaved }: { site: any; onClose: () => void; onSaved: () => void }) {
+export function ChecklistSheet({ site, onClose, onSaved, office }: { site: any; onClose: () => void; onSaved: () => void; office?: boolean }) {
   const { colors } = useTheme();
   const [items, setItems] = useState<any[]>((site.checklist || []).map((i: any) => ({ ...i })));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const patch = (i: number, k: string, v: any) => setItems((x) => x.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
   const useDefault = async () => {
-    try { const r = await api<{ items: any[] }>("/admin/b2b/checklist-template"); setItems(r.items.map((i) => ({ ...i, id: "" }))); } catch (e: any) { toast(e.message, "error"); }
+    try { const r = await api<{ items: any[] }>(office ? `/office/sites/${site.id}/checklist` : "/admin/b2b/checklist-template"); setItems(r.items.map((i) => ({ ...i, id: "" }))); } catch (e: any) { toast(e.message, "error"); }
   };
   const save = async () => {
     setErr(""); setBusy(true);
-    try { await api(`/admin/b2b/sites/${site.id}/checklist`, { method: "PUT", body: { items: items.filter((i) => i.title.trim()) } }); toast("Checklist saved. It applies from the next new day."); onSaved(); }
+    try { await api(`${office ? "/office" : "/admin/b2b"}/sites/${site.id}/checklist`, { method: "PUT", body: { items: items.filter((i) => i.title.trim()) } }); toast("Checklist saved. It applies from the next new day."); onSaved(); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
@@ -292,6 +329,7 @@ function ClientDetail({ id, onBack, onChanged }: { id: string; onBack: () => voi
         </View>
         {c.status === "prospect" ? <T v="caption" color={colors.warning}>Staff only see this client's sites once the status is Trial or Active.</T> : null}
       </Card>
+      <ClientLoginCard c={c} />
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <T v="h3">Sites ({c.sites.length})</T>
         <Button small icon="plus" title="Add site" onPress={() => setAddSite(true)} testID="site-add" />

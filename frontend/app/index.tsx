@@ -10,5 +10,6 @@ export default function Index() {
   if (!ready) return <Loading />;
   if (user?.role === "admin") return <Redirect href="/admin" />;
   if (user?.role === "partner") return <Redirect href="/partner" />;
+  if (user?.role === "client") return <Redirect href="/office" />;
   return <Redirect href={Platform.OS === "web" ? "/offices" : "/auth/login"} />;
 }
