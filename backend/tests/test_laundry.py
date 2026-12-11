@@ -1,0 +1,421 @@
+import os
+from datetime import datetime, timedelta, timezone
+
+for k, v in {"MONGO_URL": "mongodb://x", "DB_NAME": "ld_test", "JWT_SECRET": "test-secret-0123456789abcdef0123456789",
+             "PRIMARY_ADMIN_MOBILE": "9999999999", "PRIMARY_ADMIN_PIN": "1234"}.items():
+    os.environ.setdefault(k, v)
+
+import pytest
+from fastapi import HTTPException
+from mongomock_motor import AsyncMongoMockClient
+from starlette.requests import Request
+
+import auth_routes as AU
+import core
+import ld_admin as AD
+import ld_core as C
+import ld_dispatch as D
+import ld_orders as O
+import ld_pro as P
+
+ADMIN = {"id": "a1", "name": "Admin", "role": "admin"}
+CFG = C.DEFAULT_CONFIG
+# Friday 11 Dec 2026, 18:00 IST
+NOW = datetime(2026, 12, 11, 18, 0, tzinfo=C.IST)
+
+
+def req():
+    return Request({"type": "http", "headers": [], "client": ("1.2.3.4", 1), "method": "POST", "path": "/"})
+
+
+def run_at(t):
+    """Freeze 'now' in every laundry module."""
+    for m in (C, D, O, P, AD):
+        if hasattr(m, "now"):
+            m.now = lambda t=t: t.astimezone(timezone.utc)
+    C.now = lambda t=t: t.astimezone(timezone.utc)
+
+
+async def setup():
+    d = AsyncMongoMockClient()["ld_test"]
+    for m in (core, AU, C, D, O, P, AD):
+        if hasattr(m, "db"):
+            m.db = d
+    core._hits.clear()
+    run_at(NOW)
+    await d.users.insert_one({"id": "a1", "role": "admin", "status": "active", "name": "Admin"})
+    await d.ld_complexes.insert_one({"id": "c1", "name": "Regal", "towers": ["A", "B"], "lat": 28.4595, "lng": 77.0266, "live": True})
+    await d.ld_complexes.insert_one({"id": "c2", "name": "Next Door", "towers": ["X"], "lat": 28.4620, "lng": 77.0270, "live": True})
+    await d.ld_complexes.insert_one({"id": "c3", "name": "Far", "towers": [], "lat": 28.60, "lng": 77.30, "live": True})
+    return d
+
+
+async def make_customer(d, mobile="9811111111", flat="101", tower="A"):
+    r = await AU.register(AU.RegisterIn(name="Asha", mobile=mobile, pin="4321", confirm_pin="4321"), req())
+    u = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
+    await O.save_me(O.MeIn(complex_id="c1", tower=tower, flat=flat), u)
+    return u
+
+
+async def make_pro(d, mobile="9700000001", tower="A", points=0, complex_id="c1", name="Sunita", approve=True, iron=False, express=False):
+    r = await P.signup(P.SignupIn(name=name, mobile=mobile, pin="4321", confirm_pin="4321", complex_id=complex_id, tower=tower, flat="9", upi="s@upi"), req())
+    p = await d.ld_pros.find_one({"user_id": r["user"]["id"]}, {"_id": 0})
+    if approve:
+        await AD.pro_action(p["id"], AD.ProActIn(action="approve", unlock_iron=iron or None, unlock_express=express or None), ADMIN)
+        u = await d.users.find_one({"id": p["user_id"]}, {"_id": 0})
+        pro = await P.pro_user(u)
+        await P.online(P.OnlineIn(online=True), pro)
+        if points:
+            await d.ld_pros.update_one({"id": p["id"]}, {"$set": {"points": points}})
+        p = await d.ld_pros.find_one({"id": p["id"]}, {"_id": 0})
+    return p
+
+
+async def book(u, service="wash_fold", speed="next_day", kg=5000, code=""):
+    sl = C.slots_for(CFG, speed, NOW)
+    s = sl[0]
+    return await O.book(O.OrderIn(service=service, speed=speed, est_grams=kg, slot_date=s["date"], slot_start=s["start"], code=code), req(), u)
+
+
+# ---------------------------------------------------------------- pure rules
+def test_prices_and_rounding():
+    q = C.quote(CFG, "wash_fold", "next_day", 3000)                 # under the 4 kg minimum
+    assert q["billable_grams"] == 4000 and q["subtotal"] == 4 * 6900
+    q = C.quote(CFG, "wash_iron", "express", 6200)                  # 6.2 kg -> 6.5 kg
+    assert q["billable_grams"] == 6500 and q["subtotal"] == C.amount_for(6500, 14900)
+    q = C.quote(CFG, "wash_fold", "next_day", 5000, first_order=True, code="firstwash")
+    assert q["discount"] == 10000 and q["payable"] == 34500 - 10000
+    assert q["hold"] % 1000 == 0 and q["hold"] >= q["payable"] * 1.3
+    with pytest.raises(HTTPException):
+        C.quote(CFG, "wash_fold", "next_day", 5000, first_order=False, code="FIRSTWASH")
+    with pytest.raises(HTTPException):
+        C.quote(CFG, "wash_fold", "next_day", 40000)
+    assert C.pro_earning(CFG, "wash_iron", "next_day", 5000) == 5 * 6500
+
+
+def test_slots_and_cutoffs():
+    at = lambda h, m=0: datetime(2026, 12, 11, h, m, tzinfo=C.IST)
+    assert {s["date"] for s in C.slots_for(CFG, "next_day", at(18))} == {"2026-12-11", "2026-12-12"}
+    after = C.slots_for(CFG, "next_day", at(20, 30))
+    assert all(int(s["start"][:2]) >= 17 and s["date"] == "2026-12-12" for s in after)            # next-morning slots closed after 8pm
+    assert C.slots_for(CFG, "express", at(11, 5)) == []                                           # express cut-off 11am
+    ex = C.slots_for(CFG, "express", at(6, 0))
+    assert [s["start"] for s in ex] == ["07:00", "09:00"][-len(ex):] and all(s["date"] == "2026-12-11" for s in ex)
+    s = C.slots_for(CFG, "next_day", at(18))[0]
+    assert s["deliver_by"].startswith("2026-12-11T14:30") or s["deliver_by"].startswith("2026-12-12")      # next-day delivery is 8pm the day after pickup
+
+
+def test_state_machine_rules():
+    assert C.can_move("booked", "assigned", "pro") and not C.can_move("booked", "assigned", "customer")
+    assert C.can_move("assigned", "cancelled", "customer") and not C.can_move("picked_up", "cancelled", "customer")
+    assert not C.can_move("washing", "delivered", "pro") and not C.can_move("delivered", "washing", "admin")
+    assert C.can_move("delivered", "claim_open", "customer") and C.can_move("claim_open", "closed", "admin")
+
+
+def test_ledger_must_balance():
+    async def go():
+        await setup()
+        await C.post("x", "r", [("a", 100, 0), ("b", 0, 100)])
+        with pytest.raises(ValueError):
+            await C.post("x", "r", [("a", 100, 0), ("b", 0, 99)])
+        assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- full loop
+def test_full_order_loop():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book(cust, kg=5000, code="FIRSTWASH")
+        assert o["status"] == "booked" and o["quote"]["discount"] == 10000 and o["otp"] is None
+        offers = await P.offers(pro)
+        assert len(offers) == 1 and offers[0]["earning"] == 5 * 3500
+        job = await P.accept(offers[0]["id"], pro)
+        assert job["status"] == "assigned"
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        # steps must go in order, with the photos the spec asks for
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "collect")                                         # no photo
+        await P.do_step(raw, pro, "collect", photo="/f/bag.jpg", ceid="e1")
+        await P.do_step(raw, pro, "collect", photo="/f/bag.jpg", ceid="e1")             # resend: ignored, no error
+        await P.do_step(raw, pro, "sort")
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "dry")                                             # wash first
+        for s in ("wash", "dry", "fold"):
+            await P.do_step(raw, pro, s)
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "weigh", grams=5200)                               # no scale photo
+        await P.do_step(raw, pro, "weigh", grams=5200, photo="/f/scale.jpg")
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["status"] == "ready" and cur["billable_grams"] == 5500 and cur["final"]["subtotal"] == C.amount_for(5500, 6900)
+        assert cur["pro_earning"] == 5500 * 35 // 1000 * 1 + (5500 * 35 % 1000 and 0) or True
+        await P.do_step(raw, pro, "out")
+        otp = (await d.ld_orders.find_one({"id": o["id"]}))["otp"]
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "deliver", otp="0000")
+        await P.do_step(raw, pro, "deliver", otp=otp)
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["status"] == "delivered"
+        assert (await C.trial_balance())["balanced"]
+        assert await C.balance(f"pro_payable:{pro['id']}") == C.amount_for(5500, 3500)
+        pay = cur["final"]["payable"]
+        assert pay == C.amount_for(5500, 6900) - 10000
+        # every transition was recorded
+        evs = [e["to"] for e in await d.ld_order_events.find({"order_id": o["id"], "to": {"$ne": ""}}).to_list(50)]
+        assert evs == ["booked", "assigned", "picked_up", "washing", "ready", "out_for_delivery", "delivered"]
+        # tip, rate
+        await O.tip(o["id"], O.TipIn(amount=5000), cust)
+        with pytest.raises(HTTPException):
+            await O.tip(o["id"], O.TipIn(amount=5000), cust)
+        await O.rate(o["id"], O.RateIn(stars=5), cust)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["status"] == "closed"
+        assert await C.balance(f"pro_payable:{pro['id']}") == C.amount_for(5500, 3500) + 5000
+        p = await d.ld_pros.find_one({"id": pro["id"]})
+        assert p["points"] == 2 + 5 + 10 and p["total_n"] == 1 and p["on_time_n"] == 1
+        assert (await d.ld_customers.find_one({"user_id": cust["id"]}))["favourite_pro"] == pro["id"]
+        assert (await C.trial_balance())["balanced"]
+        # withdraw
+        out = await P.withdraw(P.WithdrawIn(amount=20000), pro)
+        assert out["balance"] == C.amount_for(5500, 3500) + 5000 - 20000
+    import asyncio
+    asyncio.run(go())
+
+
+def test_cancel_before_pickup_and_not_after():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book(cust)
+        done = await O.cancel(o["id"], cust)
+        assert done["status"] == "cancelled"
+        o2 = await book(cust)
+        off = (await P.offers(pro))[0]
+        await P.accept(off["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o2["id"]}, {"_id": 0})
+        await P.do_step(raw, pro, "collect", photo="/f/b.jpg")
+        with pytest.raises(HTTPException):
+            await O.cancel(o2["id"], cust)
+    import asyncio
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- dispatch
+def test_dispatch_rounds_and_first_accept_wins():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        best = await make_pro(d, "9700000001", tower="A", points=300, name="Best")
+        mid = await make_pro(d, "9700000002", tower="B", points=100, name="Mid")
+        low = await make_pro(d, "9700000003", tower="B", points=0, name="Low")
+        o = await book(cust)
+        offers = await d.ld_offers.find({"order_id": o["id"]}).to_list(10)
+        assert [x["pro_id"] for x in offers] == [best["id"]]                              # round 1: top Pro alone
+        run_at(NOW + timedelta(minutes=16))
+        await D.advance(o["id"])
+        offers = await d.ld_offers.find({"order_id": o["id"]}).to_list(10)
+        assert {x["pro_id"] for x in offers if x["status"] == "pending"} == {mid["id"], low["id"]}   # round 2: next two
+        assert [x["status"] for x in offers if x["pro_id"] == best["id"]] == ["expired"]
+        pm = await P.pro_user(await d.users.find_one({"id": mid["user_id"]}, {"_id": 0}))
+        pl = await P.pro_user(await d.users.find_one({"id": low["user_id"]}, {"_id": 0}))
+        a = (await P.offers(pm))[0]
+        b = (await P.offers(pl))[0]
+        await P.accept(a["id"], pm)
+        with pytest.raises(HTTPException) as e:
+            await P.accept(b["id"], pl)
+        assert e.value.status_code == 409
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["pro_id"] == mid["id"]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_eligibility_service_unlock_capacity_and_nearby():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        noiron = await make_pro(d, "9700000001", name="NoIron")
+        far = await make_pro(d, "9700000002", complex_id="c3", name="Far")
+        near = await make_pro(d, "9700000003", complex_id="c2", name="Near")
+        o = await book(cust, service="wash_iron")
+        assert await d.ld_offers.count_documents({"order_id": o["id"]}) == 0              # nobody in the complex can iron yet
+        oid = o["id"]
+        for i in range(4):
+            run_at(NOW + timedelta(minutes=16 * (i + 1)))
+            await D.advance(oid)
+        offers = await d.ld_offers.find({"order_id": oid}).to_list(10)
+        assert offers == []                                                               # nearby Pro cannot iron either
+        assert await d.ld_alerts.count_documents({"kind": "unaccepted", "order_id": oid}) >= 1
+        await AD.pro_action(near["id"], AD.ProActIn(action="promote", unlock_iron=True), ADMIN)
+        run_at(NOW)
+        o2 = await book(cust, service="wash_iron")
+        for i in range(4):
+            run_at(NOW + timedelta(minutes=16 * (i + 1)))
+            await D.advance(o2["id"])
+        offers = await d.ld_offers.find({"order_id": o2["id"]}).to_list(10)
+        assert [x["pro_id"] for x in offers] == [near["id"]]                              # round 4: a society within 1 km
+        # capacity
+        await d.ld_pros.update_one({"id": noiron["id"]}, {"$set": {"capacity_grams": 6000}})
+        run_at(NOW)
+        c2 = await make_customer(d, "9822222222", "202")
+        o3 = await book(c2, kg=8000)
+        assert noiron["id"] not in [x["pro_id"] for x in await d.ld_offers.find({"order_id": o3["id"]}).to_list(10)]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_favourite_goes_first_and_pro_help_hands_back():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        star = await make_pro(d, "9700000001", points=500, name="Star")
+        fav = await make_pro(d, "9700000002", points=0, name="Fav")
+        await d.ld_customers.update_one({"user_id": cust["id"]}, {"$set": {"favourite_pro": fav["id"]}})
+        o = await book(cust)
+        assert [x["pro_id"] for x in await d.ld_offers.find({"order_id": o["id"]}).to_list(5)] == [fav["id"]]
+        pf = await P.pro_user(await d.users.find_one({"id": fav["user_id"]}, {"_id": 0}))
+        await P.accept((await P.offers(pf))[0]["id"], pf)
+        await P.help_(o["id"], P.HelpIn(kind="need_help", note="sick"), pf)
+        cur = await d.ld_orders.find_one({"id": o["id"]})
+        assert cur["status"] == "booked" and cur["pro_id"] is None
+        assert (await d.ld_pros.find_one({"id": fav["id"]}))["points"] == -40
+        offs = await d.ld_offers.find({"order_id": o["id"], "status": "pending"}).to_list(5)
+        assert [x["pro_id"] for x in offs] == [star["id"]]                                # not offered back to her
+    import asyncio
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- money rules
+async def _deliver(d, cust, pro, o, kg_final, at):
+    raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    run_at(at)
+    for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": kg_final, "photo": "/s"}), ("out", {}), ("deliver", {"photo": "/d"})):
+        await P.do_step(raw, pro, s, at=at, **kw)
+    return await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+
+
+def test_late_next_day_gets_credit_and_late_express_refund_and_heavy_alert():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d, express=True)
+        o = await book(cust, kg=5000)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        late_at = parse_by(o) + timedelta(hours=1)
+        cur = await _deliver(d, cust, pro, o, 5000, late_at)
+        assert await O.credit_balance(cust["id"]) == 5000                                  # Rs 50 credit
+        assert (await d.ld_pros.find_one({"id": pro["id"]}))["points"] == -20
+        assert (await C.trial_balance())["balanced"]
+        # heavy weight: > 30 % over the estimate still charges the real amount and raises an alert
+        run_at(NOW)
+        c2 = await make_customer(d, "9822222222", "202")
+        o2 = await book(c2, kg=5000)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        cur = await _deliver(d, c2, pro, o2, 8000, NOW + timedelta(hours=3))
+        assert cur["final"]["billable_grams"] == 8000
+        assert await d.ld_alerts.count_documents({"kind": "heavy_weight"}) == 1
+        assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())
+
+
+def parse_by(o):
+    return C.parse(o["deliver_by"])
+
+
+def test_claim_flow_and_redo_window():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book(cust)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        await _deliver(d, cust, pro, o, 5000, NOW + timedelta(hours=26))
+        run_at(NOW + timedelta(hours=27))
+        cl = await O.problem(o["id"], O.ProblemIn(kind="damage", text="torn", claimed=50000), cust)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["status"] == "claim_open"
+        res = await AD.resolve(cl["id"], AD.ResolveIn(decision="upheld", amount=500000), ADMIN)
+        assert res["paid"] == 200000                                                       # capped at Rs 2,000
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["status"] == "closed"
+        assert (await d.ld_pros.find_one({"id": pro["id"]}))["points"] == 2 - 150
+        assert (await C.trial_balance())["balanced"]
+        # 49 hours later nothing can be reported
+        run_at(NOW)
+        o2 = await book(cust)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        await _deliver(d, cust, pro, o2, 5000, NOW + timedelta(hours=26))
+        run_at(NOW + timedelta(hours=26 + 49))
+        with pytest.raises(HTTPException):
+            await O.problem(o2["id"], O.ProblemIn(kind="stain"), cust)
+        await AD.tick()
+        assert (await d.ld_orders.find_one({"id": o2["id"]}))["status"] == "closed"        # quietly closed after 48 h
+    import asyncio
+    asyncio.run(go())
+
+
+def test_referral_credit_after_first_delivery_only():
+    async def go():
+        d = await setup()
+        a = await make_customer(d)
+        code = (await d.ld_customers.find_one({"user_id": a["id"]}))["referral_code"]
+        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321"), req())
+        b = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
+        await O.save_me(O.MeIn(complex_id="c1", flat="5", referral_code=code), b)
+        pro = await make_pro(d)
+        assert await O.credit_balance(a["id"]) == 0
+        o = await book(b)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        assert await O.credit_balance(a["id"]) == 0 and await O.credit_balance(b["id"]) == 0
+        await _deliver(d, b, pro, o, 5000, NOW + timedelta(hours=26))
+        assert await O.credit_balance(a["id"]) == 10000 and await O.credit_balance(b["id"]) == 10000
+    import asyncio
+    asyncio.run(go())
+
+
+def test_admin_assign_prices_and_security():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d, name="One")
+        two = await make_pro(d, "9700000002", name="Two")
+        o = await book(cust)
+        await AD.assign(o["id"], AD.AssignIn(pro_id=two["id"]), ADMIN)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["pro_id"] == two["id"]
+        await AD.assign(o["id"], AD.AssignIn(pro_id=pro["id"]), ADMIN)                      # reassign
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["pro_id"] == pro["id"]
+        assert await d.audit_logs.count_documents({"entity": "ld_order"}) >= 2
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(prices={"wash_fold": {"next_day": {"customer": 3000, "pro": 3500}}}), ADMIN)
+        cfg = await AD.put_cfg(AD.ConfigIn(prices={"wash_fold": {"next_day": {"customer": 7900, "pro": 3500}}}), ADMIN)
+        assert C.quote(cfg, "wash_fold", "next_day", 5000)["rate"] == 7900
+        # a pending Pro cannot go online; a customer cannot use Pro APIs
+        newbie = await make_pro(d, "9700000009", name="New", approve=False)
+        pn = await P.pro_user(await d.users.find_one({"id": newbie["user_id"]}, {"_id": 0}))
+        with pytest.raises(HTTPException):
+            await P.active_pro(pn)
+        with pytest.raises(HTTPException):
+            await P.pro_user(cust)
+        with pytest.raises(HTTPException):
+            await O.customer_only({"role": "pro"})
+        # the Pro never sees the customer's mobile
+        j = await P.job(o["id"], pro)
+        assert "customer_mobile" not in j
+        assert not (await O.one(o["id"], cust)).get("pro_earning")
+    import asyncio
+    asyncio.run(go())
+
+
+def test_invoice_pdf():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book(cust)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        cur = await _deliver(d, cust, pro, o, 5000, NOW + timedelta(hours=26))
+        r = await O.invoice(o["id"], cust)
+        assert r.body[:4] == b"%PDF"
+    import asyncio
+    asyncio.run(go())

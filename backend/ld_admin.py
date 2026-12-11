@@ -1,0 +1,379 @@
+"""TezHelp laundry admin: live ops, orders, dispatch, Pros, customers, complexes, claims, money, prices. Prefix /api/laundry/admin. Every change is written to the audit log."""
+import asyncio
+from datetime import timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+try:
+    from backend.ld_core import *  # noqa
+    from backend import ld_core as C
+    from backend import ld_dispatch as D
+    from backend.ld_orders import cancel_order, order_view, _clean
+    from backend.ld_pro import payout_batch
+    from backend.partners import admin_only
+except ModuleNotFoundError:
+    from ld_core import *  # noqa
+    import ld_core as C
+    import ld_dispatch as D
+    from ld_orders import cancel_order, order_view, _clean
+    from ld_pro import payout_batch
+    from partners import admin_only
+
+admin_router = APIRouter(prefix="/api/laundry/admin")
+LOOP_SECONDS = 30
+
+
+# ---------------------------------------------------------------- live ops
+@admin_router.get("/overview")
+async def overview(admin: dict = Depends(admin_only)):
+    db = C._db()
+    t = now()
+    day0 = iso(at_ist(ist(t).date(), "00:00"))
+    orders_today = await db.ld_orders.count_documents({"created_at": {"$gte": day0}})
+    active = [_clean(o) async for o in db.ld_orders.find({"status": {"$in": list(ACTIVE_STATUSES)}}, {"_id": 0}).sort("pickup_at", 1).limit(300)]
+    for o in active:
+        o["late_risk"] = parse(o["deliver_by"]) - t < timedelta(hours=2) and o["status"] in ("booked", "assigned", "picked_up", "washing")
+    deliv = await db.ld_orders.count_documents({"delivered_at": {"$gte": day0}})
+    late = await db.ld_orders.count_documents({"delivered_at": {"$gte": day0}, "late": True})
+    alerts = [a async for a in db.ld_alerts.find({"open": True}, {"_id": 0}).sort("at", -1).limit(50)]
+    revenue = 0
+    async for e in db.ld_ledger.find({"account": "revenue", "kind": "delivery", "at": {"$gte": day0}}, {"_id": 0, "credit": 1}):
+        revenue += e["credit"]
+    return {"kpis": {"orders_today": orders_today, "active": len(active), "unassigned": sum(1 for o in active if o["status"] == "booked"), "delivered_today": deliv, "late_risk": sum(1 for o in active if o["late_risk"]),
+                     "pros_online": await db.ld_pros.count_documents({"status": "active", "online": True}), "pros_pending": await db.ld_pros.count_documents({"status": "applied"}),
+                     "open_claims": await db.ld_claims.count_documents({"status": "open"}), "revenue_today": revenue}, "alerts": alerts, "orders": active}
+
+
+@admin_router.post("/alerts/{aid}/close")
+async def close_alert(aid: str, admin: dict = Depends(admin_only)):
+    await C._db().ld_alerts.update_one({"id": aid}, {"$set": {"open": False, "closed_by": admin["id"], "closed_at": iso(now())}})
+    await audit(admin, "close_alert", "ld_alert", aid)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- orders
+@admin_router.get("/orders")
+async def orders(status: str = "", q: str = "", admin: dict = Depends(admin_only)):
+    f = {}
+    if status:
+        f["status"] = status
+    if q.strip():
+        f["$or"] = [{"no": {"$regex": q.strip(), "$options": "i"}}, {"customer_mobile": {"$regex": q.strip()}}]
+    return [_clean(o) async for o in C._db().ld_orders.find(f, {"_id": 0}).sort("created_at", -1).limit(200)]
+
+
+@admin_router.get("/orders/{oid}")
+async def order(oid: str, admin: dict = Depends(admin_only)):
+    o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    v = await order_view(o)
+    v["offers"] = [x async for x in C._db().ld_offers.find({"order_id": oid}, {"_id": 0})]
+    v["customer_mobile"] = o["customer_mobile"]
+    return v
+
+
+class AssignIn(BaseModel):
+    pro_id: str
+
+
+@admin_router.post("/orders/{oid}/assign")
+async def assign(oid: str, body: AssignIn, admin: dict = Depends(admin_only)):
+    db = C._db()
+    o = await db.ld_orders.find_one({"id": oid}, {"_id": 0})
+    p = await db.ld_pros.find_one({"id": body.pro_id, "status": "active"}, {"_id": 0})
+    if not o or not p:
+        raise HTTPException(404, "Order or Pro not found")
+    cfg = await get_config()
+    if o["status"] == "assigned":
+        o = await move(o, "booked", admin, "Reassigned", {"pro_id": None})
+    await db.ld_offers.update_many({"order_id": oid, "status": "pending"}, {"$set": {"status": "expired"}})
+    earn = pro_earning(cfg, o["service"], o["speed"], o["est_grams"])
+    await move(o, "assigned", admin, f"Assigned to {p['name']}", {"pro_id": p["id"], "pro_earning": earn, "assigned_at": iso(now())})
+    await notify(p["user_id"], "booking_update", "A job was assigned to you", f"{o['no']} - you earn Rs {earn // 100}.", "/pro", must_see=True)
+    await audit(admin, "assign", "ld_order", oid, {"pro": p["id"]})
+    return await order(oid, admin)
+
+
+class NoteIn(BaseModel):
+    note: str = Field(default="", max_length=300)
+
+
+@admin_router.post("/orders/{oid}/cancel")
+async def cancel(oid: str, body: NoteIn, admin: dict = Depends(admin_only)):
+    o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    await cancel_order(o, admin, body.note or "Cancelled by TezHelp")
+    await audit(admin, "cancel", "ld_order", oid, {"note": body.note})
+    return await order(oid, admin)
+
+
+class MoneyIn(BaseModel):
+    amount: int = Field(ge=100, le=1000000)
+    note: str = Field(default="", max_length=200)
+
+
+@admin_router.post("/orders/{oid}/credit")
+async def credit(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
+    o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    await C.post("goodwill", oid, [("marketing", body.amount, 0), (f"cust_credit:{o['customer_id']}", 0, body.amount)])
+    await C.event(oid, "credit", admin, f"Credit Rs {body.amount // 100}: {body.note}")
+    await notify(o["customer_id"], "booking_update", "Credit added", f"Rs {body.amount // 100} added to your TezHelp credits.", f"/orders/{oid}")
+    await audit(admin, "credit", "ld_order", oid, {"amount": body.amount})
+    return {"ok": True}
+
+
+@admin_router.post("/orders/{oid}/refund")
+async def refund(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
+    o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o or o["status"] not in ("delivered", "closed", "claim_open"):
+        raise HTTPException(409, "Only a delivered order can be refunded")
+    paid = (o.get("final") or o["quote"])["payable"] + o.get("tip", 0)
+    if body.amount > paid:
+        raise HTTPException(400, f"Refund can be at most Rs {paid // 100}")
+    await gateway().refund(oid, body.amount)
+    await C.post("refund", oid, [("revenue", body.amount, 0), ("gateway", 0, body.amount)])
+    await C.event(oid, "refund", admin, f"Refund Rs {body.amount // 100}: {body.note}")
+    await audit(admin, "refund", "ld_order", oid, {"amount": body.amount})
+    return {"ok": True}
+
+
+@admin_router.get("/orders/{oid}/candidates")
+async def candidates(oid: str, admin: dict = Depends(admin_only)):
+    o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    cfg = await get_config()
+    out = []
+    for p in await D.ranked(o, cfg, now()):
+        out.append({"id": p["id"], "name": p["name"], "tower": p.get("tower"), "level": p.get("level"), "points": p.get("points", 0), "open_grams": await D.open_grams(p["id"])})
+    return out
+
+
+# ---------------------------------------------------------------- Pros
+@admin_router.get("/pros")
+async def pros(status: str = "", admin: dict = Depends(admin_only)):
+    f = {"status": status} if status else {}
+    out = []
+    async for p in C._db().ld_pros.find(f, {"_id": 0}).sort("created_at", -1).limit(300):
+        comp = await C._db().ld_complexes.find_one({"id": p["complex_id"]}, {"_id": 0, "name": 1}) or {}
+        out.append({**p, "society": comp.get("name", ""), "balance": await C.balance(f"pro_payable:{p['id']}")})
+    return out
+
+
+class ProActIn(BaseModel):
+    action: str                       # approve | suspend | reinstate | promote
+    level: Optional[str] = None
+    unlock_iron: Optional[bool] = None
+    unlock_express: Optional[bool] = None
+    capacity_kg: Optional[int] = None
+
+
+@admin_router.post("/pros/{pid}")
+async def pro_action(pid: str, body: ProActIn, admin: dict = Depends(admin_only)):
+    db = C._db()
+    p = await db.ld_pros.find_one({"id": pid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Pro not found")
+    cfg = await get_config()
+    s = {}
+    if body.action in ("approve", "reinstate"):
+        s = {"status": "active", "capacity_grams": p.get("capacity_grams") or cfg["default_capacity_grams"]}
+    elif body.action == "suspend":
+        s = {"status": "suspended", "online": False}
+    elif body.action == "promote":
+        s = {"level_override": body.level, "level": body.level} if body.level else {}
+    else:
+        raise HTTPException(400, "Unknown action")
+    ov = dict(p.get("unlock_override") or {})
+    if body.unlock_iron is not None:
+        ov["iron"] = body.unlock_iron
+    if body.unlock_express is not None:
+        ov["express"] = body.unlock_express
+    if ov:
+        s["unlock_override"] = ov
+        s["unlock"] = {"iron": bool(ov.get("iron")) or p.get("unlock", {}).get("iron", False), "express": bool(ov.get("express")) or p.get("unlock", {}).get("express", False)}
+    if body.capacity_kg:
+        s["capacity_grams"] = body.capacity_kg * 1000
+    if s:
+        await db.ld_pros.update_one({"id": pid}, {"$set": s})
+    if body.action == "approve":
+        await notify(p["user_id"], "booking_update", "You're approved", "Go online to start getting jobs.", "/pro", must_see=True)
+    await audit(admin, f"pro_{body.action}", "ld_pro", pid)
+    return await db.ld_pros.find_one({"id": pid}, {"_id": 0})
+
+
+# ---------------------------------------------------------------- customers
+@admin_router.get("/customers")
+async def customers(q: str = "", admin: dict = Depends(admin_only)):
+    f = {"role": "customer"}
+    if q.strip():
+        f["$or"] = [{"mobile": {"$regex": q.strip()}}, {"name": {"$regex": q.strip(), "$options": "i"}}]
+    out = []
+    async for u in C._db().users.find(f, {"_id": 0, "pin_hash": 0}).sort("created_at", -1).limit(100):
+        prof = await C._db().ld_customers.find_one({"user_id": u["id"]}, {"_id": 0}) or {}
+        out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "flat": prof.get("flat", ""), "tower": prof.get("tower", ""), "orders": await C._db().ld_orders.count_documents({"customer_id": u["id"]}),
+                    "credits": max(0, await C.balance(f"cust_credit:{u['id']}"))})
+    return out
+
+
+# ---------------------------------------------------------------- complexes
+class ComplexIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    city: str = "Gurugram"
+    towers: List[str] = []
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    live: bool = True
+
+
+@admin_router.get("/complexes")
+async def complexes(admin: dict = Depends(admin_only)):
+    out = []
+    async for c in C._db().ld_complexes.find({}, {"_id": 0}).sort("name", 1):
+        c["pros"] = await C._db().ld_pros.count_documents({"complex_id": c["id"], "status": "active"})
+        c["orders"] = await C._db().ld_orders.count_documents({"complex_id": c["id"]})
+        out.append(c)
+    return {"complexes": out, "waitlist": [w async for w in C._db().ld_waitlist.find({}, {"_id": 0}).sort("at", -1).limit(100)]}
+
+
+@admin_router.post("/complexes")
+async def add_complex(body: ComplexIn, admin: dict = Depends(admin_only)):
+    c = {"id": uid(), **body.model_dump(), "towers": [t.strip() for t in body.towers if t.strip()]}
+    await C._db().ld_complexes.insert_one(dict(c))
+    await audit(admin, "add_complex", "ld_complex", c["id"])
+    return c
+
+
+@admin_router.put("/complexes/{cid}")
+async def edit_complex(cid: str, body: ComplexIn, admin: dict = Depends(admin_only)):
+    await C._db().ld_complexes.update_one({"id": cid}, {"$set": {**body.model_dump(), "towers": [t.strip() for t in body.towers if t.strip()]}})
+    await audit(admin, "edit_complex", "ld_complex", cid)
+    return await C._db().ld_complexes.find_one({"id": cid}, {"_id": 0})
+
+
+# ---------------------------------------------------------------- claims
+@admin_router.get("/claims")
+async def claims(status: str = "open", admin: dict = Depends(admin_only)):
+    out = []
+    async for c in C._db().ld_claims.find({"status": status} if status else {}, {"_id": 0}).sort("at", -1).limit(100):
+        cu = await C._db().users.find_one({"id": c["customer_id"]}, {"_id": 0, "name": 1, "mobile": 1}) or {}
+        out.append({**c, "customer": cu.get("name", ""), "mobile": cu.get("mobile", "")})
+    return out
+
+
+class ResolveIn(BaseModel):
+    decision: str                 # upheld | rejected
+    amount: int = Field(default=0, ge=0, le=1000000)
+    note: str = Field(default="", max_length=300)
+
+
+@admin_router.post("/claims/{cid}/resolve")
+async def resolve(cid: str, body: ResolveIn, admin: dict = Depends(admin_only)):
+    db = C._db()
+    cl = await db.ld_claims.find_one({"id": cid, "status": "open"}, {"_id": 0})
+    if not cl:
+        raise HTTPException(404, "Open claim not found")
+    if body.decision not in ("upheld", "rejected"):
+        raise HTTPException(400, "Choose upheld or rejected")
+    cfg = await get_config()
+    o = await db.ld_orders.find_one({"id": cl["order_id"]}, {"_id": 0})
+    amt = 0
+    if body.decision == "upheld":
+        amt = min(body.amount, cfg["claim_order_cap"])
+        if amt:
+            await C.post("claim", o["id"], [("claims", amt, 0), (f"cust_credit:{o['customer_id']}", 0, amt)])
+        if o.get("pro_id"):
+            await D.add_points(o["pro_id"], cfg["points"]["claim_upheld"], "claim upheld")
+    await db.ld_claims.update_one({"id": cid}, {"$set": {"status": body.decision, "paid": amt, "resolved_by": admin["id"], "resolved_at": iso(now()), "resolution_note": body.note}})
+    if o["status"] == "claim_open":
+        await move(o, "closed", admin, f"Claim {body.decision}")
+    await notify(o["customer_id"], "booking_update", "Your problem was reviewed", f"{'Rs ' + str(amt // 100) + ' added to your credits. ' if amt else ''}{body.note}", f"/orders/{o['id']}", must_see=True)
+    await audit(admin, f"claim_{body.decision}", "ld_claim", cid, {"amount": amt})
+    return {"ok": True, "paid": amt}
+
+
+# ---------------------------------------------------------------- money
+@admin_router.get("/money")
+async def money(admin: dict = Depends(admin_only)):
+    db = C._db()
+    accts = {}
+    async for e in db.ld_ledger.find({}, {"_id": 0, "account": 1, "debit": 1, "credit": 1}):
+        a = e["account"].split(":")[0]
+        accts[a] = accts.get(a, 0) + e["credit"] - e["debit"]
+    recent = [e async for e in db.ld_ledger.find({}, {"_id": 0}).sort("at", -1).limit(60)]
+    return {"trial": await C.trial_balance(), "accounts": accts, "recent": recent}
+
+
+@admin_router.post("/payout-batch")
+async def run_payout(admin: dict = Depends(admin_only)):
+    out = await payout_batch()
+    await audit(admin, "payout_batch", "ld_payout", "", out)
+    return out
+
+
+# ---------------------------------------------------------------- prices and settings
+@admin_router.get("/config")
+async def get_cfg(admin: dict = Depends(admin_only)):
+    return await get_config()
+
+
+class ConfigIn(BaseModel):
+    prices: Optional[dict] = None
+    coupons: Optional[list] = None
+    referral_credit: Optional[int] = None
+    late_credit: Optional[int] = None
+    cutoff: Optional[dict] = None
+    offer_minutes: Optional[dict] = None
+    default_capacity_grams: Optional[int] = None
+
+
+@admin_router.put("/config")
+async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
+    sets = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "prices" in sets:
+        for sv in SERVICES:
+            for sp in SPEEDS:
+                r = sets["prices"].get(sv, {}).get(sp)
+                if r is not None and (int(r.get("customer", 0)) <= 0 or int(r.get("pro", 0)) <= 0 or int(r["pro"]) >= int(r["customer"])):
+                    raise HTTPException(400, "Each price needs a customer rate above the Pro rate")
+    if sets:
+        await C._db().ld_config.update_one({"id": "global"}, {"$set": sets}, upsert=True)
+    await audit(admin, "config", "ld_config", "global", {"keys": list(sets)})
+    return await get_config()
+
+
+# ---------------------------------------------------------------- background loop
+async def tick(at=None):
+    await D.dispatch_tick(at)
+    at = at or now()
+    cfg = await get_config()
+    db = C._db()
+    # late-risk: two hours to the deliver-by time and still not out for delivery
+    async for o in db.ld_orders.find({"status": {"$in": ["booked", "assigned", "picked_up", "washing", "ready"]}, "late_risk": {"$ne": True}}, {"_id": 0}):
+        if parse(o["deliver_by"]) - at < timedelta(hours=2):
+            await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"late_risk": True}})
+            await D.raise_alert("late_risk", o["id"], f"{o['no']} may miss its delivery time", "late")
+    # an assigned job whose Pro went offline
+    async for o in db.ld_orders.find({"status": "assigned"}, {"_id": 0}):
+        p = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
+        if p and not p.get("online") and parse(o["pickup_at"]) - at < timedelta(hours=1):
+            await D.raise_alert("pro_offline", o["id"], f"{p['name']} is offline with {o['no']} due soon", p["id"])
+    # delivered and not reported for 48 h: close it
+    cut = iso(at - timedelta(hours=cfg["problem_window_hours"]))
+    async for o in db.ld_orders.find({"status": "delivered", "delivered_at": {"$lt": cut}}, {"_id": 0}):
+        await move(o, "closed", {"role": "system", "name": "TezHelp"}, "48 hours passed")
+
+
+async def loop():
+    while True:
+        try:
+            await tick()
+        except Exception:
+            logger.exception("laundry loop failed")
+        await asyncio.sleep(LOOP_SECONDS)

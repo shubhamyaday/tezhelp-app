@@ -1,0 +1,57 @@
+import React from "react";
+import { Linking, View } from "react-native";
+import { useRouter } from "expo-router";
+
+import { useAuth } from "@/src/auth";
+import { LANGS, useT } from "@/src/i18n";
+import { rupees, usePoll } from "@/src/laundry/kit";
+import { space, useTheme } from "@/src/theme";
+import { Button, Card, Chip, T, toast } from "@/src/ui";
+
+const FAQ: [string, string][] = [
+  ["What can I not send?", "Leather, shoes, carpets and dry-clean-only clothes."],
+  ["What if my clothes are late?", "Next-day orders get ₹50 credit. Express orders get the express extra refunded."],
+  ["What if something goes wrong?", "Report it within 48 hours of delivery. We will wash again for free, or pay for damage up to ₹2,000."],
+  ["How is the price worked out?", "By the dry weight of your clothes, rounded up to the next half kilo. Minimum 4 kg. Pickup and delivery are free."],
+  ["Can I cancel?", "Yes, free of charge until your clothes are picked up."],
+];
+
+export function AccountTab() {
+  const { colors } = useTheme();
+  const { t, lang, setLang } = useT();
+  const router = useRouter();
+  const { user, signOut } = useAuth();
+  const { data: me } = usePoll<any>("/laundry/me", [], 60);
+  const prices = usePoll<any>("/laundry/prices", [], 600);
+  return (
+    <View style={{ gap: space.lg }}>
+      <T v="h1">{user?.name}</T>
+      <T color={colors.muted}>{user?.mobile}</T>
+      {me ? (
+        <Card style={{ gap: space.sm }}>
+          <T v="label" color={colors.muted}>{t("ADDRESS")}</T>
+          <T weight="bold">{me.complex?.name}</T>
+          <T color={colors.muted}>{me.tower ? `${me.tower}, ` : ""}{me.flat}</T>
+        </Card>
+      ) : null}
+      {me ? (
+        <Card tone="sage" style={{ gap: space.sm }}>
+          <T v="label" color={colors.muted}>{t("CREDITS")}</T>
+          <T v="h1" color={colors.success}>{rupees(me.credits)}</T>
+          <T weight="bold">{t("Refer a friend: you both get ₹100")}</T>
+          <T color={colors.muted}>{t("Share your code")} <T weight="extrabold" color={colors.brandPrimary} testID="referral-code">{me.referral_code}</T>. {t("Credit comes after their first delivered order.")}</T>
+        </Card>
+      ) : null}
+      <Card style={{ gap: space.md }}>
+        <T v="label" color={colors.muted}>{t("LANGUAGE")}</T>
+        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{LANGS.map((l) => <Chip key={l.key} label={l.label} selected={lang === l.key} onPress={() => setLang(l.key)} />)}</View>
+      </Card>
+      <View style={{ gap: space.sm }}>
+        <T v="h2">{t("Help")}</T>
+        {FAQ.map(([q, a]) => <Card key={q} style={{ gap: 4 }}><T weight="bold">{t(q)}</T><T color={colors.muted}>{t(a)}</T></Card>)}
+        <Button variant="outline" icon="phone" title={`${t("Call support")} ${prices.data?.support_phone ?? ""}`} onPress={() => Linking.openURL(`tel:${(prices.data?.support_phone || "").replace(/\s/g, "")}`)} />
+      </View>
+      <Button testID="logout" variant="danger" title={t("Log out")} onPress={async () => { await signOut(); router.replace("/"); }} />
+    </View>
+  );
+}

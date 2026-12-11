@@ -1,0 +1,93 @@
+import React, { useState } from "react";
+import { Linking, View } from "react-native";
+import { useRouter } from "expo-router";
+
+import { api } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { LANGS, useT } from "@/src/i18n";
+import { SERVICE, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { space, useTheme } from "@/src/theme";
+import { Button, Card, Chip, Input, Loading, T, toast } from "@/src/ui";
+
+const BIG = { fontSize: 18, lineHeight: 26 } as const;
+
+export function EarningsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void; tick: number }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const { data, reload } = usePoll<any>("/laundry/pro/earnings", [tick], 20);
+  const hist = usePoll<any[]>("/laundry/pro/history", [tick], 30);
+  const [amt, setAmt] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (me.status !== "active") return <Card tone="sage"><T style={BIG}>{t("Earnings start after TezHelp approves you.")}</T></Card>;
+  if (!data) return <Loading />;
+  const withdraw = async (a: number) => {
+    setBusy(true);
+    try { await api("/laundry/pro/withdraw", { body: { amount: a } }); toast(t("Money sent to your UPI")); setAmt(""); reload(); reloadMe(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <View style={{ gap: space.lg }}>
+      <Card tone="brand" style={{ gap: 4 }}>
+        <T style={BIG} color="#FFD9E3">{t("Available to withdraw")}</T>
+        <T testID="balance" weight="extrabold" color="#fff" style={{ fontSize: 40, lineHeight: 48 }}>{rupees(data.balance)}</T>
+        <T color="#FFD9E3" style={BIG}>{t("Paid to your UPI every day at 9 pm")}</T>
+      </Card>
+      <View style={{ flexDirection: "row", gap: space.md }}>
+        <Card style={{ flex: 1 }}><T color={colors.muted}>{t("Today")}</T><T v="h1" color={colors.success}>{rupees(data.today)}</T></Card>
+        <Card style={{ flex: 1 }}><T color={colors.muted}>{t("This week")}</T><T v="h1" color={colors.success}>{rupees(data.week)}</T></Card>
+      </View>
+      <Card style={{ gap: space.md }}>
+        <T v="h3" style={{ fontSize: 19 }}>{t("Withdraw now")}</T>
+        {data.balance >= data.min_withdraw ? (
+          <>
+            <Button testID="withdraw-all" title={`${t("Withdraw")} ${rupees(data.balance)}`} loading={busy} onPress={() => withdraw(data.balance)} style={{ minHeight: 60 }} />
+          </>
+        ) : <T style={BIG} color={colors.muted}>{t("You can withdraw once you have {amount}.", { amount: rupees(data.min_withdraw) })}</T>}
+      </Card>
+      <T v="h2" style={{ fontSize: 22 }}>{t("Done jobs")}</T>
+      {hist.data?.map((j) => (
+        <Card key={j.id} style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold" style={BIG}>{j.no}</T><T weight="bold" color={colors.success} style={BIG}>{rupees(j.pro_earning + (j.tip || 0))}</T></View>
+          <T color={colors.muted}>{SERVICE[j.service]} · {kgText(j.final_grams || j.est_grams)} · {istTime(j.delivered_at)}{j.rating ? ` · ★${j.rating}` : ""}</T>
+        </Card>
+      ))}
+      {hist.data && !hist.data.length ? <T color={colors.muted} style={BIG}>{t("No finished jobs yet.")}</T> : null}
+    </View>
+  );
+}
+
+export function MeTab({ me, reloadMe }: { me: any; reloadMe: () => void }) {
+  const { colors } = useTheme();
+  const { t, lang, setLang } = useT();
+  const router = useRouter();
+  const { signOut } = useAuth();
+  const [upi, setUpi] = useState(me.upi || "");
+  const next = me.next_level_points;
+  const holiday = async (on: boolean) => {
+    const d = new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10);
+    try { await api("/laundry/pro/holiday", { body: { until: on ? d : null } }); toast(on ? t("Holiday mode on for 3 days") : t("Welcome back")); reloadMe(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  return (
+    <View style={{ gap: space.lg }}>
+      <View><T v="h1" style={{ fontSize: 26 }}>{me.name}</T><T color={colors.muted} style={BIG}>{me.complex?.name} · {me.tower ? `${me.tower}, ` : ""}{me.flat}</T></View>
+      <Card style={{ gap: space.sm }}>
+        <T v="label" color={colors.muted}>{t("YOUR LEVEL")}</T>
+        <T v="h1" color={colors.brandPrimary} testID="pro-level">{t(me.level)} · {me.points} {t("points")}</T>
+        {next ? <T style={BIG} color={colors.muted}>{t("{n} more points for the next level", { n: next - me.points })}</T> : <T style={BIG} color={colors.muted}>{t("You are at the top level")}</T>}
+        <T color={colors.muted}>{me.unlock?.iron ? t("Ironing unlocked") : t("Ironing unlocks at Trusted level")}{" · "}{me.unlock?.express ? t("Express unlocked") : t("Express unlocks at Star level")}</T>
+        {me.rating ? <T style={BIG}>★ {me.rating}</T> : null}
+      </Card>
+      <Card style={{ gap: space.md }}>
+        <T v="label" color={colors.muted}>{t("UPI ID")}</T>
+        <Input value={upi} onChangeText={setUpi} autoCapitalize="none" placeholder="name@upi" />
+        <Button small variant="secondary" title={t("Save")} onPress={async () => { try { await api("/laundry/pro/profile", { method: "PUT", body: { upi } }); toast(t("Saved")); reloadMe(); } catch (e: any) { toast(e.message, "error"); } }} />
+      </Card>
+      {me.status === "active" ? <Button variant="outline" title={me.holiday_until ? t("I am back from holiday") : t("Holiday mode (3 days)")} onPress={() => holiday(!me.holiday_until)} /> : null}
+      <Card style={{ gap: space.md }}>
+        <T v="label" color={colors.muted}>{t("LANGUAGE")}</T>
+        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{LANGS.map((l) => <Chip key={l.key} label={l.label} selected={lang === l.key} onPress={() => setLang(l.key)} />)}</View>
+      </Card>
+      <Button variant="outline" icon="phone" title={t("Call TezHelp support")} onPress={() => Linking.openURL("tel:9935556714")} />
+      <Button testID="logout" variant="danger" title={t("Log out")} onPress={async () => { await signOut(); router.replace("/"); }} />
+    </View>
+  );
+}

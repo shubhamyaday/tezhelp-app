@@ -1,0 +1,175 @@
+import React, { useState } from "react";
+import { Image, Linking, Pressable, View } from "react-native";
+import { useRouter } from "expo-router";
+
+import { api, fileUrl } from "@/src/api";
+import { useT } from "@/src/i18n";
+import { Row2, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { downloadAuthed } from "@/src/admin/download";
+import { radius, space, useTheme } from "@/src/theme";
+import { Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Sheet, T, toast } from "@/src/ui";
+
+export function OrdersTab({ tick, onBook }: { tick: number; onBook: () => void }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const router = useRouter();
+  const { data, error, reload } = usePoll<any[]>("/laundry/orders", [tick], 10);
+  if (!data && !error) return <Loading />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
+  if (!data!.length) return <Empty icon="shirt" title={t("No orders yet")} text={t("Book your first wash. Pickup and delivery are free.")} action={<Button title={t("Book a wash")} onPress={onBook} />} />;
+  return (
+    <View style={{ gap: space.md }}>
+      <T v="h1">{t("Your orders")}</T>
+      {data!.map((o) => (
+        <Card key={o.id} testID={`order-${o.no}`} onPress={() => router.push(`/orders/${o.id}` as any)} style={{ gap: 6 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <T weight="bold">{o.no}</T><StatusPill status={o.status} />
+          </View>
+          <T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {o.final_grams ? kgText(o.final_grams) : `~${kgText(o.est_grams)}`}</T>
+          <T v="caption" color={colors.muted}>{o.slot?.label} · {istTime(o.created_at)}</T>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+const STEPS: [string, string][] = [["booked", "Booked"], ["assigned", "Pro confirmed"], ["picked_up", "Picked up"], ["washing", "Washing"], ["ready", "Ready"], ["out_for_delivery", "On the way"], ["delivered", "Delivered"]];
+
+function Stars({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", gap: space.sm, justifyContent: "center" }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Pressable key={n} testID={`star-${n}`} onPress={() => onChange(n)} style={{ width: 52, height: 52, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="star" size={38} color={n <= value ? "#F4A62A" : colors.borderStrong} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function OrderDetail({ id }: { id: string }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const router = useRouter();
+  const { data: o, error, reload } = usePoll<any>(`/laundry/orders/${id}`, [id], 5);
+  const prices = usePoll<any>("/laundry/prices", [], 600);
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState("");
+  const [fav, setFav] = useState(false);
+  const [problem, setProblem] = useState(false);
+  const [kind, setKind] = useState("damage");
+  const [ptext, setPtext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tipCustom, setTipCustom] = useState("");
+  if (!o && !error) return <Loading />;
+  if (!o) return <ErrorView message={error} onRetry={reload} />;
+  const q = o.final || o.quote;
+  const idx = STEPS.findIndex(([k]) => k === (o.status === "closed" || o.status === "claim_open" ? "delivered" : o.status));
+  const act = async (fn: () => Promise<any>, ok?: string) => { setBusy(true); try { await fn(); if (ok) toast(ok); await reload(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } };
+  const photo = (u?: string) => u ? <Image source={{ uri: fileUrl(u) }} style={{ width: 96, height: 96, borderRadius: radius.md }} /> : null;
+  const delivered = ["delivered", "closed", "claim_open"].includes(o.status);
+
+  return (
+    <View style={{ gap: space.lg }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <View><T v="h1">{o.no}</T><T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]}</T></View>
+        <StatusPill status={o.status} />
+      </View>
+
+      {o.status === "cancelled" ? <Card tone="sage"><T>{t("This order was cancelled. Any hold on your payment is released.")}</T></Card> : (
+        <Card style={{ gap: 0 }}>
+          {STEPS.map(([k, label], i) => {
+            const done = i <= idx;
+            return (
+              <View key={k} style={{ flexDirection: "row", gap: space.md, minHeight: 36, alignItems: "flex-start" }}>
+                <View style={{ alignItems: "center", width: 22 }}>
+                  <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: done ? colors.brandPrimary : colors.border, alignItems: "center", justifyContent: "center" }}>{done ? <Icon name="check" size={12} color="#fff" /> : null}</View>
+                  {i < STEPS.length - 1 ? <View style={{ width: 2, flex: 1, backgroundColor: i < idx ? colors.brandPrimary : colors.border }} /> : null}
+                </View>
+                <T weight={i === idx ? "bold" : "regular"} color={done ? colors.onSurface : colors.muted}>{t(label)}</T>
+              </View>
+            );
+          })}
+        </Card>
+      )}
+
+      <Card style={{ gap: space.sm }}>
+        <T v="label" color={colors.muted}>{t("PICKUP")}</T>
+        <T weight="bold">{o.slot?.label}</T>
+        <T color={colors.muted}>{o.tower ? `${o.tower}, ` : ""}{o.flat}</T>
+        <T v="caption" color={colors.muted}>{t("Delivery by")} {istTime(o.deliver_by)}</T>
+      </Card>
+
+      {o.pro ? (
+        <Card style={{ gap: space.sm }} testID="pro-card">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><T v="h2" color={colors.brandPrimary}>{o.pro.name[0]}</T></View>
+            <View style={{ flex: 1 }}><T weight="bold">{o.pro.name}</T><T color={colors.muted}>{o.pro.level}{o.pro.rating ? ` · ★ ${o.pro.rating}` : ""} · {o.pro.jobs} {t("orders")}</T></View>
+            <Pressable testID="call-pro" onPress={() => Linking.openURL(`tel:${o.masked_number.replace(/\s/g, "")}`)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name="phone" size={22} color="#fff" /></Pressable>
+          </View>
+          <T v="caption" color={colors.muted}>{t("Calls go through a TezHelp number, so your number stays private.")}</T>
+        </Card>
+      ) : null}
+
+      {o.otp ? <Card tone="sage"><T color={colors.muted}>{t("Share this code at the door")}</T><T style={{ fontSize: 36, lineHeight: 44, letterSpacing: 6 }} weight="extrabold" testID="delivery-otp">{o.otp}</T></Card> : null}
+
+      {o.photos && (o.photos.bag || o.photos.scale || o.photos.door) ? (
+        <View style={{ gap: space.sm }}>
+          <T v="label" color={colors.muted}>{t("PHOTOS")}</T>
+          <View style={{ flexDirection: "row", gap: space.sm }}>{photo(o.photos.bag)}{photo(o.photos.scale)}{photo(o.photos.door)}</View>
+        </View>
+      ) : null}
+
+      <Card style={{ gap: space.sm }}>
+        <Row2 k={`${kgText(q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
+        {q.discount ? <Row2 k={`${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
+        {q.credits_used ? <Row2 k={t("TezHelp credits")} v={`− ${rupees(q.credits_used)}`} color={colors.success} /> : null}
+        {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}
+        <Row2 k={o.final ? t("Final amount") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
+        {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t("Weighed {w} (you booked {e}).", { w: kgText(o.final_grams), e: kgText(o.est_grams) })}</T> : null}
+      </Card>
+
+      {delivered ? (
+        <View style={{ gap: space.md }}>
+          {!o.rating ? (
+            <Card style={{ gap: space.md }}>
+              <T v="h3" style={{ textAlign: "center" }}>{t("How was it?")}</T>
+              <Stars value={stars} onChange={setStars} />
+              {stars ? <Input value={comment} onChangeText={setComment} placeholder={t("Anything to add? (optional)")} /> : null}
+              {stars >= 4 ? <Chip label={t("Make her my favourite Pro")} selected={fav} onPress={() => setFav(!fav)} /> : null}
+              <Button testID="rate-submit" title={t("Submit")} disabled={!stars} loading={busy} onPress={() => act(() => api(`/laundry/orders/${id}/rate`, { body: { stars, comment, favourite: fav } }), t("Thank you!"))} />
+            </Card>
+          ) : <Card tone="sage"><T>{t("You rated this")} {"★".repeat(o.rating)}</T></Card>}
+          {!o.tip ? (
+            <Card style={{ gap: space.md }}>
+              <T v="h3">{t("Add a tip")}</T>
+              <T color={colors.muted}>{t("100% goes to your Laundry Pro.")}</T>
+              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+                {(prices.data?.tips || [2000, 5000, 10000]).map((a: number) => <Chip key={a} testID={`tip-${a / 100}`} label={rupees(a)} onPress={() => act(() => api(`/laundry/orders/${id}/tip`, { body: { amount: a } }), t("Tip sent"))} />)}
+              </View>
+              <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+                <View style={{ flex: 1 }}><Input value={tipCustom} onChangeText={setTipCustom} keyboardType="number-pad" placeholder={t("Other amount (₹)")} /></View>
+                <Button small title={t("Send")} disabled={!Number(tipCustom)} onPress={() => act(() => api(`/laundry/orders/${id}/tip`, { body: { amount: Math.round(Number(tipCustom) * 100) } }), t("Tip sent"))} />
+              </View>
+            </Card>
+          ) : null}
+          <Button variant="outline" icon="file-text" title={t("Download invoice")} onPress={() => downloadAuthed(`/laundry/orders/${id}/invoice.pdf`, `${o.no}.pdf`).catch((e: any) => toast(e.message, "error"))} />
+          {o.can_report ? <Button variant="ghost" testID="report-problem" title={t("Report a problem")} onPress={() => setProblem(true)} /> : null}
+          <Button testID="book-again" title={t("Book again")} onPress={() => router.replace("/home")} />
+        </View>
+      ) : null}
+
+      {o.can_cancel ? <Button variant="danger" testID="cancel-order" title={t("Cancel order")} loading={busy} onPress={() => act(() => api(`/laundry/orders/${id}/cancel`, { method: "POST", body: {} }), t("Order cancelled"))} /> : null}
+      {!delivered && o.status !== "cancelled" && !o.can_cancel ? <T v="caption" color={colors.muted}>{t("Need help with this order? Call")} {prices.data?.support_phone}</T> : null}
+
+      <Sheet visible={problem} onClose={() => setProblem(false)} title={t("What went wrong?")}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          {[["damage", "Damage"], ["missing", "Missing item"], ["stain", "Stain left"], ["late", "Late"], ["redo", "Wash again"]].map(([k, l]) => <Chip key={k} label={t(l)} selected={kind === k} onPress={() => setKind(k)} testID={`problem-${k}`} />)}
+        </View>
+        <Input value={ptext} onChangeText={setPtext} multiline placeholder={t("Tell us what happened")} testID="problem-text" />
+        <Button title={t("Send")} loading={busy} onPress={() => act(async () => { await api(`/laundry/orders/${id}/problem`, { body: { kind, text: ptext } }); setProblem(false); }, t("We are looking into it"))} testID="problem-send" />
+      </Sheet>
+    </View>
+  );
+}

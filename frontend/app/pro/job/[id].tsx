@@ -1,0 +1,130 @@
+import React, { useState } from "react";
+import { Image, Linking, Pressable, ScrollView, View } from "react-native";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { api, fileUrl } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { useT } from "@/src/i18n";
+import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { eventId, sendStep } from "@/src/laundry/pro/queue";
+import { radius, space, useTheme } from "@/src/theme";
+import { Button, Card, Header, Icon, Input, Loading, Sheet, T, toast } from "@/src/ui";
+import { Photo, takePhoto } from "@/src/utils/formPost";
+
+const BIG = { fontSize: 18, lineHeight: 26 } as const;
+
+// The seven steps from the Pro's point of view. Each one is one big button.
+const STEPS = [
+  { key: "collect", need: "assigned", icon: "shopping-bag", title: "Collect the bag", help: "Take a photo of the bag when you pick it up.", photo: "Photo of the bag" },
+  { key: "sort", need: "picked_up", icon: "list-checks", title: "Check pockets and sort", help: "Check every pocket. Take a photo of any stain (optional).", photo: "Photo of a stain (optional)", optionalPhoto: true },
+  { key: "wash", need: "washing", icon: "washing-machine", title: "Wash", help: "Wash the clothes. Tap Done when they are in the wash." },
+  { key: "dry", need: "washing", icon: "wind", title: "Dry", help: "Dry the clothes. Tap Done when they are dry." },
+  { key: "fold", need: "washing", icon: "shirt", title: "Fold or iron", help: "Fold, or iron if the order says Wash + Iron." },
+  { key: "weigh", need: "washing", icon: "scale", title: "Weigh", help: "Put the dry clothes on the scale. Enter the weight and take a photo of the scale.", photo: "Photo of the scale", weight: true },
+  { key: "out", need: "ready", icon: "truck", title: "Start delivery", help: "Tap when you leave to deliver." },
+  { key: "deliver", need: "out_for_delivery", icon: "door-open", title: "Deliver", help: "Take a photo at the door, or ask the customer for their 4-digit code.", photo: "Photo at the door", otp: true },
+] as const;
+
+export default function JobScreen() {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { user, ready } = useAuth();
+  const { data: j, error, reload } = usePoll<any>(`/laundry/pro/jobs/${id}`, [id], 6);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [kg, setKg] = useState(5);
+  const [otp, setOtp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [eid, setEid] = useState(eventId());
+
+  if (!ready) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
+  if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/pro" } }} />;
+  if (!j) return <View style={{ flex: 1, backgroundColor: colors.surface }}><Header title={t("Job")} />{error ? <T style={{ padding: space.lg }} color={colors.error}>{error}</T> : <Loading />}</View>;
+
+  const done = j.steps || {};
+  const wash3 = ["wash", "dry", "fold"];
+  let cur: (typeof STEPS)[number] | undefined;
+  if (j.status === "washing") cur = STEPS.find((s) => wash3.includes(s.key) && !done[s.key]) || STEPS.find((s) => s.key === "weigh");
+  else cur = STEPS.find((s) => s.need === j.status);
+  const idx = cur ? STEPS.findIndex((s) => s.key === cur!.key) : STEPS.length;
+  const finished = ["delivered", "closed", "claim_open"].includes(j.status);
+
+  const snap = async () => {
+    const r = await takePhoto();
+    if (r.denied) toast(t("Allow the camera in your phone settings"), "error");
+    else if (r.photo) setPhoto(r.photo);
+  };
+  const needPhoto = cur && "photo" in cur && cur.photo && !("optionalPhoto" in cur && cur.optionalPhoto);
+  const canGo = cur && (!needPhoto || !!photo || (cur.key === "deliver" && otp.length === 4));
+  const go = async () => {
+    if (!cur) return;
+    setBusy(true);
+    try {
+      const f: Record<string, string> = { step: cur.key, client_event_id: eid };
+      if (cur.key === "weigh") f.grams = String(Math.round(kg * 1000));
+      if (cur.key === "deliver" && otp) f.otp = otp;
+      const r = await sendStep(j.id, f, photo);
+      if (!r.sent) toast(t("No internet. This step is saved and will be sent soon."));
+      setPhoto(null); setOtp(""); setEid(eventId());
+      await reload();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  const act = async (kind: string) => {
+    try { await api(`/laundry/pro/jobs/${j.id}/help`, { body: { kind } }); setHelp(false); if (kind === "need_help") { toast(t("Job handed back")); router.replace("/pro"); } else toast(t("TezHelp has been told. Stay where you are, help is coming.")); } catch (e: any) { toast(e.message, "error"); }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <Header title={j.no} subtitle={`${SERVICE[j.service]} · ${SPEED[j.speed]}`} right={!finished ? <Pressable testID="help-button" onPress={() => setHelp(true)} style={{ minHeight: 48, paddingHorizontal: space.md, justifyContent: "center", borderRadius: radius.md, backgroundColor: colors.errorSoft }}><T weight="bold" color={colors.error} style={BIG}>{t("Help")}</T></Pressable> : null} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}>
+        <Card style={{ gap: 6 }}>
+          <T weight="bold" style={BIG}>{j.tower ? `${j.tower}, ` : ""}{j.flat}</T>
+          <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label} · {kgText(j.final_grams || j.est_grams)}</T>
+          <T weight="extrabold" color={colors.success} style={{ fontSize: 22, lineHeight: 28 }}>{t("You earn")} {rupees(j.pro_earning)}</T>
+          {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}
+          {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${j.masked_number.replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{t("Call customer (private number)")}</T></Pressable> : null}
+        </Card>
+
+        <View style={{ flexDirection: "row", gap: 4 }}>
+          {STEPS.map((s, i) => <View key={s.key} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < idx ? colors.success : i === idx ? colors.brandPrimary : colors.border }} />)}
+        </View>
+
+        {finished ? (
+          <Card tone="sage" style={{ alignItems: "center", gap: space.sm }}>
+            <Icon name="circle-check" size={48} color={colors.success} />
+            <T v="h1">{t("Delivered. Well done!")}</T>
+            <T style={BIG} color={colors.muted}>{t("You earned {amount}", { amount: rupees(j.pro_earning) })}</T>
+            <Button title={t("Back to jobs")} onPress={() => router.replace("/pro")} style={{ alignSelf: "stretch", minHeight: 60 }} />
+          </Card>
+        ) : cur ? (
+          <Card style={{ gap: space.lg }} testID={`step-${cur.key}`}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name={cur.icon as any} size={28} color={colors.brandPrimary} /></View>
+              <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>{t("STEP")} {Math.min(idx + 1, 7)} / 7</T><T v="h1" style={{ fontSize: 24 }}>{t(cur.title)}</T></View>
+            </View>
+            <T style={BIG} color={colors.muted}>{t(cur.help)}</T>
+            {"weight" in cur && cur.weight ? <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} /> : null}
+            {"photo" in cur && cur.photo ? (
+              <View style={{ gap: space.sm }}>
+                {photo ? <Image source={{ uri: photo.uri }} style={{ width: "100%", height: 200, borderRadius: radius.md }} /> : null}
+                <Button testID="take-photo" variant={photo ? "outline" : "secondary"} icon="camera" title={photo ? t("Retake photo") : t(cur.photo)} onPress={snap} style={{ minHeight: 60 }} />
+              </View>
+            ) : null}
+            {"otp" in cur && cur.otp ? <Input label={t("Or the customer's 4-digit code")} value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" testID="deliver-otp" /> : null}
+            <Button testID="step-go" title={cur.key === "wash" || cur.key === "dry" || cur.key === "fold" ? t("Done") : t(cur.title)} loading={busy} disabled={!canGo} onPress={go} style={{ minHeight: 64 }} />
+          </Card>
+        ) : null}
+
+        {j.photos?.bag ? <View style={{ flexDirection: "row", gap: space.sm }}>{[j.photos.bag, j.photos.scale, j.photos.door].filter(Boolean).map((u: string) => <Image key={u} source={{ uri: fileUrl(u) }} style={{ width: 84, height: 84, borderRadius: radius.md }} />)}</View> : null}
+      </ScrollView>
+      <Sheet visible={help} onClose={() => setHelp(false)} title={t("Need help?")}>
+        {j.status === "assigned" ? <Button testID="hand-back" variant="outline" title={t("I cannot do this job")} onPress={() => act("need_help")} style={{ minHeight: 60 }} /> : null}
+        <Button testID="sos" variant="danger" title={t("Emergency: call TezHelp")} onPress={() => act("sos")} style={{ minHeight: 60 }} />
+      </Sheet>
+    </View>
+  );
+}

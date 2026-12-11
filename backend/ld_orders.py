@@ -1,0 +1,359 @@
+"""Customer side of TezHelp laundry: complexes, quotes, booking, tracking, rating, tips, problems, invoices. Prefix /api/laundry."""
+import secrets
+from datetime import timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+try:
+    from backend.ld_core import *  # noqa
+    from backend import ld_core as C
+    from backend import ld_dispatch as D
+except ModuleNotFoundError:
+    from ld_core import *  # noqa
+    import ld_core as C
+    import ld_dispatch as D
+
+orders_router = APIRouter(prefix="/api/laundry")
+PHOTO_KEYS = ("bag", "stain", "scale", "door")
+
+
+async def customer_only(user: dict = Depends(current_user)) -> dict:
+    if user.get("role") != "customer":
+        raise HTTPException(403, "Customers only")
+    return user
+
+
+def _clean(o: dict) -> dict:
+    return {k: v for k, v in o.items() if k not in ("_id", "otp", "dispatch")}
+
+
+# ---------------------------------------------------------------- public
+@orders_router.get("/complexes")
+async def complexes():
+    return [c async for c in C._db().ld_complexes.find({"live": True}, {"_id": 0}).sort("name", 1)]
+
+
+class WaitIn(BaseModel):
+    mobile: str
+    complex_name: str = Field(min_length=2, max_length=120)
+
+
+@orders_router.post("/waitlist")
+async def waitlist(body: WaitIn, request: Request):
+    rate_limit(request, "ld_wait", 10)
+    await C._db().ld_waitlist.insert_one({"id": uid(), "mobile": normalize_mobile(body.mobile), "complex_name": body.complex_name.strip(), "at": iso(now())})
+    return {"ok": True}
+
+
+@orders_router.get("/prices")
+async def prices():
+    cfg = await get_config()
+    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"],
+            "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("active", True)]}
+
+
+@orders_router.get("/slots")
+async def slots(speed: str = "next_day"):
+    if speed not in SPEEDS:
+        raise HTTPException(400, "Choose next-day or express")
+    return slots_for(await get_config(), speed)
+
+
+# ---------------------------------------------------------------- profile
+async def profile(user: dict) -> dict:
+    db = C._db()
+    p = await db.ld_customers.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not p:
+        p = {"user_id": user["id"], "complex_id": "", "tower": "", "flat": "", "referral_code": "TZ" + secrets.token_hex(2).upper() + user["id"][:2].upper(), "created_at": iso(now())}
+        await db.ld_customers.insert_one(dict(p))
+    return p
+
+
+async def credit_balance(user_id: str) -> int:
+    return max(0, await C.balance(f"cust_credit:{user_id}"))
+
+
+class MeIn(BaseModel):
+    complex_id: str
+    tower: str = Field(default="", max_length=40)
+    flat: str = Field(min_length=1, max_length=20)
+    referral_code: Optional[str] = None
+
+
+@orders_router.get("/me")
+async def me(user: dict = Depends(customer_only)):
+    p = await profile(user)
+    comp = await C._db().ld_complexes.find_one({"id": p.get("complex_id")}, {"_id": 0}) if p.get("complex_id") else None
+    return {**{k: v for k, v in p.items() if k not in ("_id", "ratings")}, "complex": comp, "credits": await credit_balance(user["id"]), "name": user["name"], "mobile": user["mobile"]}
+
+
+@orders_router.put("/me")
+async def save_me(body: MeIn, user: dict = Depends(customer_only)):
+    db = C._db()
+    comp = await db.ld_complexes.find_one({"id": body.complex_id, "live": True})
+    if not comp:
+        raise HTTPException(400, "We are not in that society yet")
+    p = await profile(user)
+    sets = {"complex_id": body.complex_id, "tower": body.tower.strip(), "flat": body.flat.strip()}
+    code = (body.referral_code or "").strip().upper()
+    if code and not p.get("referred_by"):
+        ref = await db.ld_customers.find_one({"referral_code": code})
+        if not ref or ref["user_id"] == user["id"]:
+            raise HTTPException(400, "That referral code is not valid")
+        if await db.ld_orders.find_one({"customer_id": user["id"]}):
+            raise HTTPException(400, "A referral code can only be added before your first order")
+        sets["referred_by"] = ref["user_id"]
+    await db.ld_customers.update_one({"user_id": user["id"]}, {"$set": sets})
+    return await me(user)
+
+
+# ---------------------------------------------------------------- quote and book
+class QuoteIn(BaseModel):
+    service: str
+    speed: str
+    est_grams: int = Field(ge=1, le=60000)
+    code: str = ""
+    use_credits: bool = True
+
+
+async def _quote(user: dict, b: QuoteIn) -> dict:
+    cfg = await get_config()
+    first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
+    credits = await credit_balance(user["id"]) if b.use_credits else 0
+    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, credits=credits)
+
+
+@orders_router.post("/quote")
+async def quote_ep(body: QuoteIn, user: dict = Depends(customer_only)):
+    return await _quote(user, body)
+
+
+class OrderIn(QuoteIn):
+    slot_date: str
+    slot_start: str
+    care_notes: str = Field(default="", max_length=300)
+
+
+@orders_router.post("/orders")
+async def book(body: OrderIn, request: Request, user: dict = Depends(customer_only)):
+    rate_limit(request, f"ld_book:{user['id']}", 20, 3600)
+    db = C._db()
+    p = await profile(user)
+    if not p.get("complex_id") or not p.get("flat"):
+        raise HTTPException(400, "Add your society and flat first")
+    cfg = await get_config()
+    slot = next((s for s in slots_for(cfg, body.speed) if s["date"] == body.slot_date and s["start"] == body.slot_start), None)
+    if not slot:
+        raise HTTPException(400, "That pickup time is no longer available. Pick another.")
+    q = await _quote(user, body)
+    oid = uid()
+    pay = await gateway().hold(oid, q["hold"]) if q["hold"] else {"ok": True, "ref": ""}
+    if not pay["ok"]:
+        raise HTTPException(402, "Payment failed. Try another method.")
+    start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
+    o = {"id": oid, "no": await next_order_no(), "customer_id": user["id"], "customer_name": user["name"], "customer_mobile": user["mobile"],
+         "complex_id": p["complex_id"], "tower": p.get("tower", ""), "flat": p["flat"], "service": body.service, "speed": body.speed, "est_grams": body.est_grams,
+         "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
+         "care_notes": body.care_notes.strip(), "coupon": q["coupon"], "quote": q, "hold": q["hold"], "hold_ref": pay["ref"], "status": "booked", "pro_id": None, "pro_earning": 0,
+         "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now())}
+    await db.ld_orders.insert_one(dict(o))
+    await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": "customer", "actor_id": user["id"], "actor_name": user["name"], "note": "Order placed"})
+    await notify(user["id"], "booking_confirmed", "Order booked", f"{o['no']}: pickup {slot['label']}.", f"/orders/{oid}")
+    await D.advance(oid)
+    return await order_view(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
+
+
+# ---------------------------------------------------------------- read
+async def pro_card(pro_id: Optional[str]) -> Optional[dict]:
+    if not pro_id:
+        return None
+    p = await C._db().ld_pros.find_one({"id": pro_id}, {"_id": 0})
+    if not p:
+        return None
+    return {"id": p["id"], "name": p["name"], "level": p.get("level", "New"), "rating": round(p["rating_sum"] / p["rating_n"], 1) if p.get("rating_n") else None, "jobs": p.get("total_n", 0)}
+
+
+async def order_view(o: dict, customer: bool = False) -> dict:
+    db = C._db()
+    ev = [{"at": e["at"], "to": e.get("to"), "kind": e.get("kind", ""), "note": e.get("note", ""), "by": e.get("actor_name", "")} async for e in db.ld_order_events.find({"order_id": o["id"]}, {"_id": 0}).sort("at", 1)]
+    cfg = await get_config()
+    out = _clean(o)
+    out.update(events=ev, pro=await pro_card(o.get("pro_id")), can_cancel=o["status"] in ("booked", "assigned"), masked_number=cfg["masked_number"])
+    if customer:
+        out.pop("pro_earning", None)
+        out["otp"] = o.get("otp") if o["status"] in ("out_for_delivery", "ready") else None
+        out["can_report"] = o["status"] in ("delivered", "closed") and bool(o.get("delivered_at")) and now() <= parse(o["delivered_at"]) + timedelta(hours=cfg["problem_window_hours"])
+    return out
+
+
+@orders_router.get("/orders")
+async def my_orders(user: dict = Depends(customer_only)):
+    return [_clean(o) async for o in C._db().ld_orders.find({"customer_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(100)]
+
+
+@orders_router.get("/orders/last")
+async def last(user: dict = Depends(customer_only)):
+    o = await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}}, {"_id": 0}, sort=[("created_at", -1)])
+    return {"service": o["service"], "speed": o["speed"], "est_grams": o["est_grams"], "care_notes": o.get("care_notes", "")} if o else None
+
+
+async def _mine(oid: str, user: dict) -> dict:
+    o = await C._db().ld_orders.find_one({"id": oid, "customer_id": user["id"]}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    return o
+
+
+@orders_router.get("/orders/{oid}")
+async def one(oid: str, user: dict = Depends(customer_only)):
+    return await order_view(await _mine(oid, user), customer=True)
+
+
+@orders_router.post("/orders/{oid}/cancel")
+async def cancel(oid: str, user: dict = Depends(customer_only)):
+    o = await _mine(oid, user)
+    if o["status"] not in ("booked", "assigned"):
+        raise HTTPException(409, "This order has been picked up, so it can't be cancelled here. Contact support.")
+    await cancel_order(o, user, "Cancelled by customer")
+    return await order_view(await C._db().ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
+
+
+async def cancel_order(o: dict, actor: dict, note: str):
+    db = C._db()
+    if o.get("hold"):
+        await gateway().release(o["id"], o["hold"])
+    await db.ld_offers.update_many({"order_id": o["id"], "status": "pending"}, {"$set": {"status": "cancelled"}})
+    await move(o, "cancelled", actor, note, {"hold": 0})
+    if o.get("pro_id"):
+        p = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
+        if p:
+            await notify(p["user_id"], "booking_update", "Job cancelled", f"{o['no']} was cancelled.", "/pro", must_see=True)
+
+
+# ---------------------------------------------------------------- rate, tip, problem
+class RateIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=300)
+    favourite: bool = False
+
+
+@orders_router.post("/orders/{oid}/rate")
+async def rate(oid: str, body: RateIn, user: dict = Depends(customer_only)):
+    o = await _mine(oid, user)
+    if o["status"] not in ("delivered", "closed") or o.get("rating"):
+        raise HTTPException(409, "You can rate a delivered order once")
+    db = C._db()
+    cfg = await get_config()
+    await db.ld_orders.update_one({"id": oid}, {"$set": {"rating": body.stars, "rating_comment": body.comment.strip()}})
+    pts = cfg["points"]
+    delta = pts["rating_5"] if body.stars == 5 else pts["rating_4"] if body.stars == 4 else pts["rating_3"] if body.stars == 3 else pts["rating_low"]
+    await db.ld_pros.update_one({"id": o["pro_id"]}, {"$inc": {"rating_sum": body.stars, "rating_n": 1}})
+    await D.add_points(o["pro_id"], delta, f"{body.stars} star")
+    cust = await db.ld_customers.find_one({"user_id": user["id"]}) or {}
+    cs = {f"ratings.{o['pro_id']}": body.stars}
+    if body.favourite or body.stars == 5:
+        cs["favourite_pro"] = o["pro_id"]
+    elif body.stars <= 3 and cust.get("favourite_pro") == o["pro_id"]:
+        cs["favourite_pro"] = None
+    await db.ld_customers.update_one({"user_id": user["id"]}, {"$set": cs})
+    if body.stars <= 2:
+        await D.raise_alert("low_rating", oid, f"{o['no']}: rated {body.stars} star", str(body.stars))
+    if o["status"] == "delivered":
+        await move(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), "closed", user, "Rated")
+    return {"ok": True}
+
+
+class TipIn(BaseModel):
+    amount: int = Field(ge=1000, le=200000)
+
+
+@orders_router.post("/orders/{oid}/tip")
+async def tip(oid: str, body: TipIn, user: dict = Depends(customer_only)):
+    o = await _mine(oid, user)
+    if o["status"] not in ("delivered", "closed") or o.get("tip"):
+        raise HTTPException(409, "You can tip once, after delivery")
+    amt = body.amount - body.amount % 100
+    cfg = await get_config()
+    pay = await gateway().capture(oid, amt)
+    if not pay["ok"]:
+        raise HTTPException(402, "Payment failed")
+    await C.post("tip", oid, [("gateway", amt, 0), (f"pro_payable:{o['pro_id']}", 0, amt)])
+    await C._db().ld_orders.update_one({"id": oid}, {"$set": {"tip": amt}})
+    await D.add_points(o["pro_id"], cfg["points"]["tip"], "tip")
+    p = await C._db().ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
+    if p:
+        await notify(p["user_id"], "booking_update", "You got a tip", f"Rs {amt // 100} tip for {o['no']}. 100% is yours.", "/pro")
+    return {"ok": True, "tip": amt}
+
+
+PROBLEMS = ("damage", "missing", "stain", "late", "redo")
+
+
+class ProblemIn(BaseModel):
+    kind: str
+    text: str = Field(default="", max_length=500)
+    photos: List[str] = []
+    claimed: int = Field(default=0, ge=0, le=1000000)
+
+
+@orders_router.post("/orders/{oid}/problem")
+async def problem(oid: str, body: ProblemIn, user: dict = Depends(customer_only)):
+    o = await _mine(oid, user)
+    cfg = await get_config()
+    if body.kind not in PROBLEMS:
+        raise HTTPException(400, "Choose what went wrong")
+    if not o.get("delivered_at") or now() > parse(o["delivered_at"]) + timedelta(hours=cfg["problem_window_hours"]):
+        raise HTTPException(409, "Problems can be reported within 48 hours of delivery")
+    db = C._db()
+    if await db.ld_claims.find_one({"order_id": oid, "status": "open"}):
+        raise HTTPException(409, "You already have an open problem on this order")
+    cl = {"id": uid(), "order_id": oid, "order_no": o["no"], "customer_id": user["id"], "pro_id": o["pro_id"], "kind": body.kind, "text": body.text.strip(), "photos": body.photos[:6],
+          "claimed": body.claimed, "status": "open", "at": iso(now())}
+    await db.ld_claims.insert_one(dict(cl))
+    if o["status"] == "delivered":
+        await move(o, "claim_open", user, f"Problem: {body.kind}")
+    else:
+        await db.ld_orders.update_one({"id": oid}, {"$set": {"status": "claim_open", "updated_at": iso(now())}})
+        await C.event(oid, "claim", user, f"Problem: {body.kind}")
+    await D.raise_alert("claim", oid, f"{o['no']}: {body.kind} reported", cl["id"])
+    return {k: v for k, v in cl.items() if k != "_id"}
+
+
+# ---------------------------------------------------------------- invoice
+def invoice_pdf(o: dict, cust: dict) -> bytes:
+    from fpdf import FPDF
+    q = o.get("final") or o["quote"]
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.cell(0, 10, "TezHelp - Tax invoice", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 11)
+    for line in (f"Order {o['no']}", f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o.get('tower', '')} {o['flat']}"):
+        pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    rows = [(f"{SERVICE_LABEL[o['service']]} ({o['speed'].replace('_', '-')}) {q['billable_grams'] / 1000:g} kg x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
+    if q.get("discount"):
+        rows.append((f"Discount {q.get('coupon', '')}", -q["discount"]))
+    if q.get("credits_used"):
+        rows.append(("TezHelp credits", -q["credits_used"]))
+    if o.get("tip"):
+        rows.append(("Tip to your Laundry Pro", o["tip"]))
+    for label, amt in rows:
+        pdf.cell(130, 7, label)
+        pdf.cell(0, 7, f"Rs {amt / 100:.2f}", new_x="LMARGIN", new_y="NEXT", align="R")
+    pdf.set_font("Helvetica", "B", 12)
+    total = sum(a for _, a in rows)
+    pdf.cell(130, 9, "Total paid")
+    pdf.cell(0, 9, f"Rs {total / 100:.2f}", new_x="LMARGIN", new_y="NEXT", align="R")
+    return bytes(pdf.output())
+
+
+@orders_router.get("/orders/{oid}/invoice.pdf")
+async def invoice(oid: str, user: dict = Depends(customer_only)):
+    o = await _mine(oid, user)
+    if o["status"] not in ("delivered", "closed", "claim_open"):
+        raise HTTPException(409, "The invoice is ready after delivery")
+    return Response(invoice_pdf(o, user), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{o["no"]}.pdf"'})

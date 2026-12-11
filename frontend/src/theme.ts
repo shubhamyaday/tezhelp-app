@@ -5,40 +5,40 @@ import { Appearance, StyleSheet, useColorScheme } from "react-native";
 export type ColorScheme = "light" | "dark";
 
 const light = {
-  surface: "#FDFCF8",
-  onSurface: "#212523",
+  surface: "#FFF8F3",
+  onSurface: "#2B1B2E",
   surfaceSecondary: "#FFFFFF",
   onSurfaceSecondary: "#212523",
-  surfaceTertiary: "#E6EDE8",
-  onSurfaceTertiary: "#1C2E25",
-  surfaceInverse: "#1C2E25",
+  surfaceTertiary: "#F8E9EE",
+  onSurfaceTertiary: "#2B1B2E",
+  surfaceInverse: "#2B1B2E",
   onSurfaceInverse: "#FFFFFF",
-  muted: "#6F7571",
+  muted: "#7A6A7D",
 
-  brand: "#145A42",
+  brand: "#C2335C",
   onBrand: "#FFFFFF",
-  brandPrimary: "#145A42",
+  brandPrimary: "#C2335C",
   onBrandPrimary: "#FFFFFF",
-  brandSecondary: "#0F4734",
+  brandSecondary: "#A32A4D",
   onBrandSecondary: "#FFFFFF",
-  brandTertiary: "#E6EDE8",
-  onBrandTertiary: "#145A42",
+  brandTertiary: "#FBE6EC",
+  onBrandTertiary: "#C2335C",
 
-  success: "#2D7A5D",
+  success: "#2F7D5B",
   onSuccess: "#FFFFFF",
-  warning: "#B88E2F",
+  warning: "#B7791F",
   onWarning: "#FFFFFF",
-  error: "#D34B4B",
+  error: "#B42318",
   onError: "#FFFFFF",
-  info: "#4A7A8C",
+  info: "#8E7CC3",
   onInfo: "#FFFFFF",
 
-  border: "#E8EAE8",
-  borderStrong: "#C2C9C5",
-  divider: "#E8EAE8",
-  overlay: "rgba(28,46,37,0.45)",
-  warningSoft: "#FBF3E0",
-  errorSoft: "#FBEAEA",
+  border: "#F2DDE3",
+  borderStrong: "#E2C4CE",
+  divider: "#F2DDE3",
+  overlay: "rgba(43,27,46,0.45)",
+  warningSoft: "#FDF1DC",
+  errorSoft: "#FCE8E6",
 };
 
 export type ThemeColors = typeof light;
@@ -67,7 +67,7 @@ export function makeStyles<T extends StyleSheet.NamedStyles<T> | StyleSheet.Name
 }
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 };
-export const radius = { sm: 8, md: 16, lg: 24, xl: 32, pill: 999 };
+export const radius = { sm: 8, md: 14, lg: 18, xl: 28, pill: 14 };
 export const font = {
   regular: "PJS-Regular",
   medium: "PJS-Medium",

@@ -875,57 +875,23 @@ except ModuleNotFoundError:
     from lead_extras import lead_extras_router
 app.include_router(lead_extras_router)
 try:
-    from backend.office_leads import office_leads_router
-except ModuleNotFoundError:
-    from office_leads import office_leads_router
-app.include_router(office_leads_router)
-try:
-    from backend.b2b import b2b_router
-except ModuleNotFoundError:
-    from b2b import b2b_router
-app.include_router(b2b_router)
-try:
-    from backend.b2b_attendance import attendance_router
-except ModuleNotFoundError:
-    from b2b_attendance import attendance_router
-app.include_router(attendance_router)
-try:
-    from backend.b2b_checklist import checklist_router
-except ModuleNotFoundError:
-    from b2b_checklist import checklist_router
-app.include_router(checklist_router)
-try:
-    from backend.b2b_tickets import tickets_router
-    from backend.b2b_billing import billing_router
-    from backend.b2b_reports import reports_router
-    from backend.b2b_staff import staff_router
-    from backend.b2b_alerts import alerts_router, alert_loop
-    from backend.b2b_qr import qr_router
-    from backend.b2b_portal import portal_router
-    from backend.b2b_zones import zones_router
     from backend.web_push import webpush_router
-    from backend.b2b_replace import replace_router
 except ModuleNotFoundError:
-    from b2b_tickets import tickets_router
-    from b2b_billing import billing_router
-    from b2b_reports import reports_router
-    from b2b_staff import staff_router
-    from b2b_alerts import alerts_router, alert_loop
-    from b2b_qr import qr_router
-    from b2b_portal import portal_router
-    from b2b_zones import zones_router
     from web_push import webpush_router
-    from b2b_replace import replace_router
-app.include_router(tickets_router)
-app.include_router(billing_router)
-app.include_router(reports_router)
-app.include_router(staff_router)
-app.include_router(alerts_router)
-app.include_router(qr_router)
-app.include_router(portal_router)
-app.include_router(zones_router)
 app.include_router(webpush_router)
-app.include_router(replace_router)
+try:
+    from backend.ld_orders import orders_router as ld_orders_router
+    from backend.ld_pro import pro_router as ld_pro_router
+    from backend.ld_admin import admin_router as ld_admin_router, loop as ld_loop
+    from backend.ld_seed import seed as ld_seed
+except ModuleNotFoundError:
+    from ld_orders import orders_router as ld_orders_router
+    from ld_pro import pro_router as ld_pro_router
+    from ld_admin import admin_router as ld_admin_router, loop as ld_loop
+    from ld_seed import seed as ld_seed
+app.include_router(ld_orders_router)
+app.include_router(ld_pro_router)
+app.include_router(ld_admin_router)
 try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:
@@ -992,6 +958,10 @@ async def startup():
     await ensure_indexes()
     await seed()
     try:
+        await ld_seed()
+    except Exception as e:
+        logger.error(f"laundry seed failed: {e}")
+    try:
         await te_startup(db)
     except Exception as e:  # Te's indexes must never stop the rest of the app from starting
         logger.error(f"Te index setup failed: {e}")
@@ -1016,12 +986,12 @@ async def startup():
         app.state.vendor_job_task = asyncio.create_task(vendor_job_loop())
         app.state.vendor_agent_task = asyncio.create_task(agent_loop())
         app.state.partner_job_task = asyncio.create_task(partner_job_loop())
-        app.state.office_alert_task = asyncio.create_task(alert_loop())
+        app.state.laundry_task = asyncio.create_task(ld_loop())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    for name in ("reminder_task", "vendor_job_task", "vendor_agent_task", "partner_job_task", "office_alert_task"):
+    for name in ("reminder_task", "vendor_job_task", "vendor_agent_task", "partner_job_task", "laundry_task"):
         task = getattr(app.state, name, None)
         if task:
             task.cancel()

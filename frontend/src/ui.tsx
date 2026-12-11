@@ -29,8 +29,8 @@ const VARIANTS: Record<Variant, { size: number; family: string; line: number }> 
   h1: { size: 24, family: font.bold, line: 30 },
   h2: { size: 20, family: font.bold, line: 26 },
   h3: { size: 16, family: font.bold, line: 22 },
-  body: { size: 14, family: font.regular, line: 21 },
-  small: { size: 13, family: font.medium, line: 18 },
+  body: { size: 15, family: font.regular, line: 22 },
+  small: { size: 14, family: font.medium, line: 18 },
   caption: { size: 12, family: font.medium, line: 16 },
   label: { size: 12, family: font.bold, line: 16 },
 };
@@ -205,7 +205,7 @@ export function Header({ title, back = true, right, subtitle }: { title: string;
   return (
     <View style={{ paddingTop: insets.top + space.sm, paddingBottom: space.md, paddingHorizontal: space.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.divider, flexDirection: "row", alignItems: "center", gap: space.md }}>
       {back ? (
-        <Pressable testID="header-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/home"))} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceTertiary }}>
+        <Pressable testID="header-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceTertiary }}>
           <Icon name="chevron-left" size={22} color={colors.onSurface} />
         </Pressable>
       ) : null}

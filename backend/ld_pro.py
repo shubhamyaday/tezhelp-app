@@ -1,0 +1,376 @@
+"""Laundry Pro side: sign-up, online switch, offers, the 7-step job, earnings and withdraw. Prefix /api/laundry/pro."""
+from datetime import timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
+
+try:
+    from backend.ld_core import *  # noqa
+    from backend import ld_core as C
+    from backend import ld_dispatch as D
+    from backend.ld_orders import order_view, _clean
+    from backend.auth_routes import session_response
+    from backend.uploads import store_image
+except ModuleNotFoundError:
+    from ld_core import *  # noqa
+    import ld_core as C
+    import ld_dispatch as D
+    from ld_orders import order_view, _clean
+    from auth_routes import session_response
+    from uploads import store_image
+
+pro_router = APIRouter(prefix="/api/laundry/pro")
+
+
+class SignupIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    mobile: str
+    pin: str
+    confirm_pin: str
+    complex_id: str
+    tower: str = Field(default="", max_length=40)
+    flat: str = Field(min_length=1, max_length=20)
+    upi: str = Field(default="", max_length=80)
+    id_number: str = Field(default="", max_length=20)
+
+
+@pro_router.post("/signup")
+async def signup(body: SignupIn, request: Request):
+    rate_limit(request, "ld_pro_signup", 10)
+    validate_pin(body.pin)
+    if body.pin != body.confirm_pin:
+        raise HTTPException(400, "PINs do not match")
+    db = C._db()
+    mobile = normalize_mobile(body.mobile)
+    if await db.users.find_one({"mobile": mobile}):
+        raise HTTPException(409, "This mobile number already has an account. Sign in instead.")
+    if not await db.ld_complexes.find_one({"id": body.complex_id, "live": True}):
+        raise HTTPException(400, "We are not in that society yet")
+    u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso()}
+    await db.users.insert_one(dict(u))
+    p = {"id": uid(), "user_id": u["id"], "name": u["name"], "mobile": mobile, "complex_id": body.complex_id, "tower": body.tower.strip(), "flat": body.flat.strip(), "upi": body.upi.strip(),
+         "id_number": body.id_number.strip(), "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New", "unlock": {"iron": False, "express": False}, "capacity_grams": 0,
+         "on_time_n": 0, "total_n": 0, "rating_sum": 0, "rating_n": 0, "photos": {}, "created_at": iso(now())}
+    await db.ld_pros.insert_one(dict(p))
+    return session_response(u)
+
+
+async def pro_user(user: dict = Depends(current_user)) -> dict:
+    if user.get("role") != "pro":
+        raise HTTPException(403, "Laundry Pros only")
+    p = await C._db().ld_pros.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not p:
+        raise HTTPException(403, "No Pro profile")
+    return p
+
+
+async def active_pro(p: dict = Depends(pro_user)) -> dict:
+    if p["status"] != "active":
+        raise HTTPException(403, "Your account is waiting for TezHelp approval" if p["status"] == "applied" else "Your account is suspended. Call support.")
+    return p
+
+
+@pro_router.get("/me")
+async def me(p: dict = Depends(pro_user)):
+    cfg = await get_config()
+    comp = await C._db().ld_complexes.find_one({"id": p["complex_id"]}, {"_id": 0})
+    nxt = next((pt for n, pt in cfg["levels"] if pt > p.get("points", 0)), None)
+    return {**p, "complex": comp, "balance": await C.balance(f"pro_payable:{p['id']}"), "next_level_points": nxt,
+            "rating": round(p["rating_sum"] / p["rating_n"], 1) if p.get("rating_n") else None, "min_withdraw": cfg["payout"]["min_withdraw"]}
+
+
+class OnlineIn(BaseModel):
+    online: bool
+
+
+@pro_router.post("/online")
+async def online(body: OnlineIn, p: dict = Depends(active_pro)):
+    cfg = await get_config()
+    await C._db().ld_pros.update_one({"id": p["id"]}, {"$set": {"online": body.online, "capacity_grams": p.get("capacity_grams") or cfg["default_capacity_grams"]}})
+    return {"online": body.online}
+
+
+class HolidayIn(BaseModel):
+    until: Optional[str] = None      # YYYY-MM-DD, or null to come back
+
+
+@pro_router.post("/holiday")
+async def holiday(body: HolidayIn, p: dict = Depends(active_pro)):
+    await C._db().ld_pros.update_one({"id": p["id"]}, {"$set": {"holiday_until": body.until, **({"online": False} if body.until else {})}})
+    return {"holiday_until": body.until}
+
+
+# ---------------------------------------------------------------- offers and jobs
+@pro_router.get("/offers")
+async def offers(p: dict = Depends(active_pro)):
+    t = now()
+    out = []
+    async for off in C._db().ld_offers.find({"pro_id": p["id"], "status": "pending"}, {"_id": 0}):
+        if parse(off["expires_at"]) < t:
+            continue
+        o = await C._db().ld_orders.find_one({"id": off["order_id"], "status": "booked"}, {"_id": 0})
+        if not o:
+            continue
+        comp = await C._db().ld_complexes.find_one({"id": o["complex_id"]}, {"_id": 0}) or {}
+        out.append({"id": off["id"], "earning": off["earning"], "expires_at": off["expires_at"], "seconds_left": int((parse(off["expires_at"]) - t).total_seconds()), "service": o["service"], "speed": o["speed"],
+                    "est_grams": o["est_grams"], "slot": o["slot"], "deliver_by": o["deliver_by"], "society": comp.get("name", ""), "tower": o.get("tower", "")})
+    return out
+
+
+@pro_router.post("/offers/{oid}/accept")
+async def accept(oid: str, p: dict = Depends(active_pro)):
+    return _job_view(await D.accept_offer(oid, p))
+
+
+@pro_router.post("/offers/{oid}/decline")
+async def decline(oid: str, p: dict = Depends(active_pro)):
+    await C._db().ld_offers.update_one({"id": oid, "pro_id": p["id"], "status": "pending"}, {"$set": {"status": "declined"}})
+    return {"ok": True}
+
+
+def _job_view(o: dict) -> dict:
+    """What a Pro may see: the address she needs, the earning, the care notes. Never the customer's mobile (calls go through the masked number)."""
+    keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "tower", "flat", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip", "complex_id")
+    return {k: o.get(k) for k in keep}
+
+
+@pro_router.get("/jobs")
+async def jobs(p: dict = Depends(active_pro)):
+    rows = [_job_view(o) async for o in C._db().ld_orders.find({"pro_id": p["id"], "status": {"$in": list(ACTIVE_STATUSES)}}, {"_id": 0}).sort("pickup_at", 1)]
+    return rows
+
+
+@pro_router.get("/jobs/{jid}")
+async def job(jid: str, p: dict = Depends(active_pro)):
+    o = await C._db().ld_orders.find_one({"id": jid, "pro_id": p["id"]}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Job not found")
+    cfg = await get_config()
+    return {**_job_view(o), "masked_number": cfg["masked_number"], "support_phone": cfg["support_phone"], "events": [e async for e in C._db().ld_order_events.find({"order_id": jid}, {"_id": 0}).sort("at", 1)]}
+
+
+@pro_router.get("/history")
+async def history(p: dict = Depends(active_pro)):
+    return [{**_job_view(o), "rating": o.get("rating"), "delivered_at": o.get("delivered_at")} async for o in C._db().ld_orders.find({"pro_id": p["id"], "status": {"$in": ["delivered", "closed", "claim_open"]}}, {"_id": 0}).sort("delivered_at", -1).limit(60)]
+
+
+STEPS = ("collect", "sort", "wash", "dry", "fold", "weigh", "out", "deliver")
+# step -> (status it needs, status it leads to or None for a sub-step, needs a photo)
+STEP_RULES = {"collect": ("assigned", "picked_up"), "sort": ("picked_up", "washing"), "wash": ("washing", None), "dry": ("washing", None), "fold": ("washing", None),
+              "weigh": ("washing", "ready"), "out": ("ready", "out_for_delivery"), "deliver": ("out_for_delivery", "delivered")}
+
+
+async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str = "", otp: str = "", ceid: str = "", at=None) -> dict:
+    """One tap of the checklist. Idempotent on client_event_id so a flaky connection or an offline queue can resend safely."""
+    at = at or now()
+    db = C._db()
+    if step not in STEP_RULES:
+        raise HTTPException(400, "Unknown step")
+    if ceid:
+        prev = await db.ld_client_events.find_one({"id": ceid})
+        if prev:
+            return _job_view(await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0}))
+    need, to = STEP_RULES[step]
+    cur = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    if cur["status"] != need:
+        raise HTTPException(409, f"This step is not available now (job is {cur['status'].replace('_', ' ')})")
+    actor = {"role": "pro", "id": pro["user_id"], "name": pro["name"]}
+    cfg = await get_config()
+    sets = {f"steps.{step}": iso(at)}
+    if step == "collect":
+        if not photo:
+            raise HTTPException(400, "Take a photo of the bag first")
+        sets["photos.bag"] = photo
+    elif step == "sort" and photo:
+        sets["photos.stain"] = photo
+    elif step in ("wash", "dry", "fold"):
+        order_ = ("wash", "dry", "fold")
+        for prior in order_[:order_.index(step)]:
+            if prior not in (cur.get("steps") or {}):
+                raise HTTPException(409, f"Finish '{prior}' first")
+    elif step == "weigh":
+        if "fold" not in (cur.get("steps") or {}):
+            raise HTTPException(409, "Finish folding or ironing first")
+        if grams < 500 or grams > cfg["max_grams"] * 2:
+            raise HTTPException(400, "Enter the dry weight in kg")
+        if not photo:
+            raise HTTPException(400, "Take a photo of the scale")
+        sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg)})
+        q = quote(cfg, cur["service"], cur["speed"], grams)
+        base = cur["quote"]
+        disc = min(base.get("discount", 0), q["subtotal"])
+        cred = min(base.get("credits_used", 0), q["subtotal"] - disc)
+        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "credits_used": cred, "payable": q["subtotal"] - disc - cred, "est_grams": grams}
+        sets["final"] = final
+        sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
+        if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
+            await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: weighed {grams / 1000:g} kg vs {cur['est_grams'] / 1000:g} kg estimate", "heavy")
+            await notify(cur["customer_id"], "booking_update", "Your laundry weighed more", f"{cur['no']}: {grams / 1000:g} kg on the scale (you booked {cur['est_grams'] / 1000:g} kg). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
+    elif step == "deliver":
+        if not photo and (not otp or otp != cur.get("otp")):
+            raise HTTPException(400, "Take a photo at the door, or ask the customer for their 4-digit code")
+        if photo:
+            sets["photos.door"] = photo
+    if to:
+        if step == "deliver":
+            sets["delivered_at"] = iso(at)
+        new = await move(cur, to, actor, step, sets)
+    else:
+        await db.ld_orders.update_one({"id": o["id"]}, {"$set": {**sets, "updated_at": iso(at)}})
+        await C.event(o["id"], "step", actor, step)
+        new = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    if ceid:
+        await db.ld_client_events.insert_one({"id": ceid, "order_id": o["id"], "step": step, "at": iso(at)})
+    if step == "collect":
+        await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your laundry.", f"/orders/{o['id']}")
+    if step == "out":
+        await notify(cur["customer_id"], "booking_update", "On the way", f"Your clean clothes are out for delivery. Code to share at the door: {cur['otp']}", f"/orders/{o['id']}", must_see=True)
+    if step == "deliver":
+        await finish_delivery(new, pro, at)
+        new = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    return _job_view(new)
+
+
+async def finish_delivery(o: dict, pro: dict, at):
+    """Capture the real amount, credit the Pro, settle lateness, update her points and the referral."""
+    db = C._db()
+    cfg = await get_config()
+    q = o.get("final") or o["quote"]
+    charge = q["payable"]
+    if charge:
+        await gateway().capture(o["id"], charge)
+    held = o.get("hold", 0)
+    if held and held > charge:
+        await gateway().release(o["id"], held - charge)
+    cid, pid = o["customer_id"], pro["id"]
+    cost = o.get("pro_earning", 0)
+    ents = [("gateway", charge, 0), ("marketing", q.get("discount", 0), 0), (f"cust_credit:{cid}", q.get("credits_used", 0), 0), ("revenue", 0, q["subtotal"]),
+            ("revenue", cost, 0), (f"pro_payable:{pid}", 0, cost)]
+    await C.post("delivery", o["id"], ents)
+    late = parse(o["deliver_by"]) < at
+    note = ""
+    if late:
+        if o["speed"] == "next_day":
+            c = cfg["late_credit"]
+            await C.post("late_credit", o["id"], [("marketing", c, 0), (f"cust_credit:{cid}", 0, c)])
+            note = f"Late: Rs {c // 100} credit added"
+        else:
+            nd = kg_price(cfg, o["service"], "next_day")["customer"]
+            prem = max(0, amount_for(o["billable_grams"], q["rate"] - nd))
+            if prem:
+                await gateway().refund(o["id"], prem)
+                await C.post("late_refund", o["id"], [("revenue", prem, 0), ("gateway", 0, prem)])
+            note = f"Late: express premium Rs {prem // 100} refunded"
+        await notify(cid, "booking_update", "Sorry we were late", note, f"/orders/{o['id']}")
+        await C.event(o["id"], "late", {"role": "system"}, note)
+    await db.ld_pros.update_one({"id": pid}, {"$inc": {"total_n": 1, "on_time_n": 0 if late else 1}})
+    await D.add_points(pid, cfg["points"]["late"] if late else cfg["points"]["on_time"], "late" if late else "on time")
+    cust = await db.ld_customers.find_one({"user_id": cid}) or {}
+    if cust.get("referred_by") and not cust.get("referral_paid"):
+        amt = cfg["referral_credit"]
+        for who in (cid, cust["referred_by"]):
+            await C.post("referral", o["id"], [("marketing", amt, 0), (f"cust_credit:{who}", 0, amt)])
+        await db.ld_customers.update_one({"user_id": cid}, {"$set": {"referral_paid": True}})
+    await notify(cid, "booking_update", "Delivered", f"{o['no']} delivered. Rate your Pro.", f"/orders/{o['id']}", must_see=True)
+
+
+@pro_router.post("/jobs/{jid}/step")
+async def step(jid: str, step: str = Form(...), grams: int = Form(0), otp: str = Form(""), client_event_id: str = Form(""), photo: Optional[UploadFile] = File(None), p: dict = Depends(active_pro)):
+    o = await C._db().ld_orders.find_one({"id": jid, "pro_id": p["id"]}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Job not found")
+    url = ""
+    if photo is not None and photo.filename:
+        url = (await store_image(photo, {"id": p["user_id"]}, "photo"))["url"]
+    return await do_step(o, p, step, grams=grams, photo=url, otp=otp, ceid=client_event_id)
+
+
+class HelpIn(BaseModel):
+    kind: str = "need_help"      # need_help (hand the job back) | sos
+    note: str = Field(default="", max_length=300)
+
+
+@pro_router.post("/jobs/{jid}/help")
+async def help_(jid: str, body: HelpIn, p: dict = Depends(active_pro)):
+    o = await C._db().ld_orders.find_one({"id": jid, "pro_id": p["id"]}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Job not found")
+    if body.kind == "sos":
+        await D.raise_alert("sos", jid, f"SOS from {p['name']} on {o['no']}: {body.note}", p["id"])
+        return {"ok": True}
+    await D.release_job(o, p, body.note or "Pro needs help")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- earnings
+@pro_router.get("/earnings")
+async def earnings(p: dict = Depends(active_pro)):
+    db = C._db()
+    t = ist(now()).date().isoformat()
+    today = week = 0
+    rows = []
+    async for e in db.ld_ledger.find({"account": f"pro_payable:{p['id']}"}, {"_id": 0}).sort("at", -1).limit(200):
+        d = ist(parse(e["at"])).date()
+        amt = e["credit"] - e["debit"]
+        if d.isoformat() == t and e["kind"] in ("delivery", "tip"):
+            today += amt
+        if (ist(now()).date() - d).days < 7 and e["kind"] in ("delivery", "tip"):
+            week += amt
+        rows.append({"at": e["at"], "kind": e["kind"], "amount": amt, "ref": e["ref"]})
+    cfg = await get_config()
+    return {"balance": await C.balance(f"pro_payable:{p['id']}"), "today": today, "week": week, "rows": rows[:50], "min_withdraw": cfg["payout"]["min_withdraw"]}
+
+
+class WithdrawIn(BaseModel):
+    amount: int = Field(ge=100)
+
+
+async def payout(p: dict, amount: int, kind: str = "withdraw") -> dict:
+    res = await gateway().payout(p["id"], amount)
+    if not res["ok"]:
+        raise HTTPException(502, "Payout failed. Try again later.")
+    await C.post(kind, p["id"], [(f"pro_payable:{p['id']}", amount, 0), ("gateway", 0, amount)])
+    await notify(p["user_id"], "booking_update", "Money sent", f"Rs {amount // 100} sent to your UPI.", "/pro")
+    return res
+
+
+@pro_router.post("/withdraw")
+async def withdraw(body: WithdrawIn, p: dict = Depends(active_pro)):
+    cfg = await get_config()
+    bal = await C.balance(f"pro_payable:{p['id']}")
+    if not p.get("upi"):
+        raise HTTPException(400, "Add your UPI ID first")
+    if body.amount < cfg["payout"]["min_withdraw"]:
+        raise HTTPException(400, f"Minimum withdraw is Rs {cfg['payout']['min_withdraw'] // 100}")
+    if body.amount > bal:
+        raise HTTPException(400, "That is more than your balance")
+    today = ist(now()).date().isoformat()
+    n = await C._db().ld_ledger.count_documents({"account": f"pro_payable:{p['id']}", "kind": "withdraw", "at": {"$gte": iso(at_ist(ist(now()).date(), "00:00"))}})
+    if n >= cfg["payout"]["withdraws_per_day"] * 1:
+        raise HTTPException(429, "You can withdraw up to 2 times a day")
+    await payout(p, body.amount)
+    return {"ok": True, "balance": await C.balance(f"pro_payable:{p['id']}")}
+
+
+async def payout_batch() -> dict:
+    """The 9pm daily payout: every Pro with a balance gets all of it."""
+    db = C._db()
+    n = tot = 0
+    async for p in db.ld_pros.find({"status": "active"}, {"_id": 0}):
+        bal = await C.balance(f"pro_payable:{p['id']}")
+        if bal > 0 and p.get("upi"):
+            await payout(p, bal, "payout")
+            n += 1
+            tot += bal
+    return {"paid": n, "total": tot}
+
+
+class ProfileIn(BaseModel):
+    upi: str = Field(max_length=80)
+
+
+@pro_router.put("/profile")
+async def profile(body: ProfileIn, p: dict = Depends(pro_user)):
+    await C._db().ld_pros.update_one({"id": p["id"]}, {"$set": {"upi": body.upi.strip()}})
+    return {"ok": True}
