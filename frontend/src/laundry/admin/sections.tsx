@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Image, Linking, Platform, Pressable, View } from "react-native";
+import { BACKEND_URL, loadToken } from "@/src/api";
 
 import { api } from "@/src/api";
 import { Pill, Row2, SERVICE, SPEED, StatusPill, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
@@ -48,7 +49,7 @@ export function LiveOps({ tick, open }: { tick: number; open: (id: string) => vo
             <StatusPill status={st} />
             {data.orders.filter((o: any) => o.status === st).map((o: any) => (
               <Card key={o.id} onPress={() => open(o.id)} style={{ padding: space.md, gap: 2, borderColor: o.late_risk ? colors.warning : colors.border }}>
-                <T weight="bold">{o.no}</T><T v="caption" color={colors.muted}>{SERVICE[o.service]} · {kgText(o.est_grams)}</T><T v="caption" color={colors.muted}>{o.tower ? `${o.tower}, ` : ""}{o.flat} · {o.slot?.start}</T>
+                <T weight="bold">{o.no}</T><T v="caption" color={colors.muted}>{SERVICE[o.service]} · {kgText(o.est_grams)}</T><T v="caption" color={colors.muted}>{o.pincode} · {o.slot?.start}</T>
                 {o.late_risk ? <T v="caption" weight="bold" color={colors.warning}>Late risk</T> : null}
               </Card>
             ))}
@@ -79,7 +80,7 @@ export function OrdersSection({ tick, focus, clear }: { tick: number; focus: str
       {data?.map((o) => (
         <Card key={o.id} testID={`aorder-${o.no}`} onPress={() => setSel(o.id)} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}</T><StatusPill status={o.status} /></View>
-          <T color={colors.muted}>{o.customer_name} · {o.customer_mobile} · {o.tower ? `${o.tower}, ` : ""}{o.flat}</T>
+          <T color={colors.muted}>{o.customer_name} · {o.customer_mobile} · {o.flat}, {o.address} · {o.pincode}</T>
           <T v="caption" color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {kgText(o.final_grams || o.est_grams)} · {o.slot?.label}</T>
         </Card>
       ))}
@@ -105,12 +106,24 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
           <Row2 k="Customer pays" v={rupees((o.final || o.quote).payable)} />
           <Row2 k="Pro earns" v={rupees(o.pro_earning || 0)} />
           <Row2 k="Pro" v={o.pro?.name || "Not assigned"} />
+          <Row2 k="Address" v={`${o.flat}, ${o.address} · ${o.pincode}`} />
+          {o.maps_url ? <Button small variant="outline" icon="map-pin" title="Open map location" onPress={() => Linking.openURL(o.maps_url)} /> : null}
           <T v="label" color={colors.muted}>HISTORY</T>
           {o.events.map((e: any, i: number) => <T key={i} v="caption">{istTime(e.at)} · {e.to || e.kind} · {e.by}{e.note ? ` · ${e.note}` : ""}</T>)}
           {["booked", "assigned"].includes(o.status) ? (
             <View style={{ gap: space.sm }}>
-              <T v="label" color={colors.muted}>{o.status === "booked" ? "ASSIGN A PRO (ranked)" : "REASSIGN"}</T>
-              {cands.data?.length ? cands.data.map((c) => <Card key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md }}><View style={{ flex: 1 }}><T weight="bold">{c.name}</T><T v="caption" color={colors.muted}>{c.level} · {c.points} pts · {c.tower || "-"} · {kgText(c.open_grams)} open</T></View><Button small testID={`assign-${c.name}`} title="Assign" onPress={() => run(() => post(`/orders/${id}/assign`, { pro_id: c.id }), "Assigned")} /></Card>) : <T color={colors.muted}>No eligible Pro online in this society.</T>}
+              <T v="label" color={colors.muted}>{o.status === "booked" ? "ASSIGN A PRO" : "REASSIGN"}</T>
+              <T v="caption" color={colors.muted}>Approved Pros in pincode {o.pincode}</T>
+              {cands.data?.length ? cands.data.map((c) => (
+                <Card key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, opacity: c.available ? 1 : 0.75 }}>
+                  <View style={{ flex: 1 }}>
+                    <T weight="bold">{c.name}</T>
+                    <T v="caption" color={colors.muted}>{c.level} · {c.points} pts{c.distance_km != null ? ` · ${c.distance_km} km away` : ""} · {kgText(c.open_grams)} open</T>
+                    {c.available ? <T v="caption" weight="bold" color={colors.success}>Available now</T> : <T v="caption" weight="bold" color={colors.warning}>{c.why_not}</T>}
+                  </View>
+                  <Button small variant={c.available ? "primary" : "secondary"} testID={`assign-${c.name}`} title="Assign" onPress={() => run(() => post(`/orders/${id}/assign`, { pro_id: c.id }), "Assigned")} />
+                </Card>
+              )) : <T color={colors.warning}>No approved Pro works pincode {o.pincode}.</T>}
             </View>
           ) : null}
           <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Amount (₹) for credit / refund" />
@@ -127,6 +140,39 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 // ---------------------------------------------------------------- A4 Pros
+const DOC_LABEL: Record<string, string> = { aadhaar_front: "Aadhaar front", aadhaar_back: "Aadhaar back", pan_front: "PAN front" };
+
+/** ID photos are private: fetched with the admin's sign-in and shown from memory, never from a public link. */
+function KycDocs({ pro }: { pro: any }) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const show = async () => {
+    setOpen(true);
+    if (Platform.OS !== "web") return toast("Open the web dashboard to view ID photos.", "error");
+    const token = await loadToken();
+    const out: Record<string, string> = {};
+    for (const k of pro.kyc_docs) {
+      try { const r = await fetch(`${BACKEND_URL}/api/laundry/admin/kyc/${pro.id}/${k}`, { headers: { Authorization: `Bearer ${token}` } }); if (r.ok) out[k] = URL.createObjectURL(await r.blob()); } catch { /* skip */ }
+    }
+    setUrls(out);
+  };
+  return (
+    <View style={{ gap: space.sm }}>
+      <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+        <Pill text={pro.kyc_status === "verified" ? "ID verified" : `${pro.kyc_docs.length}/3 ID photos`} color={pro.kyc_status === "verified" ? "#2F7D5B" : pro.kyc_docs.length === 3 ? "#B7791F" : "#B42318"} />
+        {pro.kyc_docs.length ? <Button small variant="secondary" testID={`view-id-${pro.name}`} title={open ? "Hide ID" : "View ID photos"} onPress={() => (open ? setOpen(false) : show())} /> : null}
+      </View>
+      {open ? <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{pro.kyc_docs.map((k: string) => (
+        <View key={k} style={{ gap: 4 }}>
+          <T v="caption" color={colors.muted}>{DOC_LABEL[k]}</T>
+          {urls[k] ? <Image source={{ uri: urls[k] }} resizeMode="contain" style={{ width: 220, height: 150, borderRadius: radius.md, backgroundColor: colors.border }} /> : <View style={{ width: 220, height: 150, borderRadius: radius.md, backgroundColor: colors.border }} />}
+        </View>
+      ))}</View> : null}
+    </View>
+  );
+}
+
 export function ProsSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const [st, setSt] = useState("");
@@ -140,10 +186,13 @@ export function ProsSection({ tick }: { tick: number }) {
       {data?.map((p) => (
         <Card key={p.id} testID={`pro-${p.name}`} style={{ gap: space.sm }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold">{p.name}</T><Pill text={p.status} color={p.status === "active" ? "#2F7D5B" : p.status === "applied" ? "#B7791F" : "#B42318"} /></View>
-          <T color={colors.muted}>{p.mobile} · {p.society} · {p.tower ? `${p.tower}, ` : ""}{p.flat}</T>
+          <T color={colors.muted}>{p.mobile} · {p.pincode}</T>
+          <T v="caption" color={colors.muted}>{p.flat}, {p.address}</T>
+          <KycDocs pro={p} />
           <T v="caption" color={colors.muted}>{p.level} · {p.points} pts · iron {p.unlock?.iron ? "yes" : "no"} · express {p.unlock?.express ? "yes" : "no"} · owed {rupees(p.balance)}</T>
           <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-            {p.status === "applied" ? <Button small testID={`approve-${p.name}`} title="Approve" onPress={() => act(p.id, { action: "approve" })} /> : null}
+            {p.status === "applied" ? <Button small testID={`approve-${p.name}`} title="Approve" disabled={p.kyc_docs.length < 3} onPress={() => act(p.id, { action: "approve" })} /> : null}
+            {p.lat != null ? <Button small variant="outline" icon="map-pin" title="Home on map" onPress={() => Linking.openURL(`https://www.google.com/maps?q=${p.lat},${p.lng}`)} /> : null}
             {p.status === "active" ? <Button small variant="danger" title="Suspend" onPress={() => act(p.id, { action: "suspend" })} /> : null}
             {p.status === "suspended" ? <Button small title="Reinstate" onPress={() => act(p.id, { action: "reinstate" })} /> : null}
             {p.status === "active" ? <Button small variant="secondary" title={p.unlock?.iron ? "Iron unlocked" : "Unlock iron"} onPress={() => act(p.id, { action: "promote", unlock_iron: !p.unlock?.iron })} /> : null}
@@ -164,33 +213,30 @@ export function CustomersSection({ tick }: { tick: number }) {
   return (
     <View style={{ gap: space.md }}>
       <Input value={q} onChangeText={setQ} placeholder="Search name or mobile" />
-      {!data ? <Loading /> : data.map((c) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.tower ? `${c.tower}, ` : ""}{c.flat}</T><T v="caption" color={colors.muted}>{c.orders} orders · credits {rupees(c.credits)}</T></Card>)}
+      {!data ? <Loading /> : data.map((c) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.pincode || "no address"}</T><T v="caption" color={colors.muted}>{c.orders} orders · credits {rupees(c.credits)}</T></Card>)}
       {data && !data.length ? <Empty icon="users" title="No customers" /> : null}
     </View>
   );
 }
 
-// ---------------------------------------------------------------- A6 complexes
-export function ComplexesSection({ tick }: { tick: number }) {
+// ---------------------------------------------------------------- A6 areas (pincodes)
+export function AreasSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
-  const { data, reload } = usePoll<any>("/laundry/admin/complexes", [tick], 30);
-  const [f, setF] = useState({ name: "", towers: "", lat: "", lng: "" });
-  const add = async () => {
-    try { await post("/complexes", { name: f.name, towers: f.towers.split(",").map((x) => x.trim()).filter(Boolean), lat: f.lat ? Number(f.lat) : null, lng: f.lng ? Number(f.lng) : null, live: true }); setF({ name: "", towers: "", lat: "", lng: "" }); toast("Society added"); reload(); } catch (e: any) { toast(e.message, "error"); }
-  };
+  const { data } = usePoll<any>("/laundry/admin/areas", [tick], 30);
   if (!data) return <Loading />;
   return (
     <View style={{ gap: space.md }}>
-      {data.complexes.map((c: any) => <Card key={c.id} style={{ gap: 2 }}><View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{c.name}</T><Pill text={c.live ? "Live" : "Waitlist"} color={c.live ? "#2F7D5B" : "#B7791F"} /></View><T color={colors.muted}>{c.towers.join(", ") || "No towers"}</T><T v="caption" color={colors.muted}>{c.pros} Pros · {c.orders} orders</T></Card>)}
-      <Card style={{ gap: space.md }}>
-        <T v="h3">Add a society</T>
-        <Input label="Name" value={f.name} onChangeText={(v) => setF({ ...f, name: v })} testID="cx-name" />
-        <Input label="Towers (comma separated)" value={f.towers} onChangeText={(v) => setF({ ...f, towers: v })} />
-        <View style={{ flexDirection: "row", gap: space.md }}><View style={{ flex: 1 }}><Input label="Latitude" value={f.lat} onChangeText={(v) => setF({ ...f, lat: v })} keyboardType="numeric" /></View><View style={{ flex: 1 }}><Input label="Longitude" value={f.lng} onChangeText={(v) => setF({ ...f, lng: v })} keyboardType="numeric" /></View></View>
-        <Button title="Add" disabled={f.name.trim().length < 2} onPress={add} testID="cx-add" />
-      </Card>
+      <T color={colors.muted}>A pincode is live when at least one approved Pro works there. Pincodes with a waitlist and no Pro are where to recruit next.</T>
+      {!data.areas.length ? <Empty icon="map-pin" title="No pincodes yet" /> : null}
+      {data.areas.map((a: any) => (
+        <Card key={a.pincode} testID={`area-${a.pincode}`} style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold" style={{ fontSize: 18 }}>{a.pincode}</T><Pill text={a.pros ? "Live" : "No Pro yet"} color={a.pros ? "#2F7D5B" : "#B7791F"} /></View>
+          <T color={colors.muted}>{a.pros} approved Pros ({a.pros_online} online) · {a.pending_pros} waiting for approval</T>
+          <T v="caption" color={colors.muted}>{a.orders} orders · {a.waitlist} on the waitlist</T>
+        </Card>
+      ))}
       <T v="h2">Waitlist ({data.waitlist.length})</T>
-      {data.waitlist.map((w: any) => <Card key={w.id} style={{ padding: space.md }}><T weight="bold">{w.complex_name}</T><T v="caption" color={colors.muted}>{w.mobile} · {istTime(w.at)}</T></Card>)}
+      {data.waitlist.map((w: any) => <Card key={w.id} style={{ padding: space.md }}><T weight="bold">{w.pincode}{w.name ? ` · ${w.name}` : ""}</T><T v="caption" color={colors.muted}>{w.mobile} · {istTime(w.at)}</T></Card>)}
     </View>
   );
 }

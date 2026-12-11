@@ -1,9 +1,10 @@
-"""TezHelp laundry admin: live ops, orders, dispatch, Pros, customers, complexes, claims, money, prices. Prefix /api/laundry/admin. Every change is written to the audit log."""
+"""TezHelp laundry admin: live ops, orders, dispatch, Pros, customers, areas, claims, money, prices. Prefix /api/laundry/admin. Every change is written to the audit log."""
 import asyncio
+from starlette.concurrency import run_in_threadpool
 from datetime import timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 try:
@@ -13,6 +14,7 @@ try:
     from backend.ld_orders import cancel_order, order_view, _clean
     from backend.ld_pro import payout_batch
     from backend.partners import admin_only
+    from backend.uploads import get_object, StorageError
 except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
@@ -20,6 +22,7 @@ except ModuleNotFoundError:
     from ld_orders import cancel_order, order_view, _clean
     from ld_pro import payout_batch
     from partners import admin_only
+    from uploads import get_object, StorageError
 
 admin_router = APIRouter(prefix="/api/laundry/admin")
 LOOP_SECONDS = 30
@@ -87,6 +90,8 @@ async def assign(oid: str, body: AssignIn, admin: dict = Depends(admin_only)):
     if not o or not p:
         raise HTTPException(404, "Order or Pro not found")
     cfg = await get_config()
+    if p.get("pincode") != o.get("pincode"):
+        raise HTTPException(400, f"{p['name']} works pincode {p.get('pincode')}, but this order is in {o.get('pincode')}")
     if o["status"] == "assigned":
         o = await move(o, "booked", admin, "Reassigned", {"pro_id": None})
     await db.ld_offers.update_many({"order_id": oid, "status": "pending"}, {"$set": {"status": "expired"}})
@@ -145,13 +150,32 @@ async def refund(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
 
 @admin_router.get("/orders/{oid}/candidates")
 async def candidates(oid: str, admin: dict = Depends(admin_only)):
+    """Approved Pros in the order's pincode, best first. `available` says whether she could take it right now, and `why_not` says what stops her."""
     o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
     if not o:
         raise HTTPException(404, "Order not found")
     cfg = await get_config()
+    ranked = await D.ranked(o, cfg, now())
+    free = {p["id"] for p in ranked}
+    rank = {p["id"]: i for i, p in enumerate(ranked)}
     out = []
-    for p in await D.ranked(o, cfg, now()):
-        out.append({"id": p["id"], "name": p["name"], "tower": p.get("tower"), "level": p.get("level"), "points": p.get("points", 0), "open_grams": await D.open_grams(p["id"])})
+    async for p in C._db().ld_pros.find({"status": "active", "pincode": o["pincode"]}, {"_id": 0}):
+        why = ""
+        if p["id"] not in free:
+            if not p.get("online"):
+                why = "Offline"
+            elif p.get("holiday_until"):
+                why = "On holiday"
+            elif o["service"] == "wash_iron" and not p.get("unlock", {}).get("iron"):
+                why = "Cannot iron yet"
+            elif o["speed"] == "express" and not p.get("unlock", {}).get("express"):
+                why = "Cannot do express yet"
+            else:
+                why = "No capacity left"
+        km = D.distance_km(p, o)
+        out.append({"id": p["id"], "name": p["name"], "level": p.get("level"), "points": p.get("points", 0), "open_grams": await D.open_grams(p["id"]), "available": p["id"] in free, "why_not": why,
+                    "distance_km": round(km, 1) if km is not None else None, "rank": rank.get(p["id"], 999)})
+    out.sort(key=lambda r: (not r["available"], r["rank"], r["name"]))
     return out
 
 
@@ -161,8 +185,8 @@ async def pros(status: str = "", admin: dict = Depends(admin_only)):
     f = {"status": status} if status else {}
     out = []
     async for p in C._db().ld_pros.find(f, {"_id": 0}).sort("created_at", -1).limit(300):
-        comp = await C._db().ld_complexes.find_one({"id": p["complex_id"]}, {"_id": 0, "name": 1}) or {}
-        out.append({**p, "society": comp.get("name", ""), "balance": await C.balance(f"pro_payable:{p['id']}")})
+        kyc = p.get("kyc") or {}
+        out.append({**{k: v for k, v in p.items() if k != "kyc"}, "kyc_docs": [k for k in ("aadhaar_front", "aadhaar_back", "pan_front") if kyc.get(k)], "kyc_status": kyc.get("status", "missing"), "balance": await C.balance(f"pro_payable:{p['id']}")})
     return out
 
 
@@ -182,7 +206,12 @@ async def pro_action(pid: str, body: ProActIn, admin: dict = Depends(admin_only)
         raise HTTPException(404, "Pro not found")
     cfg = await get_config()
     s = {}
-    if body.action in ("approve", "reinstate"):
+    if body.action == "approve":
+        kyc = p.get("kyc") or {}
+        if not all(kyc.get(k) for k in ("aadhaar_front", "aadhaar_back", "pan_front")):
+            raise HTTPException(400, "This Pro has not uploaded all three ID photos")
+        s = {"status": "active", "kyc.status": "verified", "kyc.verified_by": admin["id"], "kyc.verified_at": iso(now()), "capacity_grams": p.get("capacity_grams") or cfg["default_capacity_grams"]}
+    elif body.action == "reinstate":
         s = {"status": "active", "capacity_grams": p.get("capacity_grams") or cfg["default_capacity_grams"]}
     elif body.action == "suspend":
         s = {"status": "suspended", "online": False}
@@ -217,44 +246,50 @@ async def customers(q: str = "", admin: dict = Depends(admin_only)):
     out = []
     async for u in C._db().users.find(f, {"_id": 0, "pin_hash": 0}).sort("created_at", -1).limit(100):
         prof = await C._db().ld_customers.find_one({"user_id": u["id"]}, {"_id": 0}) or {}
-        out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "flat": prof.get("flat", ""), "tower": prof.get("tower", ""), "orders": await C._db().ld_orders.count_documents({"customer_id": u["id"]}),
+        out.append({"id": u["id"], "name": u["name"], "mobile": u["mobile"], "flat": prof.get("flat", ""), "address": prof.get("address", ""), "pincode": prof.get("pincode", ""), "orders": await C._db().ld_orders.count_documents({"customer_id": u["id"]}),
                     "credits": max(0, await C.balance(f"cust_credit:{u['id']}"))})
     return out
 
 
-# ---------------------------------------------------------------- complexes
-class ComplexIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    city: str = "Gurugram"
-    towers: List[str] = []
-    lat: Optional[float] = None
-    lng: Optional[float] = None
-    live: bool = True
+# ---------------------------------------------------------------- areas (pincodes)
+@admin_router.get("/areas")
+async def areas(admin: dict = Depends(admin_only)):
+    """Every pincode we have a Pro, an order or a waitlist request in."""
+    db = C._db()
+    rows = {}
+    def row(pin):
+        return rows.setdefault(pin, {"pincode": pin, "pros": 0, "pros_online": 0, "pending_pros": 0, "orders": 0, "waitlist": 0})
+    async for p in db.ld_pros.find({}, {"_id": 0, "pincode": 1, "status": 1, "online": 1}):
+        r = row(p["pincode"])
+        if p["status"] == "active":
+            r["pros"] += 1
+            r["pros_online"] += 1 if p.get("online") else 0
+        elif p["status"] == "applied":
+            r["pending_pros"] += 1
+    async for o in db.ld_orders.find({}, {"_id": 0, "pincode": 1}):
+        row(o["pincode"])["orders"] += 1
+    wl = [w async for w in db.ld_waitlist.find({}, {"_id": 0}).sort("at", -1).limit(300)]
+    for w in wl:
+        row(w["pincode"])["waitlist"] += 1
+    return {"areas": sorted(rows.values(), key=lambda r: (-r["waitlist"], r["pincode"])), "waitlist": wl}
 
 
-@admin_router.get("/complexes")
-async def complexes(admin: dict = Depends(admin_only)):
-    out = []
-    async for c in C._db().ld_complexes.find({}, {"_id": 0}).sort("name", 1):
-        c["pros"] = await C._db().ld_pros.count_documents({"complex_id": c["id"], "status": "active"})
-        c["orders"] = await C._db().ld_orders.count_documents({"complex_id": c["id"]})
-        out.append(c)
-    return {"complexes": out, "waitlist": [w async for w in C._db().ld_waitlist.find({}, {"_id": 0}).sort("at", -1).limit(100)]}
-
-
-@admin_router.post("/complexes")
-async def add_complex(body: ComplexIn, admin: dict = Depends(admin_only)):
-    c = {"id": uid(), **body.model_dump(), "towers": [t.strip() for t in body.towers if t.strip()]}
-    await C._db().ld_complexes.insert_one(dict(c))
-    await audit(admin, "add_complex", "ld_complex", c["id"])
-    return c
-
-
-@admin_router.put("/complexes/{cid}")
-async def edit_complex(cid: str, body: ComplexIn, admin: dict = Depends(admin_only)):
-    await C._db().ld_complexes.update_one({"id": cid}, {"$set": {**body.model_dump(), "towers": [t.strip() for t in body.towers if t.strip()]}})
-    await audit(admin, "edit_complex", "ld_complex", cid)
-    return await C._db().ld_complexes.find_one({"id": cid}, {"_id": 0})
+@admin_router.get("/kyc/{pid}/{doc}")
+async def kyc_image(pid: str, doc: str, admin: dict = Depends(admin_only)):
+    """A Pro's ID photo. Only admins can open these, and each look is written to the audit log."""
+    if doc not in ("aadhaar_front", "aadhaar_back", "pan_front"):
+        raise HTTPException(404, "Not found")
+    p = await C._db().ld_pros.find_one({"id": pid}, {"_id": 0, "kyc": 1})
+    fid = ((p or {}).get("kyc") or {}).get(doc)
+    up = await C._db().uploads.find_one({"id": fid}) if fid else None
+    if not up:
+        raise HTTPException(404, "Not found")
+    try:
+        body = await run_in_threadpool(get_object, up.get("storage") or "emergent", up["path"])
+    except StorageError:
+        raise HTTPException(502, "Could not load the image")
+    await audit(admin, "view_kyc", "ld_pro", pid, {"doc": doc})
+    return Response(body, media_type=up["content_type"], headers={"Cache-Control": "private, no-store"})
 
 
 # ---------------------------------------------------------------- claims

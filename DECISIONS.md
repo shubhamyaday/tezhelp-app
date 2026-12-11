@@ -15,3 +15,11 @@ WhatsApp booking and notifications, masked calling (the apps show one TezHelp su
 
 ## Money rules in code
 Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `ld_config` (defaults in `DEFAULT_CONFIG`). Money is integer paise, weight integer grams, time UTC in the database and IST on screen.
+
+## Laundry Pros: pincode service areas, exact address pin, Pro ID check (Dec 2026)
+- **Service area is a pincode, not a society list.** A customer can book when at least one approved Pro works their pincode. If none does, the customer joins a waitlist for that pincode (`POST /api/laundry/waitlist`). The admin Areas screen shows where the waitlist is, which is where to recruit next.
+- **Exact address and map pin are required** for customers and Pros (pincode, flat, address, landmark, lat/lng inside India). On the web the pin is set by moving a Leaflet/OpenStreetMap map under a fixed pin, and the map must be zoomed in before it can be confirmed. Native builds only have "pin my current location" for now.
+- **Dispatch is by pincode only.** Offers show the Pro just the pincode and distance. The full address, landmark and a Google Maps link are shown only after she accepts. Distance (haversine) feeds the nearness score. If rounds 1-3 find nobody, an ops alert is raised and the order waits for manual assignment.
+- **Admin assignment lists only approved Pros in the order's pincode**, each marked available or with the reason not (offline, on holiday, cannot iron or do express yet, no capacity). Assigning a Pro from another pincode is rejected by the API.
+- **Pro ID check:** Aadhaar front, Aadhaar back and PAN front, taken with the camera or chosen from the gallery. Stored as private uploads (the public file URL returns 404). Only admins can open them, through an audit-logged endpoint. Approval is blocked until all three exist. This is a manual check of the photos; there is no automated Aadhaar/PAN verification.
+- Removed the seeded societies (`ld_seed.py`) and the complexes admin screens.

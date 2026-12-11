@@ -883,12 +883,10 @@ try:
     from backend.ld_orders import orders_router as ld_orders_router
     from backend.ld_pro import pro_router as ld_pro_router
     from backend.ld_admin import admin_router as ld_admin_router, loop as ld_loop
-    from backend.ld_seed import seed as ld_seed
 except ModuleNotFoundError:
     from ld_orders import orders_router as ld_orders_router
     from ld_pro import pro_router as ld_pro_router
     from ld_admin import admin_router as ld_admin_router, loop as ld_loop
-    from ld_seed import seed as ld_seed
 app.include_router(ld_orders_router)
 app.include_router(ld_pro_router)
 app.include_router(ld_admin_router)
@@ -957,10 +955,6 @@ _logging.basicConfig(level=_logging.INFO, format="%(asctime)s - %(name)s - %(lev
 async def startup():
     await ensure_indexes()
     await seed()
-    try:
-        await ld_seed()
-    except Exception as e:
-        logger.error(f"laundry seed failed: {e}")
     try:
         await te_startup(db)
     except Exception as e:  # Te's indexes must never stop the rest of the app from starting

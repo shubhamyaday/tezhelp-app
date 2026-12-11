@@ -97,7 +97,7 @@ export function OrderDetail({ id }: { id: string }) {
       <Card style={{ gap: space.sm }}>
         <T v="label" color={colors.muted}>{t("PICKUP")}</T>
         <T weight="bold">{o.slot?.label}</T>
-        <T color={colors.muted}>{o.tower ? `${o.tower}, ` : ""}{o.flat}</T>
+        <T color={colors.muted}>{o.flat}, {o.address} · {o.pincode}</T>
         <T v="caption" color={colors.muted}>{t("Delivery by")} {istTime(o.deliver_by)}</T>
       </Card>
 

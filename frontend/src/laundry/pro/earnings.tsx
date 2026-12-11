@@ -68,7 +68,7 @@ export function MeTab({ me, reloadMe }: { me: any; reloadMe: () => void }) {
   };
   return (
     <View style={{ gap: space.lg }}>
-      <View><T v="h1" style={{ fontSize: 26 }}>{me.name}</T><T color={colors.muted} style={BIG}>{me.complex?.name} · {me.tower ? `${me.tower}, ` : ""}{me.flat}</T></View>
+      <View><T v="h1" style={{ fontSize: 26 }}>{me.name}</T><T color={colors.muted} style={BIG}>{me.pincode} · {me.flat}, {me.address}</T></View>
       <Card style={{ gap: space.sm }}>
         <T v="label" color={colors.muted}>{t("YOUR LEVEL")}</T>
         <T v="h1" color={colors.brandPrimary} testID="pro-level">{t(me.level)} · {me.points} {t("points")}</T>

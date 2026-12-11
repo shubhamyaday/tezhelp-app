@@ -12,7 +12,7 @@ import { Button, Card, Icon, T } from "@/src/ui";
 
 const STEPS: [string, string, string][] = [
   ["calendar-check", "Book in a minute", "Pick wash + fold or wash + iron, a rough weight and a pickup time. No payment now beyond a small hold."],
-  ["shopping-bag", "A neighbour collects", "A Laundry Pro from your own society picks up your bag, free of charge."],
+  ["shopping-bag", "A neighbour collects", "A Laundry Pro from your own neighbourhood picks up your bag, free of charge."],
   ["scale", "Weighed and photographed", "We weigh your dry clothes on a scale, show you the photo, and charge only the real weight."],
   ["truck", "Back at your door", "Clean, folded clothes by 8 pm the next day. Need it sooner? Express is back the same day."],
 ];
@@ -62,7 +62,7 @@ export default function Welcome() {
         <View style={{ gap: space.lg, maxWidth: 640 }}>
           <T v="caption" weight="bold" color={colors.brandPrimary}>{t("LAUNDRY FOR YOUR SOCIETY")}</T>
           <T style={{ fontSize: 40, lineHeight: 46 }} weight="extrabold">{t("Laundry, done by a neighbour.")}</T>
-          <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("A woman from your own housing society washes and irons your clothes. You see who, you rate her, and you pay by the kilo. Pickup and delivery are free.")}</T>
+          <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("A woman from your own neighbourhood washes and irons your clothes. You see who, you rate her, and you pay by the kilo. Pickup and delivery are free.")}</T>
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
             <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
             <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />

@@ -82,7 +82,9 @@ export default function JobScreen() {
       <Header title={j.no} subtitle={`${SERVICE[j.service]} · ${SPEED[j.speed]}`} right={!finished ? <Pressable testID="help-button" onPress={() => setHelp(true)} style={{ minHeight: 48, paddingHorizontal: space.md, justifyContent: "center", borderRadius: radius.md, backgroundColor: colors.errorSoft }}><T weight="bold" color={colors.error} style={BIG}>{t("Help")}</T></Pressable> : null} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}>
         <Card style={{ gap: 6 }}>
-          <T weight="bold" style={BIG}>{j.tower ? `${j.tower}, ` : ""}{j.flat}</T>
+          <T weight="bold" style={BIG}>{j.flat}, {j.address}</T>
+          <T style={BIG} color={colors.muted}>{j.pincode}{j.landmark ? ` · ${j.landmark}` : ""}</T>
+          {j.maps_url ? <Button testID="open-map" icon="navigation" title={t("Open in Maps")} onPress={() => Linking.openURL(j.maps_url)} style={{ minHeight: 56 }} /> : null}
           <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label} · {kgText(j.final_grams || j.est_grams)}</T>
           <T weight="extrabold" color={colors.success} style={{ fontSize: 22, lineHeight: 28 }}>{t("You earn")} {rupees(j.pro_earning)}</T>
           {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}

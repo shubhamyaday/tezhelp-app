@@ -28,32 +28,57 @@ class SignupIn(BaseModel):
     mobile: str
     pin: str
     confirm_pin: str
-    complex_id: str
-    tower: str = Field(default="", max_length=40)
-    flat: str = Field(min_length=1, max_length=20)
+    pincode: str
+    flat: str = Field(min_length=1, max_length=40)
+    address: str = Field(min_length=6, max_length=200)
+    landmark: str = Field(default="", max_length=120)
+    lat: float
+    lng: float
     upi: str = Field(default="", max_length=80)
-    id_number: str = Field(default="", max_length=20)
 
 
-@pro_router.post("/signup")
-async def signup(body: SignupIn, request: Request):
-    rate_limit(request, "ld_pro_signup", 10)
+KYC_DOCS = ("aadhaar_front", "aadhaar_back", "pan_front")
+
+
+async def create_pro(body: SignupIn, docs: dict) -> dict:
+    """Make the login and the Pro profile. `docs` maps aadhaar_front / aadhaar_back / pan_front to stored (private) image urls: all three are needed."""
     validate_pin(body.pin)
     if body.pin != body.confirm_pin:
         raise HTTPException(400, "PINs do not match")
+    pin = valid_pincode(body.pincode)
+    lat, lng = valid_point(body.lat, body.lng)
+    missing = [k for k in KYC_DOCS if not docs.get(k)]
+    if missing:
+        raise HTTPException(400, "Add all three ID photos: Aadhaar front, Aadhaar back and PAN front")
     db = C._db()
     mobile = normalize_mobile(body.mobile)
     if await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "This mobile number already has an account. Sign in instead.")
-    if not await db.ld_complexes.find_one({"id": body.complex_id, "live": True}):
-        raise HTTPException(400, "We are not in that society yet")
     u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso()}
     await db.users.insert_one(dict(u))
-    p = {"id": uid(), "user_id": u["id"], "name": u["name"], "mobile": mobile, "complex_id": body.complex_id, "tower": body.tower.strip(), "flat": body.flat.strip(), "upi": body.upi.strip(),
-         "id_number": body.id_number.strip(), "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New", "unlock": {"iron": False, "express": False}, "capacity_grams": 0,
-         "on_time_n": 0, "total_n": 0, "rating_sum": 0, "rating_n": 0, "photos": {}, "created_at": iso(now())}
+    p = {"id": uid(), "user_id": u["id"], "name": u["name"], "mobile": mobile, "pincode": pin, "flat": body.flat.strip(), "address": body.address.strip(), "landmark": body.landmark.strip(), "lat": lat, "lng": lng,
+         "upi": body.upi.strip(), "kyc": {**{k: docs[k] for k in KYC_DOCS}, "status": "submitted", "at": iso(now())}, "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New",
+         "unlock": {"iron": False, "express": False}, "capacity_grams": 0, "on_time_n": 0, "total_n": 0, "rating_sum": 0, "rating_n": 0, "created_at": iso(now())}
     await db.ld_pros.insert_one(dict(p))
-    return session_response(u)
+    return u
+
+
+@pro_router.post("/signup")
+async def signup(request: Request, name: str = Form(...), mobile: str = Form(...), pin: str = Form(...), confirm_pin: str = Form(...), pincode: str = Form(...), flat: str = Form(...),
+                 address: str = Form(...), landmark: str = Form(""), lat: float = Form(...), lng: float = Form(...), upi: str = Form(""),
+                 aadhaar_front: Optional[UploadFile] = File(None), aadhaar_back: Optional[UploadFile] = File(None), pan_front: Optional[UploadFile] = File(None)):
+    """Multipart: the details plus three ID photos (taken with the camera or picked from the gallery). The photos are stored privately, only TezHelp admins can open them."""
+    rate_limit(request, "ld_pro_signup", 10)
+    body = SignupIn(name=name, mobile=mobile, pin=pin, confirm_pin=confirm_pin, pincode=pincode, flat=flat, address=address, landmark=landmark, lat=lat, lng=lng, upi=upi)
+    files = {"aadhaar_front": aadhaar_front, "aadhaar_back": aadhaar_back, "pan_front": pan_front}
+    if any(f is None or not f.filename for f in files.values()):
+        raise HTTPException(400, "Add all three ID photos: Aadhaar front, Aadhaar back and PAN front")
+    # check everything cheap first, so we never store ID photos for a sign-up that will be refused
+    validate_pin(pin); valid_pincode(pincode); valid_point(lat, lng)
+    if await C._db().users.find_one({"mobile": normalize_mobile(mobile)}):
+        raise HTTPException(409, "This mobile number already has an account. Sign in instead.")
+    docs = {k: (await store_image(f, {"id": "kyc"}, "photo", private=True))["id"] for k, f in files.items()}
+    return session_response(await create_pro(body, docs))
 
 
 async def pro_user(user: dict = Depends(current_user)) -> dict:
@@ -74,9 +99,9 @@ async def active_pro(p: dict = Depends(pro_user)) -> dict:
 @pro_router.get("/me")
 async def me(p: dict = Depends(pro_user)):
     cfg = await get_config()
-    comp = await C._db().ld_complexes.find_one({"id": p["complex_id"]}, {"_id": 0})
     nxt = next((pt for n, pt in cfg["levels"] if pt > p.get("points", 0)), None)
-    return {**p, "complex": comp, "balance": await C.balance(f"pro_payable:{p['id']}"), "next_level_points": nxt,
+    kyc = p.get("kyc") or {}
+    return {**{k: v for k, v in p.items() if k != "kyc"}, "kyc_status": kyc.get("status", "missing"), "balance": await C.balance(f"pro_payable:{p['id']}"), "next_level_points": nxt,
             "rating": round(p["rating_sum"] / p["rating_n"], 1) if p.get("rating_n") else None, "min_withdraw": cfg["payout"]["min_withdraw"]}
 
 
@@ -112,9 +137,9 @@ async def offers(p: dict = Depends(active_pro)):
         o = await C._db().ld_orders.find_one({"id": off["order_id"], "status": "booked"}, {"_id": 0})
         if not o:
             continue
-        comp = await C._db().ld_complexes.find_one({"id": o["complex_id"]}, {"_id": 0}) or {}
+        km = D.distance_km(p, o)
         out.append({"id": off["id"], "earning": off["earning"], "expires_at": off["expires_at"], "seconds_left": int((parse(off["expires_at"]) - t).total_seconds()), "service": o["service"], "speed": o["speed"],
-                    "est_grams": o["est_grams"], "slot": o["slot"], "deliver_by": o["deliver_by"], "society": comp.get("name", ""), "tower": o.get("tower", "")})
+                    "est_grams": o["est_grams"], "slot": o["slot"], "deliver_by": o["deliver_by"], "pincode": o["pincode"], "distance_km": round(km, 1) if km is not None else None})
     return out
 
 
@@ -131,8 +156,8 @@ async def decline(oid: str, p: dict = Depends(active_pro)):
 
 def _job_view(o: dict) -> dict:
     """What a Pro may see: the address she needs, the earning, the care notes. Never the customer's mobile (calls go through the masked number)."""
-    keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "tower", "flat", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip", "complex_id")
-    return {k: o.get(k) for k in keep}
+    keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "pincode", "flat", "address", "landmark", "lat", "lng", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip")
+    return {**{k: o.get(k) for k in keep}, "maps_url": maps_url(o.get("lat"), o.get("lng"))}
 
 
 @pro_router.get("/jobs")

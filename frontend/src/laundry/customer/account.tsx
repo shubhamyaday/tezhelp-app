@@ -30,8 +30,8 @@ export function AccountTab() {
       {me ? (
         <Card style={{ gap: space.sm }}>
           <T v="label" color={colors.muted}>{t("ADDRESS")}</T>
-          <T weight="bold">{me.complex?.name}</T>
-          <T color={colors.muted}>{me.tower ? `${me.tower}, ` : ""}{me.flat}</T>
+          <T weight="bold">{me.flat}</T>
+          <T color={colors.muted}>{me.address} · {me.pincode}</T>
         </Card>
       ) : null}
       {me ? (

@@ -120,7 +120,7 @@ def to_poster(raw: bytes, shape: str = "poster") -> bytes:
     return out.getvalue()
 
 
-async def store_image(file: UploadFile, owner: dict, shape: str) -> dict:
+async def store_image(file: UploadFile, owner: dict, shape: str, private: bool = False) -> dict:
     raw = await file.read()
     if len(raw) > MAX_BYTES:
         raise HTTPException(400, "Image is larger than 10 MB")
@@ -137,7 +137,7 @@ async def store_image(file: UploadFile, owner: dict, shape: str) -> dict:
         logger.error(f"upload failed: {e}")
         raise HTTPException(502, "Upload failed. Please try again.")
     await db.uploads.insert_one({"id": fid, "path": saved, "storage": store, "owner_id": admin["id"], "content_type": "image/jpeg",
-                                 "original_name": file.filename, "size": len(data), "created_at": now_iso()})
+                                 "original_name": file.filename, "size": len(data), "created_at": now_iso(), "private": private})
     return {"id": fid, "url": f"/api/files/{fid}"}
 
 
@@ -151,7 +151,7 @@ async def upload_image(file: UploadFile = File(...), shape: str = "poster", admi
 @uploads_router.get("/files/{fid}")
 async def get_file(fid: str):
     # Catalogue images are public marketing content.
-    doc = await db.uploads.find_one({"id": fid, "deleted": {"$ne": True}})
+    doc = await db.uploads.find_one({"id": fid, "deleted": {"$ne": True}, "private": {"$ne": True}})   # ID documents are private: only the admin endpoint serves them
     if not doc:
         raise HTTPException(404, "Not found")
     try:

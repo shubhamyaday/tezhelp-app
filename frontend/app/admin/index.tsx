@@ -5,12 +5,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
 import { Logo } from "@/src/laundry/kit";
-import { ClaimsSection, ComplexesSection, CustomersSection, LiveOps, MoneySection, OrdersSection, PricesSection, ProsSection } from "@/src/laundry/admin/sections";
+import { AreasSection, ClaimsSection, CustomersSection, LiveOps, MoneySection, OrdersSection, PricesSection, ProsSection } from "@/src/laundry/admin/sections";
 import { space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
-const SECTIONS = [["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["complexes", "Societies"], ["claims", "Claims"], ["money", "Money"], ["prices", "Prices & offers"]] as const;
+const SECTIONS = [["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["money", "Money"], ["prices", "Prices & offers"]] as const;
 
 /** The TezHelp laundry admin dashboard. */
 export default function Admin() {
@@ -37,7 +37,7 @@ export default function Admin() {
       {section === "orders" ? <OrdersSection tick={tick} focus={focus} clear={() => setFocus("")} /> : null}
       {section === "pros" ? <ProsSection tick={tick} /> : null}
       {section === "customers" ? <CustomersSection tick={tick} /> : null}
-      {section === "complexes" ? <ComplexesSection tick={tick} /> : null}
+      {section === "areas" ? <AreasSection tick={tick} /> : null}
       {section === "claims" ? <ClaimsSection tick={tick} /> : null}
       {section === "money" ? <MoneySection tick={tick} /> : null}
       {section === "prices" ? <PricesSection tick={tick} /> : null}

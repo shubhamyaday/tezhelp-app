@@ -1,8 +1,8 @@
 """Dispatch: who is offered a job, in what rounds, and when ops are told.
 
-Eligible = active, online, not on holiday, same complex, service unlocked, capacity left.
+Eligible = active, online, not on holiday, same pincode, service unlocked, capacity left.
 Score = 0.5 level points + 0.2 nearness (same tower highest) + 0.2 on-time rate + 0.1 customer's past rating of her. A favourite goes first.
-Round 1: the best one alone. Round 2: the next two. Round 3: everyone eligible in the complex. Round 4: nearby complexes. Then ops are alerted.
+Round 1: the best one alone. Round 2: the next two. Round 3: everyone eligible in the pincode. Then ops are alerted. A Pro only ever gets jobs from her own pincode.
 First accept wins (see accept_offer).
 """
 from datetime import timedelta
@@ -27,11 +27,10 @@ async def open_grams(pro_id: str) -> int:
     return t
 
 
-async def eligible(order: dict, cfg: dict, at, *, complex_ids=None, exclude=()) -> list:
+async def eligible(order: dict, cfg: dict, at, *, exclude=()) -> list:
     db = C._db()
     out = []
-    ids = complex_ids or [order["complex_id"]]
-    async for p in db.ld_pros.find({"status": "active", "online": True, "complex_id": {"$in": ids}}, {"_id": 0}):
+    async for p in db.ld_pros.find({"status": "active", "online": True, "pincode": order["pincode"]}, {"_id": 0}):
         if p["id"] in exclude:
             continue
         hol = p.get("holiday_until")
@@ -47,10 +46,17 @@ async def eligible(order: dict, cfg: dict, at, *, complex_ids=None, exclude=()) 
     return out
 
 
+def distance_km(p: dict, order: dict):
+    if None in (p.get("lat"), p.get("lng"), order.get("lat"), order.get("lng")):
+        return None
+    return haversine_km((p["lat"], p["lng"]), (order["lat"], order["lng"]))
+
+
 async def score(p: dict, order: dict, cust: dict, cfg: dict) -> float:
     top = max(1, cfg["levels"][-1][1])
     level = min(1.0, max(0.0, p.get("points", 0) / top))
-    near = 1.0 if (p["complex_id"] == order["complex_id"] and p.get("tower") == order.get("tower")) else (0.6 if p["complex_id"] == order["complex_id"] else 0.2)
+    km = distance_km(p, order)
+    near = 0.5 if km is None else 1.0 if km <= 0.3 else 0.8 if km <= 1 else 0.6 if km <= 3 else 0.4
     ontime = (p.get("on_time_n", 0) / p["total_n"]) if p.get("total_n") else 0.8
     r = (cust or {}).get("ratings", {}).get(p["id"])
     past = (r / 5) if r else 0.6
@@ -97,20 +103,16 @@ async def advance(order_id: str, at=None) -> dict:
     else:
         await db.ld_offers.update_many({"order_id": order_id, "status": "pending"}, {"$set": {"status": "expired"}})
         rnd = d["round"] + 1
-        if rnd == 5:
+        if rnd == 4:
+            await raise_alert("unaccepted", order_id, f"{o['no']}: nobody in {o['pincode']} accepted after all rounds", "final")
+            d["round"] = 4
+            await db.ld_orders.update_one({"id": order_id}, {"$set": {"dispatch": d}})
+            return {"action": "alert"}
+        if rnd > 4:
             return {"action": "none"}
-        if rnd <= 3:
-            cands = await ranked(o, cfg, at, exclude=d["offered"])
-            picks = cands[:1] if rnd == 1 else cands[:2] if rnd == 2 else cands
-        else:
-            near = []
-            async for c in db.ld_complexes.find({"live": True}, {"_id": 0}):
-                if c["id"] != o["complex_id"]:
-                    me = await db.ld_complexes.find_one({"id": o["complex_id"]}, {"_id": 0}) or {}
-                    if me.get("lat") is not None and c.get("lat") is not None and haversine_km((me["lat"], me["lng"]), (c["lat"], c["lng"])) <= cfg["nearby_km"]:
-                        near.append(c["id"])
-            picks = await ranked(o, cfg, at, complex_ids=near, exclude=d["offered"]) if near else []
-        if not picks and rnd < 4:
+        cands = await ranked(o, cfg, at, exclude=d["offered"])
+        picks = cands[:1] if rnd == 1 else cands[:2] if rnd == 2 else cands
+        if not picks:
             # nobody this round: don't burn the whole wait, move on at once
             d.update(round=rnd, round_at=iso(at))
             await db.ld_orders.update_one({"id": order_id}, {"$set": {"dispatch": d}})
@@ -123,8 +125,6 @@ async def advance(order_id: str, at=None) -> dict:
         d.setdefault("started", iso(at))
         await db.ld_orders.update_one({"id": order_id}, {"$set": {"dispatch": d}})
         await C.event(order_id, "dispatch", {"role": "system"}, f"Round {rnd}: offered to {len(picks)} Pro(s)")
-        if rnd == 4 and not picks:
-            await raise_alert("unaccepted", order_id, f"{o['no']}: nobody accepted after all rounds", "final")
     if at >= parse(d["started"]) + timedelta(minutes=cfg["alert_minutes"][o["speed"]]):
         await raise_alert("unaccepted", o["id"], f"{o['no']} not accepted after {cfg['alert_minutes'][o['speed']]} min", "time")
     return {"action": "round", "round": d["round"]}

@@ -34,7 +34,7 @@ export function ProsSection() {
       <View style={{ gap: space.md, maxWidth: 620 }}>
         <T v="caption" weight="bold" color="#F7C6D5">{t("LAUNDRY PROS")}</T>
         <T style={{ fontSize: 34, lineHeight: 40 }} weight="extrabold" color="#fff">{t("Laundry is their love language.")}</T>
-        <T color="#E8D5EC" style={{ fontSize: 17, lineHeight: 26 }}>{t("Your Laundry Pro lives in your own society. Taking care of other people's clothes comes naturally to her, and she is proud of every fold. Every Pro is checked and approved by TezHelp, and rated by you after every order.")}</T>
+        <T color="#E8D5EC" style={{ fontSize: 17, lineHeight: 26 }}>{t("Your Laundry Pro lives in your own neighbourhood. Taking care of other people's clothes comes naturally to her, and she is proud of every fold. Every Pro is checked and approved by TezHelp, and rated by you after every order.")}</T>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
         {PROS.map((p) => (

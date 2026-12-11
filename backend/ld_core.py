@@ -65,7 +65,6 @@ DEFAULT_CONFIG = {
     "min_lead_minutes": {"next_day": 60, "express": 30},
     "deliver_by": {"next_day": "20:00", "express": "21:00"},      # next_day: the day after pickup; express: the pickup day
     "offer_minutes": {"next_day": 15, "express": 5}, "alert_minutes": {"next_day": 45, "express": 15},
-    "nearby_km": 1.0,
     "problem_window_hours": 48, "late_credit": 5000, "claim_order_cap": 200000, "claim_item_multiple": 10,
     "payout": {"min_withdraw": 20000, "withdraws_per_day": 2, "batch_time": "21:00"},
     "unlock": {"wash_iron_min_points": 200, "express_min_points": 600},
@@ -286,3 +285,30 @@ def level_for(points: int, cfg: dict) -> str:
         if points >= p:
             name = n
     return name
+
+
+def valid_pincode(p: str) -> str:
+    p = (p or "").strip()
+    if not (len(p) == 6 and p.isdigit() and p[0] != "0"):
+        raise HTTPException(400, "Enter a valid 6-digit pincode")
+    return p
+
+
+def valid_point(lat, lng) -> tuple:
+    """A precise map pin inside India. Both numbers are needed: the Pro uses them to find the door."""
+    try:
+        la, lo = float(lat), float(lng)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Pin your exact location on the map")
+    if not (6.0 <= la <= 37.5 and 68.0 <= lo <= 98.0):
+        raise HTTPException(400, "That map location is outside India. Move the pin to your address.")
+    return round(la, 6), round(lo, 6)
+
+
+def maps_url(lat, lng) -> str:
+    return f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}" if lat is not None and lng is not None else ""
+
+
+async def pros_in(pincode: str) -> int:
+    """Approved Pros who work this pincode (online or not: she will be offered the job when she is online)."""
+    return await _db().ld_pros.count_documents({"status": "active", "pincode": pincode})

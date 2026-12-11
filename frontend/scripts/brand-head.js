@@ -7,8 +7,8 @@ if (!dir) { console.error("export dir needed"); process.exit(1); }
 const file = path.join(dir, "index.html");
 let html = fs.readFileSync(file, "utf8");
 const TITLE = "TezHelp - On-demand laundry by your neighbours";
-const DESC = "TezHelp is on-demand laundry from a neighbour in your housing society. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express.";
-const OG = "Wash and fold or wash and iron by a trusted Laundry Pro in your own society. Free pickup and delivery, pay by the kilo.";
+const DESC = "TezHelp is on-demand laundry from a neighbour near you. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express.";
+const OG = "Wash and fold or wash and iron by a trusted Laundry Pro in your own neighbourhood. Free pickup and delivery, pay by the kilo.";
 const tags = `
     <meta name="description" content="${DESC}" />
     <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />

@@ -44,26 +44,27 @@ async def setup():
     core._hits.clear()
     run_at(NOW)
     await d.users.insert_one({"id": "a1", "role": "admin", "status": "active", "name": "Admin"})
-    await d.ld_complexes.insert_one({"id": "c1", "name": "Regal", "towers": ["A", "B"], "lat": 28.4595, "lng": 77.0266, "live": True})
-    await d.ld_complexes.insert_one({"id": "c2", "name": "Next Door", "towers": ["X"], "lat": 28.4620, "lng": 77.0270, "live": True})
-    await d.ld_complexes.insert_one({"id": "c3", "name": "Far", "towers": [], "lat": 28.60, "lng": 77.30, "live": True})
     return d
 
 
-async def make_customer(d, mobile="9811111111", flat="101", tower="A"):
+PIN = "122002"
+DOCS = {"aadhaar_front": "f1", "aadhaar_back": "f2", "pan_front": "f3"}
+
+
+async def make_customer(d, mobile="9811111111", flat="101", pincode=PIN):
     r = await AU.register(AU.RegisterIn(name="Asha", mobile=mobile, pin="4321", confirm_pin="4321"), req())
     u = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
-    await O.save_me(O.MeIn(complex_id="c1", tower=tower, flat=flat), u)
+    await O.profile(u)
+    await d.ld_customers.update_one({"user_id": u["id"]}, {"$set": {"pincode": pincode, "flat": flat, "address": "Regal Gardens, Sector 28, Gurugram", "landmark": "", "lat": 28.4595, "lng": 77.0266}})
     return u
 
 
-async def make_pro(d, mobile="9700000001", tower="A", points=0, complex_id="c1", name="Sunita", approve=True, iron=False, express=False):
-    r = await P.signup(P.SignupIn(name=name, mobile=mobile, pin="4321", confirm_pin="4321", complex_id=complex_id, tower=tower, flat="9", upi="s@upi"), req())
-    p = await d.ld_pros.find_one({"user_id": r["user"]["id"]}, {"_id": 0})
+async def make_pro(d, mobile="9700000001", points=0, pincode=PIN, name="Sunita", approve=True, iron=False, express=False, lat=28.4600, lng=77.0270, docs=DOCS):
+    u = await P.create_pro(P.SignupIn(name=name, mobile=mobile, pin="4321", confirm_pin="4321", pincode=pincode, flat="9", address="Regal Gardens, Sector 28, Gurugram", lat=lat, lng=lng, upi="s@upi"), docs)
+    p = await d.ld_pros.find_one({"user_id": u["id"]}, {"_id": 0})
     if approve:
         await AD.pro_action(p["id"], AD.ProActIn(action="approve", unlock_iron=iron or None, unlock_express=express or None), ADMIN)
-        u = await d.users.find_one({"id": p["user_id"]}, {"_id": 0})
-        pro = await P.pro_user(u)
+        pro = await P.pro_user(await d.users.find_one({"id": p["user_id"]}, {"_id": 0}))
         await P.online(P.OnlineIn(online=True), pro)
         if points:
             await d.ld_pros.update_one({"id": p["id"]}, {"$set": {"points": points}})
@@ -208,9 +209,9 @@ def test_dispatch_rounds_and_first_accept_wins():
     async def go():
         d = await setup()
         cust = await make_customer(d)
-        best = await make_pro(d, "9700000001", tower="A", points=300, name="Best")
-        mid = await make_pro(d, "9700000002", tower="B", points=100, name="Mid")
-        low = await make_pro(d, "9700000003", tower="B", points=0, name="Low")
+        best = await make_pro(d, "9700000001", points=300, name="Best")
+        mid = await make_pro(d, "9700000002", points=100, name="Mid")
+        low = await make_pro(d, "9700000003", points=0, name="Low")
         o = await book(cust)
         offers = await d.ld_offers.find({"order_id": o["id"]}).to_list(10)
         assert [x["pro_id"] for x in offers] == [best["id"]]                              # round 1: top Pro alone
@@ -232,36 +233,106 @@ def test_dispatch_rounds_and_first_accept_wins():
     asyncio.run(go())
 
 
-def test_eligibility_service_unlock_capacity_and_nearby():
+def test_eligibility_service_unlock_capacity_and_pincode_only():
     async def go():
         d = await setup()
         cust = await make_customer(d)
         noiron = await make_pro(d, "9700000001", name="NoIron")
-        far = await make_pro(d, "9700000002", complex_id="c3", name="Far")
-        near = await make_pro(d, "9700000003", complex_id="c2", name="Near")
+        other = await make_pro(d, "9700000003", pincode="122003", name="OtherArea", iron=True, express=True)
         o = await book(cust, service="wash_iron")
-        assert await d.ld_offers.count_documents({"order_id": o["id"]}) == 0              # nobody in the complex can iron yet
+        assert await d.ld_offers.count_documents({"order_id": o["id"]}) == 0              # nobody in this pincode can iron yet
         oid = o["id"]
         for i in range(4):
             run_at(NOW + timedelta(minutes=16 * (i + 1)))
             await D.advance(oid)
-        offers = await d.ld_offers.find({"order_id": oid}).to_list(10)
-        assert offers == []                                                               # nearby Pro cannot iron either
+        assert await d.ld_offers.count_documents({"order_id": oid}) == 0                  # a Pro in another pincode is never offered it
         assert await d.ld_alerts.count_documents({"kind": "unaccepted", "order_id": oid}) >= 1
-        await AD.pro_action(near["id"], AD.ProActIn(action="promote", unlock_iron=True), ADMIN)
+        await AD.pro_action(noiron["id"], AD.ProActIn(action="promote", unlock_iron=True), ADMIN)
         run_at(NOW)
         o2 = await book(cust, service="wash_iron")
-        for i in range(4):
-            run_at(NOW + timedelta(minutes=16 * (i + 1)))
-            await D.advance(o2["id"])
-        offers = await d.ld_offers.find({"order_id": o2["id"]}).to_list(10)
-        assert [x["pro_id"] for x in offers] == [near["id"]]                              # round 4: a society within 1 km
+        assert [x["pro_id"] for x in await d.ld_offers.find({"order_id": o2["id"]}).to_list(5)] == [noiron["id"]]
         # capacity
         await d.ld_pros.update_one({"id": noiron["id"]}, {"$set": {"capacity_grams": 6000}})
-        run_at(NOW)
         c2 = await make_customer(d, "9822222222", "202")
         o3 = await book(c2, kg=8000)
         assert noiron["id"] not in [x["pro_id"] for x in await d.ld_offers.find({"order_id": o3["id"]}).to_list(10)]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_availability_waitlist_and_address_rules():
+    async def go():
+        d = await setup()
+        assert (await O.availability("122002"))["serviceable"] is False
+        with pytest.raises(HTTPException):
+            await O.availability("12200")                                                 # not a pincode
+        await make_pro(d)
+        assert (await O.availability("122002")) == {"pincode": "122002", "serviceable": True, "pros": 1}
+        pending = await make_pro(d, "9700000002", pincode="122009", name="Pending", approve=False)
+        assert (await O.availability("122009"))["serviceable"] is False                   # not approved yet: does not count
+        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321"), req())
+        u = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
+        good = dict(pincode="122002", flat="5", address="Tower B, Sector 28, Gurugram", lat=28.46, lng=77.03)
+        with pytest.raises(HTTPException) as e:
+            await O.save_me(O.MeIn(**{**good, "pincode": "560001"}), u)
+        assert e.value.detail == "NOT_SERVICEABLE"
+        with pytest.raises(HTTPException):
+            await O.save_me(O.MeIn(**{**good, "lat": 51.5, "lng": -0.1}), u)             # pin outside India
+        saved = await O.save_me(O.MeIn(**good), u)
+        assert saved["serviceable"] and saved["lat"] == 28.46
+        # waitlist: signed-out needs a mobile, dedupes, and never counts as serviceable
+        await O.waitlist(O.WaitIn(pincode="560001", mobile="9833333333", name="Z"), req())
+        await O.waitlist(O.WaitIn(pincode="560001", mobile="9833333333"), req())
+        assert await d.ld_waitlist.count_documents({"pincode": "560001"}) == 1
+        with pytest.raises(HTTPException):
+            await O.waitlist(O.WaitIn(pincode="560001"), req())
+        # booking re-checks the pincode
+        await d.ld_customers.update_one({"user_id": u["id"]}, {"$set": {"pincode": "560001"}})
+        with pytest.raises(HTTPException) as e:
+            await book(await d.users.find_one({"id": u["id"]}, {"_id": 0}))
+        assert e.value.detail == "NOT_SERVICEABLE"
+        areas = await AD.areas(ADMIN)
+        assert {a["pincode"]: a["waitlist"] for a in areas["areas"]}["560001"] == 1
+    import asyncio
+    asyncio.run(go())
+
+
+def test_pro_needs_all_three_id_photos_and_admin_sees_pincode_pros_only():
+    async def go():
+        d = await setup()
+        with pytest.raises(HTTPException):
+            await make_pro(d, name="NoDocs", approve=False, docs={"aadhaar_front": "f1", "pan_front": "f3"})
+        assert await d.ld_pros.count_documents({}) == 0 and await d.users.count_documents({"role": "pro"}) == 0
+        p = await make_pro(d, name="Here", approve=False)
+        await d.ld_pros.update_one({"id": p["id"]}, {"$unset": {"kyc.pan_front": ""}})
+        with pytest.raises(HTTPException):
+            await AD.pro_action(p["id"], AD.ProActIn(action="approve"), ADMIN)           # cannot approve without the ID photos
+        await d.ld_pros.update_one({"id": p["id"]}, {"$set": {"kyc.pan_front": "f3"}})
+        await AD.pro_action(p["id"], AD.ProActIn(action="approve"), ADMIN)
+        assert (await d.ld_pros.find_one({"id": p["id"]}))["kyc"]["status"] == "verified"
+        here = await d.ld_pros.find_one({"id": p["id"]}, {"_id": 0})
+        await P.online(P.OnlineIn(online=True), await P.pro_user(await d.users.find_one({"id": here["user_id"]}, {"_id": 0})))
+        away = await make_pro(d, "9700000005", pincode="122003", name="Away")
+        offl = await make_pro(d, "9700000006", name="Offline")
+        await d.ld_pros.update_one({"id": offl["id"]}, {"$set": {"online": False}})
+        cust = await make_customer(d)
+        run_at(NOW)
+        o = await book(cust)
+        names = {c["name"]: c for c in await AD.candidates(o["id"], ADMIN)}
+        assert set(names) == {"Here", "Offline"}                                          # only this pincode
+        assert names["Here"]["available"] and not names["Offline"]["available"] and names["Offline"]["why_not"] == "Offline"
+        assert names["Here"]["distance_km"] is not None
+        with pytest.raises(HTTPException):
+            await AD.assign(o["id"], AD.AssignIn(pro_id=away["id"]), ADMIN)               # wrong pincode
+        # the Pro sees only the area before accepting, and the full address plus a map link after
+        pro = await P.pro_user(await d.users.find_one({"id": here["user_id"]}, {"_id": 0}))
+        await P.online(P.OnlineIn(online=True), pro)
+        d2 = await d.ld_orders.find_one({"id": o["id"]})
+        await D.advance(o["id"])
+        offer = (await P.offers(pro))[0]
+        assert offer["pincode"] == "122002" and "address" not in offer and "flat" not in offer
+        job = await P.accept(offer["id"], pro)
+        assert job["flat"] == "101" and "Regal Gardens" in job["address"] and job["maps_url"].endswith("28.4595,77.0266")
     import asyncio
     asyncio.run(go())
 
@@ -362,8 +433,8 @@ def test_referral_credit_after_first_delivery_only():
         code = (await d.ld_customers.find_one({"user_id": a["id"]}))["referral_code"]
         r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321"), req())
         b = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
-        await O.save_me(O.MeIn(complex_id="c1", flat="5", referral_code=code), b)
         pro = await make_pro(d)
+        await O.save_me(O.MeIn(pincode=PIN, flat="5", address="Tower B, Sector 28, Gurugram", lat=28.46, lng=77.03, referral_code=code), b)
         assert await O.credit_balance(a["id"]) == 0
         o = await book(b)
         await P.accept((await P.offers(pro))[0]["id"], pro)

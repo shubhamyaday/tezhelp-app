@@ -1,4 +1,4 @@
-"""Customer side of TezHelp laundry: complexes, quotes, booking, tracking, rating, tips, problems, invoices. Prefix /api/laundry."""
+"""Customer side of TezHelp laundry: availability, quotes, booking, tracking, rating, tips, problems, invoices. Prefix /api/laundry."""
 import secrets
 from datetime import timedelta
 from typing import List, Optional
@@ -31,20 +31,38 @@ def _clean(o: dict) -> dict:
 
 
 # ---------------------------------------------------------------- public
-@orders_router.get("/complexes")
-async def complexes():
-    return [c async for c in C._db().ld_complexes.find({"live": True}, {"_id": 0}).sort("name", 1)]
+@orders_router.get("/availability")
+async def availability(pincode: str):
+    """Can we pick up here? Yes when at least one approved Pro works this pincode."""
+    pin = valid_pincode(pincode)
+    n = await pros_in(pin)
+    return {"pincode": pin, "serviceable": n > 0, "pros": n}
 
 
 class WaitIn(BaseModel):
-    mobile: str
-    complex_name: str = Field(min_length=2, max_length=120)
+    pincode: str
+    mobile: Optional[str] = None
+    name: str = Field(default="", max_length=80)
 
 
 @orders_router.post("/waitlist")
 async def waitlist(body: WaitIn, request: Request):
+    """Public on purpose: someone can ask to be told before they have an account. Signed-in customers need not send a mobile."""
     rate_limit(request, "ld_wait", 10)
-    await C._db().ld_waitlist.insert_one({"id": uid(), "mobile": normalize_mobile(body.mobile), "complex_name": body.complex_name.strip(), "at": iso(now())})
+    pin = valid_pincode(body.pincode)
+    mobile = body.mobile
+    name = body.name.strip()
+    try:
+        user = await current_user(request)
+        mobile, name = mobile or user.get("mobile"), name or user.get("name", "")
+    except HTTPException:
+        pass
+    if not mobile:
+        raise HTTPException(400, "Enter your mobile number")
+    mobile = normalize_mobile(mobile)
+    db = C._db()
+    if not await db.ld_waitlist.find_one({"pincode": pin, "mobile": mobile}):
+        await db.ld_waitlist.insert_one({"id": uid(), "pincode": pin, "mobile": mobile, "name": name, "at": iso(now())})
     return {"ok": True}
 
 
@@ -67,7 +85,7 @@ async def profile(user: dict) -> dict:
     db = C._db()
     p = await db.ld_customers.find_one({"user_id": user["id"]}, {"_id": 0})
     if not p:
-        p = {"user_id": user["id"], "complex_id": "", "tower": "", "flat": "", "referral_code": "TZ" + secrets.token_hex(2).upper() + user["id"][:2].upper(), "created_at": iso(now())}
+        p = {"user_id": user["id"], "pincode": "", "flat": "", "address": "", "landmark": "", "lat": None, "lng": None, "referral_code": "TZ" + secrets.token_hex(2).upper() + user["id"][:2].upper(), "created_at": iso(now())}
         await db.ld_customers.insert_one(dict(p))
     return p
 
@@ -77,27 +95,31 @@ async def credit_balance(user_id: str) -> int:
 
 
 class MeIn(BaseModel):
-    complex_id: str
-    tower: str = Field(default="", max_length=40)
-    flat: str = Field(min_length=1, max_length=20)
+    pincode: str
+    flat: str = Field(min_length=1, max_length=40)          # house or flat number
+    address: str = Field(min_length=6, max_length=200)      # building, street, area, city
+    landmark: str = Field(default="", max_length=120)
+    lat: float
+    lng: float
     referral_code: Optional[str] = None
 
 
 @orders_router.get("/me")
 async def me(user: dict = Depends(customer_only)):
     p = await profile(user)
-    comp = await C._db().ld_complexes.find_one({"id": p.get("complex_id")}, {"_id": 0}) if p.get("complex_id") else None
-    return {**{k: v for k, v in p.items() if k not in ("_id", "ratings")}, "complex": comp, "credits": await credit_balance(user["id"]), "name": user["name"], "mobile": user["mobile"]}
+    serviceable = bool(p.get("pincode")) and await pros_in(p["pincode"]) > 0
+    return {**{k: v for k, v in p.items() if k not in ("_id", "ratings")}, "serviceable": serviceable, "credits": await credit_balance(user["id"]), "name": user["name"], "mobile": user["mobile"]}
 
 
 @orders_router.put("/me")
 async def save_me(body: MeIn, user: dict = Depends(customer_only)):
     db = C._db()
-    comp = await db.ld_complexes.find_one({"id": body.complex_id, "live": True})
-    if not comp:
-        raise HTTPException(400, "We are not in that society yet")
+    pin = valid_pincode(body.pincode)
+    lat, lng = valid_point(body.lat, body.lng)
+    if await pros_in(pin) == 0:
+        raise HTTPException(409, "NOT_SERVICEABLE")
     p = await profile(user)
-    sets = {"complex_id": body.complex_id, "tower": body.tower.strip(), "flat": body.flat.strip()}
+    sets = {"pincode": pin, "flat": body.flat.strip(), "address": body.address.strip(), "landmark": body.landmark.strip(), "lat": lat, "lng": lng}
     code = (body.referral_code or "").strip().upper()
     if code and not p.get("referred_by"):
         ref = await db.ld_customers.find_one({"referral_code": code})
@@ -142,8 +164,10 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
     rate_limit(request, f"ld_book:{user['id']}", 20, 3600)
     db = C._db()
     p = await profile(user)
-    if not p.get("complex_id") or not p.get("flat"):
-        raise HTTPException(400, "Add your society and flat first")
+    if not p.get("pincode") or not p.get("flat") or p.get("lat") is None:
+        raise HTTPException(400, "Add your address and pin it on the map first")
+    if await pros_in(p["pincode"]) == 0:
+        raise HTTPException(409, "NOT_SERVICEABLE")
     cfg = await get_config()
     slot = next((s for s in slots_for(cfg, body.speed) if s["date"] == body.slot_date and s["start"] == body.slot_start), None)
     if not slot:
@@ -155,7 +179,7 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
         raise HTTPException(402, "Payment failed. Try another method.")
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": user["id"], "customer_name": user["name"], "customer_mobile": user["mobile"],
-         "complex_id": p["complex_id"], "tower": p.get("tower", ""), "flat": p["flat"], "service": body.service, "speed": body.speed, "est_grams": body.est_grams,
+         "pincode": p["pincode"], "flat": p["flat"], "address": p["address"], "landmark": p.get("landmark", ""), "lat": p["lat"], "lng": p["lng"], "service": body.service, "speed": body.speed, "est_grams": body.est_grams,
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
          "care_notes": body.care_notes.strip(), "coupon": q["coupon"], "quote": q, "hold": q["hold"], "hold_ref": pay["ref"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now())}
@@ -181,7 +205,7 @@ async def order_view(o: dict, customer: bool = False) -> dict:
     ev = [{"at": e["at"], "to": e.get("to"), "kind": e.get("kind", ""), "note": e.get("note", ""), "by": e.get("actor_name", "")} async for e in db.ld_order_events.find({"order_id": o["id"]}, {"_id": 0}).sort("at", 1)]
     cfg = await get_config()
     out = _clean(o)
-    out.update(events=ev, pro=await pro_card(o.get("pro_id")), can_cancel=o["status"] in ("booked", "assigned"), masked_number=cfg["masked_number"])
+    out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), can_cancel=o["status"] in ("booked", "assigned"), masked_number=cfg["masked_number"])
     if customer:
         out.pop("pro_earning", None)
         out["otp"] = o.get("otp") if o["status"] in ("out_for_delivery", "ready") else None
@@ -331,7 +355,7 @@ def invoice_pdf(o: dict, cust: dict) -> bytes:
     pdf.set_font("Helvetica", "B", 18)
     pdf.cell(0, 10, "TezHelp - Tax invoice", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 11)
-    for line in (f"Order {o['no']}", f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o.get('tower', '')} {o['flat']}"):
+    for line in (f"Order {o['no']}", f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
     rows = [(f"{SERVICE_LABEL[o['service']]} ({o['speed'].replace('_', '-')}) {q['billable_grams'] / 1000:g} kg x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]

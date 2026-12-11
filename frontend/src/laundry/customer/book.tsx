@@ -6,42 +6,59 @@ import { api } from "@/src/api";
 import { useT } from "@/src/i18n";
 import { Row2, SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
+import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
 import { Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, T, toast } from "@/src/ui";
 
-type Me = { complex_id: string; tower: string; flat: string; complex?: { name: string; towers: string[] } | null; credits: number; referral_code: string };
+type Me = { pincode: string; flat: string; address: string; landmark: string; lat: number | null; serviceable: boolean; credits: number; referral_code: string };
 
-/** Society, tower, flat: three fields, asked once. */
-function Setup({ onDone }: { onDone: () => void }) {
+/** Step 1: pincode. If a Pro works there, ask for the full address and an exact map pin. If not, offer the waitlist. */
+function Setup({ onDone, name }: { onDone: () => void; name?: string }) {
   const { colors } = useTheme();
   const { t } = useT();
-  const { data: list } = usePoll<any[]>("/laundry/complexes", [], 600);
-  const [cid, setCid] = useState("");
-  const [tower, setTower] = useState("");
-  const [flat, setFlat] = useState("");
+  const [addr, setAddr] = useState<Addr>(emptyAddr);
+  const [pin, setPin] = useState("");
+  const [state, setState] = useState<"ask" | "ok" | "no" | "joined">("ask");
   const [ref, setRef] = useState("");
   const [busy, setBusy] = useState(false);
-  const [missing, setMissing] = useState(false);
-  const [name, setName] = useState("");
-  const [mob, setMob] = useState("");
-  const comp = list?.find((c) => c.id === cid);
-  if (!list) return <Loading />;
-  const save = async () => {
+  const check = async () => {
     setBusy(true);
-    try { await api("/laundry/me", { method: "PUT", body: { complex_id: cid, tower, flat, referral_code: ref || null } }); onDone(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+    try {
+      const r = await api(`/laundry/availability?pincode=${pin}`, { auth: false });
+      if (r.serviceable) { setAddr({ ...addr, pincode: pin }); setState("ok"); } else setState("no");
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
   const join = async () => {
     setBusy(true);
-    try { await api("/laundry/waitlist", { body: { mobile: mob, complex_name: name }, auth: false }); toast(t("Thanks! We will tell you when we reach your society.")); setMissing(false); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { await api("/laundry/waitlist", { body: { pincode: pin } }); setState("joined"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
-  if (missing) {
+  const save = async () => {
+    setBusy(true);
+    try { await api("/laundry/me", { method: "PUT", body: { ...addr, referral_code: ref || null } }); onDone(); } catch (e: any) {
+      if (e.message === "NOT_SERVICEABLE") { setState("no"); } else toast(e.message, "error");
+    } finally { setBusy(false); }
+  };
+  if (state === "no" || state === "joined") {
     return (
       <View style={{ gap: space.lg }}>
-        <T v="h1">{t("We are not in your society yet")}</T>
-        <T color={colors.muted}>{t("Tell us where you live. We open new societies where neighbours ask.")}</T>
-        <Input label={t("Society name")} value={name} onChangeText={setName} testID="wait-name" />
-        <Input label={t("Your mobile number")} value={mob} onChangeText={setMob} keyboardType="phone-pad" testID="wait-mobile" />
-        <Button title={t("Join the waitlist")} loading={busy} disabled={name.trim().length < 2 || mob.replace(/\D/g, "").length < 10} onPress={join} testID="wait-submit" />
-        <Button variant="ghost" title={t("Back")} onPress={() => setMissing(false)} />
+        <Icon name="map-pinned" size={40} color={colors.brandPrimary} />
+        <T v="h1">{state === "joined" ? t("You are on the list") : t("We are not in {pin} yet", { pin })}</T>
+        <T color={colors.muted}>{state === "joined" ? t("We will message you the moment a Laundry Pro starts in {pin}.", { pin }) : t("No Laundry Pro works in your pincode yet. Join the waitlist and we will tell you as soon as one does.")}</T>
+        {state === "no" ? <Button testID="join-waitlist" title={t("Add me to the waitlist")} loading={busy} onPress={join} /> : null}
+        <Button variant="outline" title={t("Try another pincode")} onPress={() => { setState("ask"); setPin(""); }} testID="try-another" />
+      </View>
+    );
+  }
+  if (state === "ok") {
+    return (
+      <View style={{ gap: space.lg }}>
+        <View style={{ gap: 4 }}>
+          <T v="h1">{t("Great, we serve {pin}", { pin })}</T>
+          <T color={colors.muted}>{t("Add your full address and pin it on the map. Your Laundry Pro uses this to find you.")}</T>
+        </View>
+        <AddressFields value={addr} onChange={setAddr} lockPincode />
+        <Input label={t("Referral code (if a friend gave you one)")} value={ref} onChangeText={(v) => setRef(v.toUpperCase())} autoCapitalize="characters" testID="setup-ref" />
+        <Button title={t("Save address")} loading={busy} disabled={!addrOk(addr)} onPress={save} testID="setup-save" />
+        <Button variant="ghost" title={t("Change pincode")} onPress={() => setState("ask")} />
       </View>
     );
   }
@@ -49,28 +66,10 @@ function Setup({ onDone }: { onDone: () => void }) {
     <View style={{ gap: space.lg }}>
       <View style={{ gap: 4 }}>
         <T v="h1">{t("Where should we pick up?")}</T>
-        <T color={colors.muted}>{t("Pickup and delivery are free inside your society.")}</T>
+        <T color={colors.muted}>{t("Enter your pincode and we will check if a Laundry Pro works in your area.")}</T>
       </View>
-      <View style={{ gap: space.sm }}>
-        <T v="label" color={colors.onSurfaceTertiary}>{t("Your society")}</T>
-        {list.map((c) => (
-          <Card key={c.id} testID={`society-${c.id}`} onPress={() => { setCid(c.id); setTower(""); }} style={{ borderColor: cid === c.id ? colors.brandPrimary : colors.border, borderWidth: cid === c.id ? 2 : 1, flexDirection: "row", alignItems: "center", gap: space.md }}>
-            <Icon name="building-2" size={22} color={colors.brandPrimary} />
-            <T weight="bold" style={{ flex: 1 }}>{c.name}</T>
-            {cid === c.id ? <Icon name="check" size={20} color={colors.brandPrimary} /> : null}
-          </Card>
-        ))}
-        <Pressable onPress={() => setMissing(true)} style={{ minHeight: 48, justifyContent: "center" }} testID="society-missing"><T weight="bold" color={colors.brandPrimary}>{t("My society is not listed")}</T></Pressable>
-      </View>
-      {comp && comp.towers.length ? (
-        <View style={{ gap: space.sm }}>
-          <T v="label" color={colors.onSurfaceTertiary}>{t("Tower")}</T>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{comp.towers.map((x: string) => <Chip key={x} label={x} selected={tower === x} onPress={() => setTower(x)} />)}</View>
-        </View>
-      ) : null}
-      {comp ? <Input label={t("Flat number")} value={flat} onChangeText={setFlat} testID="setup-flat" placeholder="1204" /> : null}
-      {comp ? <Input label={t("Referral code (if a friend gave you one)")} value={ref} onChangeText={(v) => setRef(v.toUpperCase())} autoCapitalize="characters" testID="setup-ref" /> : null}
-      <Button title={t("Continue")} loading={busy} disabled={!cid || !flat.trim() || (!!comp?.towers.length && !tower)} onPress={save} testID="setup-save" />
+      <Input label={t("Pincode")} value={pin} onChangeText={(v) => setPin(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="122002" testID="setup-pincode" />
+      <Button title={t("Check my area")} loading={busy} disabled={!/^[1-9]\d{5}$/.test(pin)} onPress={check} testID="setup-check" />
     </View>
   );
 }
@@ -92,6 +91,7 @@ export function BookTab({ tick }: { tick: number }) {
   const { t } = useT();
   const router = useRouter();
   const [meKey, setMeKey] = useState(0);
+  const [changing, setChanging] = useState(false);
   const me = usePoll<Me>("/laundry/me", [meKey, tick], 600);
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const [service, setService] = useState("wash_fold");
@@ -115,7 +115,15 @@ export function BookTab({ tick }: { tick: number }) {
 
   if (me.loading || prices.loading) return <Loading />;
   if (me.error && !me.data) return <ErrorView message={me.error} onRetry={me.reload} />;
-  if (!me.data?.complex_id) return <Setup onDone={() => setMeKey((k) => k + 1)} />;
+  if (changing || !me.data?.pincode || me.data.lat == null) return <Setup onDone={() => { setChanging(false); setMeKey((k) => k + 1); }} />;
+  if (!me.data.serviceable) return (
+    <View style={{ gap: space.lg }}>
+      <T v="h1">{t("No Laundry Pro in {pin} right now", { pin: me.data.pincode })}</T>
+      <T color={colors.muted}>{t("Our Pro in your area is not available at the moment. Join the waitlist and we will tell you when one is.")}</T>
+      <Button title={t("Add me to the waitlist")} onPress={async () => { try { await api("/laundry/waitlist", { body: { pincode: me.data!.pincode } }); toast(t("You are on the list")); } catch (e: any) { toast(e.message, "error"); } }} />
+      <Button variant="outline" title={t("Change address")} onPress={() => setChanging(true)} />
+    </View>
+  );
   const pr = prices.data?.prices;
 
   const sameAsLast = async () => {
@@ -163,7 +171,8 @@ export function BookTab({ tick }: { tick: number }) {
     <View style={{ gap: space.lg }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Icon name="map-pin" size={18} color={colors.brandPrimary} />
-        <T weight="semibold" style={{ flex: 1 }}>{me.data.complex?.name} · {me.data.tower ? `${me.data.tower}, ` : ""}{me.data.flat}</T>
+        <T weight="semibold" style={{ flex: 1 }} numberOfLines={2}>{me.data.flat}, {me.data.address} · {me.data.pincode}</T>
+        <Pressable testID="change-address" onPress={() => setChanging(true)}><T weight="bold" color={colors.brandPrimary}>{t("Change")}</T></Pressable>
         {me.data.credits ? <T weight="bold" color={colors.success}>{rupees(me.data.credits)} {t("credit")}</T> : null}
       </View>
       <Pressable testID="same-as-last" onPress={sameAsLast} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}>

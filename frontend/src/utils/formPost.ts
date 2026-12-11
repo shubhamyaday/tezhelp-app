@@ -39,3 +39,11 @@ export async function postFiles<T = any>(path: string, fields: Record<string, st
   if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.");
   return body as T;
 }
+
+/** Pick one photo from the gallery. Returns null if cancelled. */
+export async function pickPhoto(): Promise<Photo | null> {
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7 });
+  if (res.canceled || !res.assets?.length) return null;
+  const a = res.assets[0];
+  return { uri: a.uri, name: a.fileName ?? "photo.jpg", mimeType: a.mimeType ?? "image/jpeg" };
+}

@@ -53,7 +53,7 @@ export function JobsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void;
           </View>
           <T style={BIG}>{SERVICE[o.service]} · {kgText(o.est_grams)}{o.speed === "express" ? ` · ${t("Express")}` : ""}</T>
           <T style={BIG} color={colors.muted}>{t("Pickup")} {o.slot.label}</T>
-          <T style={BIG} color={colors.muted}>{o.society}{o.tower ? `, ${o.tower}` : ""}</T>
+          <T style={BIG} color={colors.muted}>{t("Pincode")} {o.pincode}{o.distance_km != null ? ` · ${o.distance_km} km ${t("away")}` : ""}</T>
           <Button testID="accept-job" title={t("Accept")} loading={busy === o.id} onPress={() => accept(o.id)} style={{ minHeight: 60 }} />
           <Button variant="ghost" title={t("Not now")} onPress={async () => { await api(`/laundry/pro/offers/${o.id}/decline`, { method: "POST", body: {} }); offers.reload(); }} />
         </Card>
@@ -67,7 +67,8 @@ export function JobsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void;
         <Card key={j.id} testID={`job-${j.no}`} onPress={() => router.push(`/pro/job/${j.id}` as any)} style={{ gap: 6 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold" style={BIG}>{j.no}</T><Pill text={t(STATUS_LABEL[j.status])} color="#8E7CC3" /></View>
           <T style={BIG}>{SERVICE[j.service]} · {kgText(j.final_grams || j.est_grams)}</T>
-          <T style={BIG} color={colors.muted}>{j.tower ? `${j.tower}, ` : ""}{j.flat} · {j.slot?.label}</T>
+          <T style={BIG} color={colors.muted}>{j.flat}, {j.address}</T>
+          <T style={BIG} color={colors.muted}>{j.slot?.label}</T>
           <T weight="bold" color={colors.success} style={BIG}>{t("You earn")} {rupees(j.pro_earning)}</T>
         </Card>
       ))}
