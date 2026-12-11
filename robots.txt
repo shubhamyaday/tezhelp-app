@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /pro
+Disallow: /home
+Disallow: /orders
+Sitemap: https://app.tezhelp.com/sitemap.xml
