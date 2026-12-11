@@ -184,14 +184,14 @@ DEFAULT_SETTINGS = {
     "support_phone": "",
     "support_email": "support@tezhelp.com",
     "concierge_name": "Tez",
-    "concierge_intro": "I'm Tez, your personal household care concierge. Ask me anything about your membership, visits or bookings and a TezHelp care specialist will reply on WhatsApp.",
+    "concierge_intro": "Hi, this is TezHelp support. Ask us anything about your laundry orders and we will reply on WhatsApp.",
     "concierge_hours": "9 AM – 8 PM, every day",
     "knowledge": [
         {"q": "How do membership visits work?", "a": "Your plan includes a set number of visits per billing period. Book them any time from the Membership tab; covered visits cost nothing extra."},
         {"q": "Can I reschedule or cancel?", "a": "Yes, from the booking details screen, up to the cut-off time shown there."},
     ],
-    "terms_text": "By using Tez you agree to TezHelp's terms of service. Memberships are billed in advance for the billing period shown. Unused visits do not roll over unless stated in your plan. Cancellations made before the cut-off time are refunded to the original payment method.",
-    "privacy_text": "TezHelp stores your name, mobile number, email and household address only to deliver and coordinate your household care services. We never sell your data. You can request deletion of your account by contacting support.",
+    "terms_text": "By using TezHelp you agree to our terms of service. You pay by the kilo for the dry weight of your clothes, weighed by your Laundry Pro and shown with a photo. Next-day orders return by 8 pm the next day and express orders by 9 pm the same day. Report damage or loss within 48 hours, with photos, and claims are paid up to Rs 2,000 per order. The full terms are at app.tezhelp.com/terms.html.",
+    "privacy_text": "TezHelp stores your name, mobile number, address and map location only to match your order to a Laundry Pro in your pincode and deliver it. Your Pro sees your full address only after she accepts your order. Laundry Pros' ID documents are kept private and seen only by authorised TezHelp staff. We never sell your data. To delete your account, contact support. The full policy is at app.tezhelp.com/privacy.html.",
     "custom_membership": {},
     "platform_fee": 49,
     "business_name": "TezHelp Hospitality",
@@ -218,6 +218,10 @@ async def get_settings() -> dict:
         s = dict(DEFAULT_SETTINGS)
     merged = {**DEFAULT_SETTINGS, **s}
     merged.pop("_id", None)
+    # A saved copy of the old household-care wording must not hide the new laundry wording.
+    for k in ("terms_text", "privacy_text"):
+        if any(w in str(merged.get(k, "")) for w in ("household", "Memberships are billed")):
+            merged[k] = DEFAULT_SETTINGS[k]
     return merged
 
 

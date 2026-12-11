@@ -145,6 +145,10 @@ export default function Welcome() {
       <View style={{ padding: space.xl, alignItems: "center", gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
         <Logo size={30} />
         <T v="caption" color={colors.muted}>{t("Laundry by neighbours · Gurugram")}</T>
+        <View style={{ flexDirection: "row", gap: space.lg }}>
+          <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/privacy.html")}>{t("Privacy Policy")}</T>
+          <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/terms.html")}>{t("Terms of Service")}</T>
+        </View>
       </View>
     </ScrollView>
   );
