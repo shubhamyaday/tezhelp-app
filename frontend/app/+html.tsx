@@ -22,8 +22,11 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/brand/tezhelp-app-icon-apple-touch-180.png" />
         <meta name="theme-color" content="#C2335C" />
         <link rel="manifest" href="/manifest.webmanifest" />
-        <meta property="og:title" content="TezHelp - On-demand laundry" />
-        <meta property="og:description" content="Laundry, done by a neighbour. Free pickup and delivery." />
+        <meta name="description" content="TezHelp is on-demand laundry from a neighbour in your housing society. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express." />
+        <meta property="og:site_name" content="TezHelp" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="TezHelp - On-demand laundry by your neighbours" />
+        <meta property="og:description" content="Wash and fold or wash and iron by a trusted Laundry Pro in your own society. Free pickup and delivery, pay by the kilo." />
         <meta property="og:image" content="/brand/tezhelp-logo-stacked.png" />
         <ScrollViewStyleReset />
         <style
