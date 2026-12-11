@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/src/i18n";
 import { Logo, rupees, usePoll } from "@/src/laundry/kit";
-import { FaqSection, ProsSection, Testimonials, Wrap as Section } from "@/src/laundry/landing/sections";
+import { FaqSection, PincodeCheck, ProsSection, Testimonials, Wrap as Section } from "@/src/laundry/landing/sections";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/src/laundry/links";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
@@ -60,13 +60,14 @@ export default function Welcome() {
       {/* hero */}
       <Section>
         <View style={{ gap: space.lg, maxWidth: 640 }}>
-          <T v="caption" weight="bold" color={colors.brandPrimary}>{t("LAUNDRY FOR YOUR SOCIETY")}</T>
+          <T v="caption" weight="bold" color={colors.brandPrimary}>{t("LAUNDRY FOR YOUR NEIGHBOURHOOD")}</T>
           <T style={{ fontSize: 40, lineHeight: 46 }} weight="extrabold">{t("Laundry, done by a neighbour.")}</T>
           <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("A woman from your own neighbourhood washes and irons your clothes. You see who, you rate her, and you pay by the kilo. Pickup and delivery are free.")}</T>
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
             <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
             <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
           </View>
+          <PincodeCheck onOrder={startOrder} />
           <T v="caption" color={colors.muted}>{t("Back by 8 pm next day · Express same day · Free pickup and delivery")}</T>
         </View>
       </Section>

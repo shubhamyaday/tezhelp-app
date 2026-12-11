@@ -5,7 +5,8 @@ import { useRouter } from "expo-router";
 import { useT } from "@/src/i18n";
 import { FAQS, PROS, QUOTES } from "@/src/laundry/landing/content";
 import { radius, space, useTheme } from "@/src/theme";
-import { Button, Card, Icon, T } from "@/src/ui";
+import { api } from "@/src/api";
+import { Button, Card, Icon, Input, T } from "@/src/ui";
 
 export function Wrap({ children, tone }: { children: React.ReactNode; tone?: "alt" | "plum" }) {
   const { colors } = useTheme();
@@ -142,5 +143,57 @@ export function FaqSection() {
         })}
       </View>
     </Wrap>
+  );
+}
+
+
+/** "Do you serve my area?" Anyone can check a pincode without signing in, and join the waitlist if nobody works there yet. */
+export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const [pin, setPin] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [state, setState] = useState<"idle" | "yes" | "no" | "joined">("idle");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [checked, setChecked] = useState("");
+  const check = async () => {
+    setErr(""); setBusy(true);
+    try {
+      const r = await api(`/laundry/availability?pincode=${pin}`, { auth: false });
+      setChecked(pin); setState(r.serviceable ? "yes" : "no");
+    } catch (e: any) { setErr(e.message || "Could not check right now. Please try again."); } finally { setBusy(false); }
+  };
+  const join = async () => {
+    setErr(""); setBusy(true);
+    try { await api("/laundry/waitlist", { auth: false, body: { pincode: checked, mobile } }); setState("joined"); }
+    catch (e: any) { setErr(e.message || "Could not add you. Please try again."); } finally { setBusy(false); }
+  };
+  return (
+    <Card testID="pincode-check" style={{ gap: space.md, maxWidth: 520 }}>
+      <T weight="bold">{t("Do we serve your area?")}</T>
+      <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
+        <View style={{ flex: 1 }}>
+          <Input value={pin} onChangeText={(v) => { setPin(v.replace(/\D/g, "").slice(0, 6)); setState("idle"); setErr(""); }} keyboardType="number-pad" placeholder={t("Enter your pincode")} onSubmitEditing={() => pin.length === 6 && check()} testID="landing-pincode" />
+        </View>
+        <Button testID="landing-check" title={t("Check")} loading={busy && state === "idle"} disabled={!/^[1-9]\d{5}$/.test(pin)} onPress={check} />
+      </View>
+      {state === "yes" ? (
+        <View style={{ gap: space.sm }} testID="landing-yes">
+          <T weight="bold" color={colors.success}>{t("Good news! Laundry Pros work in {pin}.", { pin: checked })}</T>
+          <Button testID="landing-order" title={t("Start your order")} onPress={onOrder} style={{ alignSelf: "flex-start" }} />
+        </View>
+      ) : null}
+      {state === "no" ? (
+        <View style={{ gap: space.sm }} testID="landing-no">
+          <T weight="bold" color={colors.warning}>{t("We are not in {pin} yet.", { pin: checked })}</T>
+          <T color={colors.muted}>{t("Leave your mobile number and we will message you the moment a Laundry Pro starts there.")}</T>
+          <Input value={mobile} onChangeText={setMobile} keyboardType="phone-pad" placeholder={t("Mobile number")} testID="landing-mobile" />
+          <Button testID="landing-join" title={t("Add me to the waitlist")} loading={busy} disabled={mobile.replace(/\D/g, "").length < 10} onPress={join} style={{ alignSelf: "flex-start" }} />
+        </View>
+      ) : null}
+      {state === "joined" ? <T weight="bold" color={colors.success} testID="landing-joined">{t("You are on the list for {pin}. We will message you.", { pin: checked })}</T> : null}
+      {err ? <T v="small" color={colors.error}>{err}</T> : null}
+    </Card>
   );
 }
