@@ -35,7 +35,7 @@ jobs:
         env:
           EXPO_PUBLIC_BACKEND_URL: https://api.tezhelp.com
           EXPO_PUBLIC_GOOGLE_AUTH: own
-        run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web"
+        run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web" && node scripts/brand-head.js "$RUNNER_TEMP/web"
       - name: Publish to the web-build branch
         env:
           SHA: ${{ github.sha }}
