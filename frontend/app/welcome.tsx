@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/src/i18n";
 import { Logo, rupees, usePoll } from "@/src/laundry/kit";
+import { FaqSection, ProsSection, Testimonials, Wrap as Section } from "@/src/laundry/landing/sections";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/src/laundry/links";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
@@ -21,22 +22,6 @@ const WHY: [string, string, string][] = [
   ["shield-check", "If something goes wrong", "Tell us within 48 hours. We wash again for free, or pay for damage up to ₹2,000."],
   ["clock", "On time, or we pay", "Late next-day orders get ₹50 credit. Late express orders get the express extra back."],
 ];
-const FAQ: [string, string][] = [
-  ["Which societies do you serve?", "We are starting in Gurugram. Pick your society when you sign up. If it is not listed, join the waitlist and we will tell you when we arrive."],
-  ["What can I not send?", "Leather, shoes, carpets and dry-clean-only clothes."],
-  ["Can I cancel?", "Yes, free of charge until your clothes are picked up."],
-  ["How do I pay?", "A small hold is placed when you book. You are charged the real amount after your clothes are weighed."],
-];
-
-function Section({ children, tone }: { children: React.ReactNode; tone?: "alt" }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ backgroundColor: tone === "alt" ? colors.brandTertiary : "transparent", paddingVertical: space.xxl, paddingHorizontal: space.xl }}>
-      <View style={{ maxWidth: 960, width: "100%", alignSelf: "center", gap: space.xl }}>{children}</View>
-    </View>
-  );
-}
-
 function StoreButton({ label, icon, url }: { label: string; icon: any; url: string }) {
   const { colors } = useTheme();
   const { t } = useT();
@@ -103,6 +88,8 @@ export default function Welcome() {
         </View>
       </Section>
 
+      <ProsSection />
+
       {/* prices */}
       <Section>
         <View style={{ gap: 6 }}>
@@ -135,14 +122,7 @@ export default function Welcome() {
         </View>
       </Section>
 
-      {/* pros */}
-      <Section>
-        <Card tone="brand" style={{ gap: space.md, padding: space.xl }}>
-          <T v="h1" color="#fff" style={{ fontSize: 28 }}>{t("Earn from home")}</T>
-          <T color="#FFE3EB" style={{ fontSize: 17, lineHeight: 25 }}>{t("Wash and iron for your neighbours, on your own time. See what you earn before you accept a job, and get paid to your UPI every day.")}</T>
-          <Button testID="pro-apply" variant="light" title={t("Become a Laundry Pro")} onPress={() => router.push("/auth/pro")} style={{ alignSelf: "flex-start" }} />
-        </Card>
-      </Section>
+      <Testimonials />
 
       {/* app */}
       <Section tone="alt">
@@ -156,12 +136,8 @@ export default function Welcome() {
         </View>
       </Section>
 
-      {/* faq */}
+      <FaqSection />
       <Section>
-        <T v="h1" style={{ fontSize: 28 }}>{t("Questions")}</T>
-        <View style={{ gap: space.md }}>
-          {FAQ.map(([q, a]) => <Card key={q} style={{ gap: 4 }}><T weight="bold">{t(q)}</T><T color={colors.muted}>{t(a)}</T></Card>)}
-        </View>
         <Button testID="start-order-2" title={t("Start your order")} onPress={startOrder} style={{ alignSelf: "flex-start", minWidth: 200 }} />
       </Section>
 

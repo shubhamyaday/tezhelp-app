@@ -1,0 +1,47 @@
+/** Landing page content. Pros and testimonials marked `sample: true` are placeholders: replace them with real people, with their permission, and the "sample" captions disappear. */
+export type ProCard = { name: string; society: string; since: string; quote: string; rating: string; sample?: boolean };
+export const PROS: ProCard[] = [
+  { name: "Sunita D.", society: "Gurugram", since: "2026", quote: "I fold every shirt the way I fold my own family's. When my neighbours are happy, I am happy.", rating: "5.0", sample: true },
+  { name: "Meena R.", society: "Gurugram", since: "2026", quote: "Delicates are my favourite. I check every pocket and every label, because I know whose clothes they are.", rating: "4.9", sample: true },
+  { name: "Kavita S.", society: "Gurugram", since: "2026", quote: "I work while my children are at school, and I know every family I wash for by name.", rating: "5.0", sample: true },
+];
+
+export type Quote = { name: string; place: string; text: string; sample?: boolean };
+export const QUOTES: Quote[] = [
+  { name: "Asha V.", place: "Gurugram", text: "Sundays are mine again. The bag leaves in the morning and comes back folded, and I even got the photo of the scale.", sample: true },
+  { name: "Rohit M.", place: "Gurugram", text: "Two working parents, one very full laundry basket. Booking takes a minute, and I knew exactly who was coming to the door.", sample: true },
+  { name: "Neha K.", place: "Gurugram", text: "I was nervous about my silk kurtas. I wrote a care note and they came back perfect.", sample: true },
+  { name: "Imran S.", place: "Gurugram", text: "Pay by the kilo is so simple. No surprises, and pickup is free.", sample: true },
+  { name: "Priya T.", place: "Gurugram", text: "Express saved me before a trip. Picked up at nine, back before dinner.", sample: true },
+  { name: "Anil & Seema", place: "Gurugram", text: "It is nice that the money goes to a woman in our own society. We tip her every time.", sample: true },
+];
+
+export type Faq = { group: string; q: string; a: string };
+export const FAQS: Faq[] = [
+  { group: "Care of your laundry", q: "How do you wash my clothes?", a: "Your Laundry Pro sorts your clothes, washes them with regular detergent, dries them and folds them. Choose Wash + Iron if you want them ironed too." },
+  { group: "Care of your laundry", q: "Can I ask for special care?", a: "Yes. Add a care note when you book, such as 'cold wash only' or 'no bleach'. Your Pro sees it on her job screen." },
+  { group: "Care of your laundry", q: "Do you keep my clothes separate from other people's?", a: "Yes. Each order is washed on its own, never mixed with another family's laundry." },
+  { group: "Care of your laundry", q: "What can I not send?", a: "Leather, shoes, carpets and dry-clean-only clothes. We do not accept these." },
+  { group: "Care of your laundry", q: "Can I use my own detergent?", a: "Put it in a note and send it with your bag. Your Pro will use it where she can." },
+  { group: "Pricing and payment", q: "How is the price worked out?", a: "By the dry weight of your clothes, rounded up to the next half kilo, with a minimum of 4 kg. Pickup and delivery are free." },
+  { group: "Pricing and payment", q: "What do Wash + Fold and Wash + Iron cost?", a: "The current prices per kilo are shown on this page, for both next-day and Express. They are the same for everyone in your society." },
+  { group: "Pricing and payment", q: "I do not know how much my laundry weighs. What do I enter?", a: "A rough guess is fine. A full bag is often around 5 to 8 kg. We weigh your dry clothes on a scale, show you a photo, and charge the real weight." },
+  { group: "Pricing and payment", q: "When am I charged?", a: "When you book we place a small hold on the estimated amount. After your clothes are weighed we charge only the real amount, and the rest of the hold is released." },
+  { group: "Pricing and payment", q: "What if my laundry weighs much more than I guessed?", a: "You pay for the real weight. If it is much more than your estimate, we message you with the photo of the scale." },
+  { group: "Pricing and payment", q: "Do you have offers?", a: "Use code FIRSTWASH for ₹100 off your first order. Invite a friend and you both get ₹100 credit after their first delivered order." },
+  { group: "Pricing and payment", q: "Should I tip?", a: "Tips are never required. If you want to, you can tip ₹20, ₹50, ₹100 or any amount after delivery, and 100% goes to your Laundry Pro." },
+  { group: "Pickup and delivery", q: "When will you pick up and bring my clothes back?", a: "Pick a pickup slot when you book. Next-day orders come back by 8 pm the next day. Express orders come back by 9 pm the same day." },
+  { group: "Pickup and delivery", q: "How late can I book?", a: "For a next-morning pickup, book by 8 pm. For Express the same day, book by 11 am." },
+  { group: "Pickup and delivery", q: "Does pickup and delivery cost extra?", a: "No. Pickup and delivery are free inside your society." },
+  { group: "Pickup and delivery", q: "Do I need to be home?", a: "Someone should hand over the bag and receive it. At delivery your Pro takes a photo at the door, or asks for the 4-digit code the app shows you." },
+  { group: "Pickup and delivery", q: "Can I change or cancel my order?", a: "You can cancel free of charge until your clothes are picked up. After that, call support." },
+  { group: "Pickup and delivery", q: "My society is not listed. What now?", a: "Join the waitlist when you sign up. We open new societies where neighbours ask for us." },
+  { group: "If something goes wrong", q: "What if my clothes are late?", a: "Late next-day orders get ₹50 credit. For late Express orders we refund the extra you paid for Express." },
+  { group: "If something goes wrong", q: "What if something is damaged, missing or not clean?", a: "Report it in the app within 48 hours of delivery. We wash again for free, or pay for damage up to ₹2,000 per order." },
+  { group: "If something goes wrong", q: "How do I reach you?", a: "Call or message TezHelp support from the Help section in the app. Your calls with your Pro go through a TezHelp number, so your own number stays private." },
+  { group: "Laundry Pros", q: "Who are the Laundry Pros?", a: "Women from your own housing society who wash and iron for their neighbours. TezHelp checks and approves each Pro, and you see her name, level and rating on every order." },
+  { group: "Laundry Pros", q: "How do I become a Laundry Pro?", a: "Tap Become a Laundry Pro, tell us where you live, and apply. After TezHelp approves you, go online and start accepting jobs." },
+  { group: "Laundry Pros", q: "How and when are Pros paid?", a: "Pros see exactly what they will earn before they accept a job. Money goes to their UPI every day at 9 pm, and they can withdraw earlier once they have ₹200." },
+  { group: "Account", q: "How do I log in?", a: "With your mobile number and a 4-digit PIN. There are no passwords or codes to wait for." },
+  { group: "Account", q: "Can businesses use TezHelp?", a: "TezHelp is for homes in housing societies right now." },
+];
