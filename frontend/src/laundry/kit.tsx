@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
@@ -35,21 +36,17 @@ export function usePoll<T>(path: string, deps: any[] = [], every = 8): { data: T
   return { data, error, reload: load, loading };
 }
 
-/** Five rose petals around a marigold centre, and "Tezhelp" with "help" in rose. */
+/** The TezHelp logo from the brand kit. `size` is the height. word=false gives the flower alone; light is for dark backgrounds. */
+const LOGO = require("../../assets/brand/tezhelp-logo-horizontal.png");
+const LOGO_DARK = require("../../assets/brand/tezhelp-logo-horizontal-dark.png");
+const MARK = require("../../assets/brand/tezhelp-mark.png");
+const WORD = require("../../assets/brand/tezhelp-wordmark.png");
 export function Logo({ size = 40, word = true, light = false }: { size?: number; word?: boolean; light?: boolean }) {
-  const { colors } = useTheme();
-  const p = size * 0.42;
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: size * 0.25 }}>
-      <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-        {[0, 72, 144, 216, 288].map((a) => (
-          <View key={a} style={{ position: "absolute", width: p, height: p * 1.25, borderRadius: p / 2, backgroundColor: "#C2335C", opacity: 0.92, transform: [{ rotate: `${a}deg` }, { translateY: -size * 0.24 }] }} />
-        ))}
-        <View style={{ width: size * 0.28, height: size * 0.28, borderRadius: size, backgroundColor: "#F4A62A" }} />
-      </View>
-      {word ? <T style={{ fontSize: size * 0.62, lineHeight: size * 0.8 }} weight="extrabold" color={light ? "#FFFFFF" : colors.onSurface}>Tez<T style={{ fontSize: size * 0.62, lineHeight: size * 0.8 }} weight="extrabold" color={light ? "#FFD9E3" : colors.brandPrimary}>help</T></T> : null}
-    </View>
-  );
+  const narrow = useWindowDimensions().width < 480 && size < 44;
+  if (!word) return <Image source={MARK} accessibilityLabel="TezHelp" style={{ width: size, height: size }} contentFit="contain" />;
+  const h = Math.max(size, 28);
+  if (narrow && !light) return <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLabel="TezHelp"><Image source={MARK} style={{ width: 36, height: 36 }} contentFit="contain" /><Image source={WORD} style={{ width: 32 * (800 / 241), height: 32 }} contentFit="contain" /></View>;
+  return <Image source={light ? LOGO_DARK : LOGO} accessibilityLabel="TezHelp" style={{ width: h * (1200 / 416), height: h }} contentFit="contain" />;
 }
 
 export function BottomTabs({ tabs, value, onChange, big }: { tabs: [string, string, string][]; value: string; onChange: (k: string) => void; big?: boolean }) {

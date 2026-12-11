@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Tez",
+    "name": "TezHelp",
     "slug": "tezhelp",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,7 +19,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#014B30"
+        "backgroundColor": "#FFF8F3"
       },
       "package": "com.tezhelp.app",
       "icon": "./assets/images/icon.png",
@@ -41,7 +41,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#014B30"
+          "backgroundColor": "#FFF8F3"
         }
       ],
       "expo-font",

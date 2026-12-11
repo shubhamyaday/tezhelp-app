@@ -27,7 +27,7 @@ export default function ProHome() {
   if (user.role !== "pro") return <Redirect href="/" />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}><Logo size={30} /></View>
+      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}><Logo size={32} /></View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((x) => x + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
         {!me.data ? <Loading /> : tab === "jobs" ? <JobsTab me={me.data} reloadMe={me.reload} tick={tick} /> : tab === "earnings" ? <EarningsTab me={me.data} reloadMe={me.reload} tick={tick} /> : <MeTab me={me.data} reloadMe={me.reload} />}

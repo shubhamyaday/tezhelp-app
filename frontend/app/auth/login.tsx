@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
+import { Logo } from "@/src/laundry/kit";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
 import { Button, Header, Input, PinInput, T } from "@/src/ui";
@@ -45,9 +45,9 @@ export default function Login() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="" />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.xl, paddingBottom: insets.bottom + space.xl }}>
-        <Image source={require("../../assets/images/logo.png")} style={{ width: 64, height: 64, borderRadius: 16 }} />
+        <Logo size={56} />
         <View style={{ gap: space.sm }}>
-          <T v="display">Sign in to Tezhelp</T>
+          <T v="display">Sign in to TezHelp</T>
           <T color={colors.muted}>Use your mobile number and 4-digit PIN.</T>
         </View>
         <Input testID="login-identifier-input" label="Mobile number" value={identifier} onChangeText={setIdentifier} placeholder="98765 43210" autoCapitalize="none" autoComplete="username" keyboardType="phone-pad" />

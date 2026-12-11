@@ -68,7 +68,7 @@ export default function Welcome() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ paddingBottom: insets.bottom }}>
       {/* top bar */}
       <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1040, width: "100%", alignSelf: "center" }}>
-        <Logo size={34} />
+        <Logo size={40} />
         <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
       </View>
 
@@ -123,7 +123,7 @@ export default function Welcome() {
 
       {/* why */}
       <Section tone="alt">
-        <T v="h1" style={{ fontSize: 28 }}>{t("Why neighbours pick Tezhelp")}</T>
+        <T v="h1" style={{ fontSize: 28 }}>{t("Why neighbours pick TezHelp")}</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
           {WHY.map(([i, h, b]) => (
             <View key={h} style={{ flexGrow: 1, flexBasis: 220, gap: space.sm }}>
@@ -166,7 +166,7 @@ export default function Welcome() {
       </Section>
 
       <View style={{ padding: space.xl, alignItems: "center", gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
-        <Logo size={26} />
+        <Logo size={30} />
         <T v="caption" color={colors.muted}>{t("Laundry by neighbours · Gurugram")}</T>
       </View>
     </ScrollView>

@@ -17,6 +17,14 @@ export default function Root({ children }: PropsWithChildren) {
           If you want to enable scrolling, remove `ScrollViewStyleReset` and
           set `overflow: auto` on the body style below.
         */}
+        <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+        <link rel="apple-touch-icon" href="/brand/tezhelp-app-icon-apple-touch-180.png" />
+        <meta name="theme-color" content="#C2335C" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <meta property="og:title" content="TezHelp - On-demand laundry" />
+        <meta property="og:description" content="Laundry, done by a neighbour. Free pickup and delivery." />
+        <meta property="og:image" content="/brand/tezhelp-logo-stacked.png" />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{

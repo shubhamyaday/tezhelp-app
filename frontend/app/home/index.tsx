@@ -26,7 +26,7 @@ export default function Home() {
   if (user.role !== "customer") return <Redirect href="/" />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}><Logo size={30} /></View>
+      <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}><Logo size={32} /></View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((x) => x + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
         {tab === "book" ? <BookTab tick={tick} /> : null}

@@ -47,7 +47,7 @@ export default function Admin() {
     return (
       <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surface }}>
         <View style={{ width: 248, backgroundColor: colors.surfaceInverse, paddingVertical: space.xl, paddingHorizontal: space.md, gap: space.xl }}>
-          <View style={{ paddingHorizontal: space.sm, gap: 6 }}><Logo size={30} light /><T v="caption" color="#B9A6BD">ADMIN DASHBOARD</T></View>
+          <View style={{ paddingHorizontal: space.sm, gap: 6 }}><Logo size={36} light /><T v="caption" color="#B9A6BD">ADMIN DASHBOARD</T></View>
           <View style={{ gap: 2 }}>
             {SECTIONS.map(([k, l]) => (
               <Pressable key={k} testID={`nav-${k}`} onPress={() => setSection(k)} style={{ minHeight: 44, borderRadius: 12, paddingHorizontal: space.md, justifyContent: "center", backgroundColor: section === k ? "rgba(255,255,255,0.12)" : "transparent" }}>
