@@ -20,9 +20,9 @@ export type Faq = { group: string; q: string; a: string };
 export const FAQS: Faq[] = [
   { group: "Care of your laundry", q: "How do you wash my clothes?", a: "Your Laundry Pro sorts your clothes, washes them with regular detergent, dries them and folds them. Choose Wash + Iron if you want them ironed too." },
   { group: "Care of your laundry", q: "Can I ask for special care?", a: "Yes. Add a care note when you book, such as 'cold wash only' or 'no bleach'. Your Pro sees it on her job screen." },
-  { group: "Care of your laundry", q: "Do you keep my clothes separate from other people's?", a: "Yes. Each order is washed on its own, never mixed with another family's laundry." },
+  { group: "Care of your laundry", q: "Do you keep my clothes separate from other people's?", a: "Your laundry is tagged and always kept together, separate from other orders." },
   { group: "Care of your laundry", q: "What can I not send?", a: "Leather, shoes, carpets and dry-clean-only clothes. We do not accept these." },
-  { group: "Care of your laundry", q: "Can I use my own detergent?", a: "Put it in a note and send it with your bag. Your Pro will use it where she can." },
+  { group: "Care of your laundry", q: "Can I use my own detergent?", a: "Include your detergent with your pickup. Your Laundry Pro will use it and return any leftover." },
   { group: "Pricing and payment", q: "How is the price worked out?", a: "By the dry weight of your clothes, rounded up to the next half kilo, with a minimum of 4 kg. Pickup and delivery are free." },
   { group: "Pricing and payment", q: "What do Wash + Fold and Wash + Iron cost?", a: "The current prices per kilo are shown on this page, for both next-day and Express. They are the same for everyone in your society." },
   { group: "Pricing and payment", q: "I do not know how much my laundry weighs. What do I enter?", a: "A rough guess is fine. A full bag is often around 5 to 8 kg. We weigh your dry clothes on a scale, show you a photo, and charge the real weight." },
