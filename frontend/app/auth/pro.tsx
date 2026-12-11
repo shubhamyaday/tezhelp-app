@@ -37,21 +37,28 @@ function IdPhoto({ id, label, hint, value, onChange }: { id: string; label: stri
   );
 }
 
-/** Earn from home: a neighbour signs up as a Laundry Pro with her address, map pin and ID. TezHelp approves her before she can take jobs. */
+const STEPS = ["Your details", "Your address", "ID check"];
+
+/** Earn from home, in three short steps: details and PIN, then address and map pin, then ID photos. TezHelp approves her before she can take jobs. */
 export default function ProSignup() {
   const { colors } = useTheme();
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { signIn } = useAuth();
+  const [step, setStep] = useState(0);
   const [f, setF] = useState({ name: "", mobile: "", upi: "" });
   const [addr, setAddr] = useState<Addr>(emptyAddr);
   const [docs, setDocs] = useState<Record<string, Photo | null>>({});
   const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const set = (k: string) => (v: string) => setF((p) => ({ ...p, [k]: v }));
-  const ok = f.name.trim().length >= 2 && f.mobile.replace(/\D/g, "").length >= 10 && addrOk(addr) && DOCS.every(([k]) => !!docs[k]) && pin.length === 4;
+  const ok1 = f.name.trim().length >= 2 && f.mobile.replace(/\D/g, "").length >= 10 && pin.length === 4 && pin2 === pin;
+  const ok2 = addrOk(addr);
+  const ok3 = DOCS.every(([k]) => !!docs[k]);
+  const go = (n: number) => { setError(""); setStep(n); };
   const submit = async () => {
     setError(""); setLoading(true);
     try {
@@ -69,27 +76,55 @@ export default function ProSignup() {
   };
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title="" />
+      <Header title="" onBack={step > 0 ? () => go(step - 1) : undefined} />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingBottom: insets.bottom + space.xl, maxWidth: 520, width: "100%", alignSelf: "center" }}>
-        <Logo size={48} />
-        <View style={{ gap: space.sm }}>
-          <T v="display" style={{ fontSize: 30 }}>{t("Earn from home")}</T>
-          <T color={colors.muted} style={{ fontSize: 17, lineHeight: 25 }}>{t("Wash and iron for your neighbours. You get jobs from your own pincode only. Money comes to your UPI every day.")}</T>
+        <Logo size={44} />
+        <View style={{ gap: 6 }} testID="pro-progress">
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            {STEPS.map((_, i) => <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= step ? colors.brandPrimary : colors.border }} />)}
+          </View>
+          <T v="caption" weight="bold" color={colors.muted}>{t("Step {n} of 3", { n: step + 1 })} · {t(STEPS[step])}</T>
         </View>
-        <T v="h3">{t("About you")}</T>
-        <Input label={t("Your name")} value={f.name} onChangeText={set("name")} testID="pro-name" />
-        <Input label={t("Mobile number")} value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" testID="pro-mobile" />
-        <T v="h3">{t("Your home address")}</T>
-        <AddressFields value={addr} onChange={setAddr} />
-        <T v="h3">{t("ID verification")}</T>
-        <T color={colors.muted}>{t("We need your Aadhaar (both sides) and PAN card (front). Only the TezHelp team can see these.")}</T>
-        {DOCS.map(([k, l, h]) => <IdPhoto key={k} id={k} label={l} hint={h} value={docs[k] ?? null} onChange={(p) => setDocs((d) => ({ ...d, [k]: p }))} />)}
-        <T v="h3">{t("Get paid")}</T>
-        <Input label={t("UPI ID (to get paid)")} value={f.upi} onChangeText={set("upi")} autoCapitalize="none" placeholder="name@upi" testID="pro-upi" />
-        <PinInput testID="pro-pin" label={t("Choose a 4-digit PIN")} value={pin} onChange={setPin} />
-        {error ? <T testID="pro-error" v="small" color={colors.error}>{error}</T> : null}
-        <Button testID="pro-submit" title={t("Apply")} loading={loading} disabled={!ok} onPress={submit} />
-        <T v="caption" color={colors.muted}>{t("TezHelp will check your details and ID, then approve you. You can start taking jobs after that.")}</T>
+
+        {step === 0 ? (
+          <>
+            <View style={{ gap: space.sm }}>
+              <T v="display" style={{ fontSize: 30 }}>{t("Earn from home")}</T>
+              <T color={colors.muted} style={{ fontSize: 17, lineHeight: 25 }}>{t("Wash and iron for your neighbours. You get jobs from your own pincode only. Money comes to your UPI every day.")}</T>
+            </View>
+            <Input label={t("Your name")} value={f.name} onChangeText={set("name")} testID="pro-name" />
+            <Input label={t("Mobile number")} value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" testID="pro-mobile" />
+            <Input label={t("UPI ID to get paid (optional for now)")} value={f.upi} onChangeText={set("upi")} autoCapitalize="none" placeholder="name@upi" testID="pro-upi" />
+            <PinInput testID="pro-pin" label={t("Choose a 4-digit PIN")} value={pin} onChange={setPin} />
+            <PinInput testID="pro-pin2" label={t("Type the PIN again")} value={pin2} onChange={setPin2} />
+            {pin.length === 4 && pin2.length === 4 && pin !== pin2 ? <T v="small" color={colors.error}>{t("The two PINs are different")}</T> : null}
+            <Button testID="pro-next-1" title={t("Next: your address")} disabled={!ok1} onPress={() => go(1)} />
+          </>
+        ) : null}
+
+        {step === 1 ? (
+          <>
+            <View style={{ gap: space.sm }}>
+              <T v="h1">{t("Where do you live?")}</T>
+              <T color={colors.muted}>{t("You will get orders from this pincode only. Customers never see your address.")}</T>
+            </View>
+            <AddressFields value={addr} onChange={setAddr} />
+            <Button testID="pro-next-2" title={t("Next: ID check")} disabled={!ok2} onPress={() => go(2)} />
+          </>
+        ) : null}
+
+        {step === 2 ? (
+          <>
+            <View style={{ gap: space.sm }}>
+              <T v="h1">{t("ID verification")}</T>
+              <T color={colors.muted}>{t("We need your Aadhaar (both sides) and PAN card (front). Only the TezHelp team can see these.")}</T>
+            </View>
+            {DOCS.map(([k, l, h]) => <IdPhoto key={k} id={k} label={l} hint={h} value={docs[k] ?? null} onChange={(p) => setDocs((d) => ({ ...d, [k]: p }))} />)}
+            {error ? <T testID="pro-error" v="small" color={colors.error}>{error}</T> : null}
+            <Button testID="pro-submit" title={t("Send for approval")} loading={loading} disabled={!ok3} onPress={submit} />
+            <T v="caption" color={colors.muted}>{t("TezHelp will check your details and ID, then approve you. You can start taking jobs after that.")}</T>
+          </>
+        ) : null}
       </KeyboardAwareScrollView>
     </View>
   );

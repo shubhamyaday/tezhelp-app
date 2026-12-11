@@ -26,7 +26,7 @@ export function JobsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void;
   const [busy, setBusy] = useState("");
   useEffect(() => { flushQueue().then((n) => { if (n) jobs.reload(); }); }, [tick]); // eslint-disable-line
 
-  if (me.status === "applied") return <Empty icon="clock" title={t("We are checking your details")} text={t("TezHelp will approve you soon. You will get a message here.")} />;
+  if (me.status === "applied") return <Empty icon="clock" title={t("Your application is with TezHelp")} text={t("We are checking your details and ID photos. Once you are approved you can go online and take jobs. You will get a message here.")} />;
   if (me.status === "suspended") return <Empty icon="ban" title={t("Your account is paused")} text={t("Please call TezHelp support.")} />;
 
   const toggle = async () => { try { await api("/laundry/pro/online", { body: { online: !me.online } }); reloadMe(); } catch (e: any) { toast(e.message, "error"); } };

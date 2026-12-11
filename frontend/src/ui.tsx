@@ -198,14 +198,14 @@ export function Badge({ status, label, testID }: { status?: string; label?: stri
   );
 }
 
-export function Header({ title, back = true, right, subtitle }: { title: string; back?: boolean; right?: React.ReactNode; subtitle?: string }) {
+export function Header({ title, back = true, right, subtitle, onBack }: { title: string; back?: boolean; right?: React.ReactNode; subtitle?: string; onBack?: () => void }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   return (
     <View style={{ paddingTop: insets.top + space.sm, paddingBottom: space.md, paddingHorizontal: space.lg, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.divider, flexDirection: "row", alignItems: "center", gap: space.md }}>
       {back ? (
-        <Pressable testID="header-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceTertiary }}>
+        <Pressable testID="header-back-button" onPress={() => (onBack ? onBack() : router.canGoBack() ? router.back() : router.replace("/"))} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceTertiary }}>
           <Icon name="chevron-left" size={22} color={colors.onSurface} />
         </Pressable>
       ) : null}
