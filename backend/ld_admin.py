@@ -1,7 +1,8 @@
 """TezHelp laundry admin: live ops, orders, dispatch, Pros, customers, areas, claims, money, prices. Prefix /api/laundry/admin. Every change is written to the audit log."""
 import asyncio
+import re
 from starlette.concurrency import run_in_threadpool
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -368,19 +369,105 @@ class ConfigIn(BaseModel):
     default_capacity_grams: Optional[int] = None
 
 
+def _clean_coupon(c: dict, seen: set) -> dict:
+    code = str(c.get("code", "")).strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{3,20}", code):
+        raise HTTPException(400, "A coupon code is 3 to 20 letters or numbers, no spaces")
+    if code in seen:
+        raise HTTPException(400, f"{code} is listed twice")
+    seen.add(code)
+    typ = c.get("type") or "flat"
+    if typ not in ("flat", "percent"):
+        raise HTTPException(400, "A coupon is either a flat amount or a percentage")
+    out = {"code": code, "type": typ, "active": bool(c.get("active", True)), "first_order_only": bool(c.get("first_order_only")), "public": bool(c.get("public")),
+           "per_user_limit": max(1, int(c.get("per_user_limit") or 1)), "note": str(c.get("note", ""))[:120]}
+    if typ == "flat":
+        if int(c.get("amount") or 0) <= 0:
+            raise HTTPException(400, f"{code}: enter the amount off")
+        out["amount"] = int(c["amount"])
+    else:
+        pct = float(c.get("percent") or 0)
+        if not 0 < pct <= 100:
+            raise HTTPException(400, f"{code}: the percentage must be between 1 and 100")
+        out["percent"] = pct
+        if c.get("max_discount"):
+            out["max_discount"] = int(c["max_discount"])
+    for k in ("usage_limit", "budget", "min_order"):
+        if c.get(k):
+            if int(c[k]) <= 0:
+                raise HTTPException(400, f"{code}: {k.replace('_', ' ')} must be above zero")
+            out[k] = int(c[k])
+    for k in ("starts_at", "expires_at"):
+        if c.get(k):
+            try:
+                datetime.fromisoformat(str(c[k])[:10])
+            except ValueError:
+                raise HTTPException(400, f"{code}: dates look like 2026-12-31")
+            out[k] = str(c[k])[:10]
+    if out.get("starts_at") and out.get("expires_at") and out["expires_at"] < out["starts_at"]:
+        raise HTTPException(400, f"{code}: the end date is before the start date")
+    if c.get("services"):
+        out["services"] = [x for x in c["services"] if x in SERVICES]
+    return out
+
+
 @admin_router.put("/config")
 async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     sets = {k: v for k, v in body.model_dump().items() if v is not None}
     if "prices" in sets:
+        clean = {}
         for sv in SERVICES:
             for sp in SPEEDS:
                 r = sets["prices"].get(sv, {}).get(sp)
-                if r is not None and (int(r.get("customer", 0)) <= 0 or int(r.get("pro", 0)) <= 0 or int(r["pro"]) >= int(r["customer"])):
-                    raise HTTPException(400, "Each price needs a customer rate above the Pro rate")
-    if sets:
-        await C._db().ld_config.update_one({"id": "global"}, {"$set": sets}, upsert=True)
+                if r is None:
+                    continue
+                cust = int(r.get("customer", 0))
+                if "commission_pct" in r:
+                    pct = float(r["commission_pct"])
+                else:   # an old-style fixed Pro rate: turn it into a percentage
+                    pct = round((cust - int(r.get("pro", 0))) * 100 / cust, 1) if cust else -1
+                if cust <= 0 or not 0 <= pct <= 90:
+                    raise HTTPException(400, "Each price needs a customer rate, and a TezHelp share between 0% and 90%")
+                clean.setdefault(sv, {})[sp] = {"customer": cust, "commission_pct": pct}
+        sets["prices"] = clean
+    if "coupons" in sets:
+        seen: set = set()
+        sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]
+    flat = {}
+    for k, v in sets.items():
+        if k == "prices":
+            for sv, d in v.items():
+                for sp, e in d.items():
+                    flat[f"prices.{sv}.{sp}"] = e
+        else:
+            flat[k] = v
+    if flat:
+        await C._db().ld_config.update_one({"id": "global"}, {"$set": flat}, upsert=True)
     await audit(admin, "config", "ld_config", "global", {"keys": list(sets)})
     return await get_config()
+
+
+@admin_router.get("/coupons")
+async def coupons(admin: dict = Depends(admin_only)):
+    """Every coupon with how much it has been used, what it has cost and why it is (or is not) live."""
+    cfg = await get_config()
+    out = []
+    for c in cfg["coupons"]:
+        st = await coupon_stats(c["code"])
+        customers = len(await C._db().ld_coupon_uses.distinct("customer_id", {"code": c["code"].upper(), "status": "used"}))
+        out.append({**c, "uses": st["uses"], "spent": st["spent"], "customers": customers, "state": coupon_state(c, st),
+                    "uses_left": max(0, int(c["usage_limit"]) - st["uses"]) if c.get("usage_limit") else None,
+                    "budget_left": max(0, int(c["budget"]) - st["spent"]) if c.get("budget") else None})
+    return out
+
+
+@admin_router.get("/coupons/{code}/uses")
+async def coupon_uses(code: str, admin: dict = Depends(admin_only)):
+    rows = []
+    async for u in C._db().ld_coupon_uses.find({"code": code.upper()}, {"_id": 0}).sort("at", -1).limit(300):
+        o = await C._db().ld_orders.find_one({"id": u["order_id"]}, {"_id": 0, "no": 1, "status": 1}) or {}
+        rows.append({**u, "order_no": o.get("no", ""), "order_status": o.get("status", "")})
+    return rows
 
 
 # ---------------------------------------------------------------- background loop

@@ -287,38 +287,151 @@ export function MoneySection({ tick }: { tick: number }) {
   );
 }
 
-// ---------------------------------------------------------------- A9 prices
+// ---------------------------------------------------------------- A9 prices and coupons
 const SV: [string, string][] = [["wash_fold", "Wash + Fold"], ["wash_iron", "Wash + Iron"]];
+const STATE: Record<string, [string, string]> = { active: ["Live", "#2F7D5B"], paused: ["Paused", "#6B5A6E"], scheduled: ["Starts later", "#B7791F"], expired: ["Expired", "#B42318"], used_up: ["All uses taken", "#B42318"], budget_used: ["Budget used up", "#B42318"] };
+const rs = (v: string) => Math.round(Number(v || 0) * 100);
+
 export function PricesSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const { data, reload } = usePoll<any>("/laundry/admin/config", [tick], 600);
   const [edit, setEdit] = useState<any>(null);
-  const [code, setCode] = useState({ code: "", amount: "" });
+  const [all, setAll] = useState("");
   if (!data) return <Loading />;
   const p = edit || data.prices;
-  const set = (sv: string, sp: string, who: string, v: string) => setEdit({ ...p, [sv]: { ...p[sv], [sp]: { ...p[sv][sp], [who]: Math.round(Number(v || 0) * 100) } } });
-  const save = async () => { try { await post("/config", { prices: p }, "PUT"); setEdit(null); toast("Prices saved"); reload(); } catch (e: any) { toast(e.message, "error"); } };
-  const addCoupon = async () => { try { await post("/config", { coupons: [...data.coupons, { code: code.code.toUpperCase(), amount: Math.round(Number(code.amount) * 100), first_order_only: false, active: true }] }, "PUT"); setCode({ code: "", amount: "" }); reload(); } catch (e: any) { toast(e.message, "error"); } };
+  const upd = (sv: string, sp: string, k: string, v: any) => setEdit({ ...p, [sv]: { ...p[sv], [sp]: { ...p[sv][sp], [k]: v } } });
+  const proOf = (e: any) => Math.floor((e.customer * (100 - Number(e.commission_pct || 0))) / 100 / 100 + 0.5) * 100;   // same rounding as the server
+  const save = async () => {
+    const out: any = {};
+    for (const [sv] of SV) for (const sp of ["next_day", "express"]) (out[sv] ||= {})[sp] = { customer: p[sv][sp].customer, commission_pct: Number(p[sv][sp].commission_pct) };
+    try { await post("/config", { prices: out }, "PUT"); setEdit(null); toast("Prices saved"); reload(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const applyAll = () => { const n = Number(all); if (!(n >= 0 && n <= 90)) return toast("Enter a % between 0 and 90", "error"); const q: any = {}; for (const [sv] of SV) { q[sv] = {}; for (const sp of ["next_day", "express"]) q[sv][sp] = { ...p[sv][sp], commission_pct: n }; } setEdit(q); };
   return (
     <View style={{ gap: space.md }}>
-      <T color={colors.muted}>Prices are per kg of dry weight, in rupees. Changes apply to new orders only.</T>
-      {SV.map(([sv, label]) => ["next_day", "express"].map((sp) => (
-        <Card key={sv + sp} style={{ gap: space.sm }}>
-          <T weight="bold">{label} · {sp === "next_day" ? "Next-day" : "Express"}</T>
-          <View style={{ flexDirection: "row", gap: space.md }}>
-            <View style={{ flex: 1 }}><Input label="Customer pays ₹/kg" keyboardType="numeric" value={String(p[sv][sp].customer / 100)} onChangeText={(v) => set(sv, sp, "customer", v)} testID={`price-${sv}-${sp}-customer`} /></View>
-            <View style={{ flex: 1 }}><Input label="Pro earns ₹/kg" keyboardType="numeric" value={String(p[sv][sp].pro / 100)} onChangeText={(v) => set(sv, sp, "pro", v)} /></View>
-          </View>
-        </Card>
-      )))}
-      {edit ? <Button testID="save-prices" title="Save prices" onPress={save} /> : null}
-      <T v="h2">Coupons</T>
-      {data.coupons.map((c: any) => <Card key={c.code} style={{ padding: space.md }}><T weight="bold">{c.code} · {rupees(c.amount)} off{c.first_order_only ? " · first order only" : ""}</T></Card>)}
-      <Card style={{ gap: space.sm }}>
-        <Input label="New code" value={code.code} onChangeText={(v) => setCode({ ...code, code: v })} autoCapitalize="characters" />
-        <Input label="Amount off (₹)" value={code.amount} onChangeText={(v) => setCode({ ...code, amount: v })} keyboardType="numeric" />
-        <Button small title="Add coupon" disabled={!code.code || !Number(code.amount)} onPress={addCoupon} />
+      <T v="h2">Prices and TezHelp's share</T>
+      <T color={colors.muted}>Set what the customer pays per kg and the % TezHelp keeps. The Pro earns the rest, rounded to the nearest rupee per kg. Changes apply to new orders only.</T>
+      <Card style={{ flexDirection: "row", gap: space.md, alignItems: "flex-end" }}>
+        <View style={{ flex: 1 }}><Input label="Use one TezHelp % for everything" keyboardType="numeric" value={all} onChangeText={setAll} placeholder="e.g. 40" testID="price-all-pct" /></View>
+        <Button small variant="secondary" title="Apply to all" onPress={applyAll} />
       </Card>
+      {SV.map(([sv, label]) => ["next_day", "express"].map((sp) => {
+        const e = p[sv][sp];
+        const pro = proOf(e);
+        return (
+          <Card key={sv + sp} style={{ gap: space.sm }}>
+            <T weight="bold">{label} · {sp === "next_day" ? "Next-day" : "Express"}</T>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <View style={{ flex: 1 }}><Input label="Customer pays ₹/kg" keyboardType="numeric" value={String(e.customer / 100)} onChangeText={(v) => upd(sv, sp, "customer", rs(v))} testID={`price-${sv}-${sp}-customer`} /></View>
+              <View style={{ flex: 1 }}><Input label="TezHelp keeps %" keyboardType="numeric" value={String(e.commission_pct)} onChangeText={(v) => upd(sv, sp, "commission_pct", v)} testID={`price-${sv}-${sp}-pct`} /></View>
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <T color={colors.success} weight="bold">Pro earns {rupees(pro)} / kg</T>
+              <T color={colors.brandPrimary} weight="bold">TezHelp keeps {rupees(e.customer - pro)} / kg</T>
+            </View>
+          </Card>
+        );
+      }))}
+      {edit ? <View style={{ flexDirection: "row", gap: space.md }}><View style={{ flex: 1 }}><Button testID="save-prices" title="Save prices" onPress={save} /></View><Button variant="outline" title="Discard" onPress={() => setEdit(null)} /></View> : null}
+      <CouponsSection tick={tick} />
+    </View>
+  );
+}
+
+const blank = { code: "", type: "flat", amount: "", percent: "", max_discount: "", usage_limit: "", per_user_limit: "1", budget: "", min_order: "", starts_at: "", expires_at: "", first_order_only: false, public: false, note: "" };
+
+function CouponsSection({ tick }: { tick: number }) {
+  const { colors } = useTheme();
+  const { data, reload } = usePoll<any[]>("/laundry/admin/coupons", [tick], 30);
+  const cfg = usePoll<any>("/laundry/admin/config", [tick], 600);
+  const [form, setForm] = useState<any>(null);
+  const [uses, setUses] = useState<{ code: string; rows: any[] } | null>(null);
+  if (!data || !cfg.data) return <Loading />;
+  const f = (k: string) => (v: any) => setForm({ ...form, [k]: v });
+  const toApi = (c: any) => ({
+    code: c.code.trim().toUpperCase(), type: c.type, active: c.active ?? true, first_order_only: c.first_order_only, public: c.public, note: c.note,
+    per_user_limit: Number(c.per_user_limit || 1),
+    ...(c.type === "flat" ? { amount: rs(c.amount) } : { percent: Number(c.percent), ...(c.max_discount ? { max_discount: rs(c.max_discount) } : {}) }),
+    ...(c.usage_limit ? { usage_limit: Number(c.usage_limit) } : {}), ...(c.budget ? { budget: rs(c.budget) } : {}), ...(c.min_order ? { min_order: rs(c.min_order) } : {}),
+    ...(c.starts_at ? { starts_at: c.starts_at } : {}), ...(c.expires_at ? { expires_at: c.expires_at } : {}),
+  });
+  const stored = (cfg.data.coupons || []) as any[];
+  const saveAll = async (list: any[], msg: string) => { try { await post("/config", { coupons: list }, "PUT"); toast(msg); setForm(null); reload(); cfg.reload(); } catch (e: any) { toast(e.message, "error"); } };
+  const create = () => saveAll([...stored, toApi(form)], "Coupon added");
+  const toggle = (c: any) => saveAll(stored.map((x) => (x.code === c.code ? { ...x, active: !(x.active ?? true) } : x)), c.active === false ? "Coupon resumed" : "Coupon paused");
+  const show = async (code: string) => { try { setUses({ code, rows: await api(`/laundry/admin/coupons/${code}/uses`) }); } catch (e: any) { toast(e.message, "error"); } };
+  const ok = form && /^[A-Za-z0-9]{3,20}$/.test(form.code.trim()) && (form.type === "flat" ? Number(form.amount) > 0 : Number(form.percent) > 0 && Number(form.percent) <= 100);
+  return (
+    <View style={{ gap: space.md }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <T v="h2">Coupons</T>
+        <Button small testID="new-coupon" title="New coupon" onPress={() => setForm({ ...blank })} />
+      </View>
+      <T color={colors.muted}>Each coupon stops by itself when its limit is reached. A cancelled order gives its coupon use and money back.</T>
+      {!data.length ? <Empty icon="ticket" title="No coupons" /> : null}
+      {data.map((c) => {
+        const [label, tone] = STATE[c.state] || [c.state, colors.muted];
+        return (
+          <Card key={c.code} testID={`coupon-${c.code}`} style={{ gap: space.sm }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <T weight="extrabold" style={{ fontSize: 18 }}>{c.code}</T><Pill text={label} color={tone} />
+            </View>
+            <T weight="bold">{c.type === "percent" ? `${c.percent}% off${c.max_discount ? `, up to ${rupees(c.max_discount)}` : ""}` : `${rupees(c.amount)} off`}{c.first_order_only ? " · first order only" : ""}{c.min_order ? ` · min ${rupees(c.min_order)}` : ""}</T>
+            <T v="caption" color={colors.muted}>
+              {c.usage_limit ? `${c.uses} of ${c.usage_limit} uses` : `${c.uses} ${c.uses === 1 ? "use" : "uses"}`} · {c.customers} {c.customers === 1 ? "customer" : "customers"} · {rupees(c.spent)} given{c.budget ? ` of ${rupees(c.budget)}` : ""} · {c.per_user_limit || 1} per customer
+            </T>
+            {c.starts_at || c.expires_at ? <T v="caption" color={colors.muted}>{c.starts_at ? `From ${c.starts_at}` : ""}{c.starts_at && c.expires_at ? " " : ""}{c.expires_at ? `Until ${c.expires_at}` : ""}</T> : null}
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              <Button small variant="secondary" testID={`uses-${c.code}`} title="Who used it" onPress={() => show(c.code)} />
+              <Button small variant="outline" testID={`toggle-${c.code}`} title={c.active === false ? "Resume" : "Pause"} onPress={() => toggle(c)} />
+            </View>
+          </Card>
+        );
+      })}
+      <Sheet visible={!!form} onClose={() => setForm(null)} title="New coupon" testID="coupon-sheet">
+        {form ? (
+          <View style={{ gap: space.md }}>
+            <Input label="Code (letters and numbers)" value={form.code} onChangeText={f("code")} autoCapitalize="characters" testID="cp-code" />
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Chip label="Flat ₹ off" selected={form.type === "flat"} onPress={() => f("type")("flat")} testID="cp-type-flat" />
+              <Chip label="% off" selected={form.type === "percent"} onPress={() => f("type")("percent")} testID="cp-type-percent" />
+            </View>
+            {form.type === "flat" ? <Input label="Amount off (₹)" value={form.amount} onChangeText={f("amount")} keyboardType="numeric" testID="cp-amount" /> : (
+              <View style={{ flexDirection: "row", gap: space.md }}>
+                <View style={{ flex: 1 }}><Input label="Percent off" value={form.percent} onChangeText={f("percent")} keyboardType="numeric" testID="cp-percent" /></View>
+                <View style={{ flex: 1 }}><Input label="Up to ₹ (optional)" value={form.max_discount} onChangeText={f("max_discount")} keyboardType="numeric" testID="cp-max" /></View>
+              </View>
+            )}
+            <T v="label" color={colors.muted}>LIMITS (leave blank for no limit)</T>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <View style={{ flex: 1 }}><Input label="Total uses" value={form.usage_limit} onChangeText={f("usage_limit")} keyboardType="numeric" testID="cp-limit" /></View>
+              <View style={{ flex: 1 }}><Input label="Uses per customer" value={form.per_user_limit} onChangeText={f("per_user_limit")} keyboardType="numeric" testID="cp-user-limit" /></View>
+            </View>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <View style={{ flex: 1 }}><Input label="Total budget ₹" value={form.budget} onChangeText={f("budget")} keyboardType="numeric" testID="cp-budget" /></View>
+              <View style={{ flex: 1 }}><Input label="Minimum order ₹" value={form.min_order} onChangeText={f("min_order")} keyboardType="numeric" testID="cp-min" /></View>
+            </View>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <View style={{ flex: 1 }}><Input label="Starts (YYYY-MM-DD)" value={form.starts_at} onChangeText={f("starts_at")} placeholder="2026-12-15" testID="cp-start" /></View>
+              <View style={{ flex: 1 }}><Input label="Ends (YYYY-MM-DD)" value={form.expires_at} onChangeText={f("expires_at")} placeholder="2026-12-31" testID="cp-end" /></View>
+            </View>
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              <Chip label="First order only" selected={form.first_order_only} onPress={() => f("first_order_only")(!form.first_order_only)} testID="cp-first" />
+              <Chip label="Show code to customers" selected={form.public} onPress={() => f("public")(!form.public)} testID="cp-public" />
+            </View>
+            <Input label="Note for the team (optional)" value={form.note} onChangeText={f("note")} testID="cp-note" />
+            <Button testID="cp-save" title="Add coupon" disabled={!ok} onPress={create} />
+          </View>
+        ) : null}
+      </Sheet>
+      <Sheet visible={!!uses} onClose={() => setUses(null)} title={uses ? `${uses.code}: who used it` : ""} testID="uses-sheet">
+        {uses ? (uses.rows.length ? uses.rows.map((u) => (
+          <View key={u.id} style={{ paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{u.order_no} · {u.customer_name}</T><T weight="bold" color={u.status === "used" ? colors.brandPrimary : colors.muted}>{rupees(u.discount)}</T></View>
+            <T v="caption" color={colors.muted}>{u.customer_mobile} · {istTime(u.at)} · {u.status === "used" ? "Used" : "Order cancelled, given back"}</T>
+          </View>
+        )) : <T color={colors.muted}>Nobody has used this code yet.</T>) : null}
+      </Sheet>
     </View>
   );
 }

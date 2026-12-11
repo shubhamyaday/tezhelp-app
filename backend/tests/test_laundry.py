@@ -490,3 +490,95 @@ def test_invoice_pdf():
         assert r.body[:4] == b"%PDF"
     import asyncio
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- commission % and coupon limits
+def test_admin_sets_commission_percent_and_pro_rate_follows():
+    async def go():
+        d = await setup()
+        cfg = await C.get_config()
+        assert cfg["prices"]["wash_fold"]["next_day"]["pro"] == 3500                    # 49% of Rs 69 -> Rs 35, as before
+        out = await AD.put_cfg(AD.ConfigIn(prices={"wash_fold": {"next_day": {"customer": 8000, "commission_pct": 30}}}), ADMIN)
+        e = out["prices"]["wash_fold"]["next_day"]
+        assert e["customer"] == 8000 and e["pro"] == 5600 and e["tezhelp"] == 2400      # Pro gets 70%
+        assert out["prices"]["wash_iron"]["next_day"]["pro"] == 6500                    # the rest is untouched
+        for bad in (95, -1):
+            with pytest.raises(HTTPException):
+                await AD.put_cfg(AD.ConfigIn(prices={"wash_fold": {"next_day": {"customer": 8000, "commission_pct": bad}}}), ADMIN)
+        # a price saved the old way (a fixed Pro rate) keeps meaning the same thing
+        await d.ld_config.update_one({"id": "global"}, {"$set": {"prices.wash_iron.express": {"customer": 15000, "pro": 9000}}}, upsert=True)
+        e2 = (await C.get_config())["prices"]["wash_iron"]["express"]
+        assert e2["pro"] == 9000 and e2["commission_pct"] == 40.0
+        # the Pro's pay on a real order follows the new %
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        await book(cust, kg=5000)
+        assert (await P.offers(pro))[0]["earning"] == 5 * 5600
+    import asyncio
+    asyncio.run(go())
+
+
+def test_coupon_limits_tracking_and_release_on_cancel():
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(coupons=[
+            {"code": "TEN", "type": "percent", "percent": 10, "max_discount": 5000, "usage_limit": 2, "per_user_limit": 1, "active": True},
+            {"code": "BIG", "type": "flat", "amount": 5000, "budget": 7000, "min_order": 30000, "per_user_limit": 3, "active": True},
+            {"code": "OLD", "type": "flat", "amount": 1000, "expires_at": "2026-12-01", "active": True},
+            {"code": "SOON", "type": "flat", "amount": 1000, "starts_at": "2027-01-01", "active": True}]), ADMIN)
+        c1, c2, c3 = await make_customer(d, "9811111111"), await make_customer(d, "9811111112"), await make_customer(d, "9811111113")
+        o1 = await book(c1, kg=10000, code="TEN")                                   # Rs 690 bill: 10% = 6900 capped at 5000
+        assert o1["quote"]["discount"] == 5000
+        with pytest.raises(HTTPException) as e:
+            await book(c1, kg=5000, code="TEN")                                      # one use per customer
+        assert "already used" in e.value.detail
+        o2 = await book(c2, kg=5000, code="TEN")
+        assert o2["quote"]["discount"] == 3450                                       # 10% of Rs 345
+        with pytest.raises(HTTPException) as e:
+            await book(c3, kg=5000, code="TEN")                                      # limit of 2 uses reached
+        assert "fully used" in e.value.detail
+        for code, why in (("OLD", "expired"), ("SOON", "not live")):
+            with pytest.raises(HTTPException) as e:
+                await book(c3, kg=5000, code=code)
+            assert why in e.value.detail
+        with pytest.raises(HTTPException) as e:
+            await book(c3, kg=4000, code="BIG")                                      # Rs 276 is under the minimum order
+        assert "at least" in e.value.detail
+        b1 = await book(c3, kg=10000, code="BIG")                                    # Rs 690: takes 5000 of the 7000 budget
+        assert b1["quote"]["discount"] == 5000
+        b2 = await book(c2, kg=10000, code="BIG")                                    # only 2000 of the budget is left, so that is all it gives
+        assert b2["quote"]["discount"] == 2000
+    import asyncio
+    asyncio.run(go())
+
+
+def test_coupon_budget_cap_and_admin_tracking():
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "BIG", "type": "flat", "amount": 5000, "budget": 7000, "per_user_limit": 3, "active": True, "usage_limit": 5}]), ADMIN)
+        c1, c2 = await make_customer(d, "9811111111"), await make_customer(d, "9811111112")
+        a = await book(c1, kg=10000, code="BIG")
+        assert a["quote"]["discount"] == 5000
+        b = await book(c2, kg=10000, code="BIG")
+        assert b["quote"]["discount"] == 2000                                        # only 2000 of the budget was left
+        with pytest.raises(HTTPException) as e:
+            await book(c1, kg=10000, code="BIG")
+        assert "fully used" in e.value.detail
+        row = next(c for c in await AD.coupons(ADMIN) if c["code"] == "BIG")
+        assert row["uses"] == 2 and row["spent"] == 7000 and row["customers"] == 2 and row["state"] == "budget_used" and row["budget_left"] == 0 and row["uses_left"] == 3
+        uses = await AD.coupon_uses("big", ADMIN)
+        assert {u["order_no"] for u in uses} == {a["no"], b["no"]} and all(u["status"] == "used" for u in uses)
+        # cancelling gives the use and the money back
+        raw = await d.ld_orders.find_one({"id": a["id"]}, {"_id": 0})
+        await O.cancel_order(raw, c1, "changed my mind")
+        row = next(c for c in await AD.coupons(ADMIN) if c["code"] == "BIG")
+        assert row["uses"] == 1 and row["spent"] == 2000 and row["state"] == "active"
+        assert any(u["status"] == "released" for u in await AD.coupon_uses("BIG", ADMIN))
+        # bad definitions are refused
+        for bad in ({"code": "x y", "amount": 1}, {"code": "ZERO", "type": "flat", "amount": 0}, {"code": "PCT", "type": "percent", "percent": 150}, {"code": "BACK", "amount": 100, "starts_at": "2027-02-01", "expires_at": "2027-01-01"}):
+            with pytest.raises(HTTPException):
+                await AD.put_cfg(AD.ConfigIn(coupons=[bad]), ADMIN)
+    import asyncio
+    asyncio.run(go())

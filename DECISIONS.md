@@ -23,3 +23,8 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - **Admin assignment lists only approved Pros in the order's pincode**, each marked available or with the reason not (offline, on holiday, cannot iron or do express yet, no capacity). Assigning a Pro from another pincode is rejected by the API.
 - **Pro ID check:** Aadhaar front, Aadhaar back and PAN front, taken with the camera or chosen from the gallery. Stored as private uploads (the public file URL returns 404). Only admins can open them, through an audit-logged endpoint. Approval is blocked until all three exist. This is a manual check of the photos; there is no automated Aadhaar/PAN verification.
 - Removed the seeded societies (`ld_seed.py`) and the complexes admin screens.
+
+## Pricing by TezHelp's share, and coupon limits (Dec 2026)
+- **Admin sets the customer price per kg and the % TezHelp keeps.** The Pro rate is worked out from it and rounded to the nearest rupee per kg (for example 49% of Rs 69 gives the Pro Rs 35). Prices saved the old way (a fixed Pro rate) are converted to a % on read, so nothing changes in what Pros earn. Changes apply to new orders only.
+- **Coupons** can be a flat amount or a % (with a maximum), with limits on total uses, uses per customer, total budget, minimum order, start and end dates, and first order only. Each use is recorded in `ld_coupon_uses`. The use is taken before the payment hold and the limits are checked again right after, so two people cannot both take the last use. A cancelled order releases its use and its money. A % coupon follows the real weight at weigh-in; a coupon with a budget never grows past what was reserved at booking.
+- Codes are shown to customers only if marked "Show code to customers".

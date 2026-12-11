@@ -70,7 +70,7 @@ async def waitlist(body: WaitIn, request: Request):
 async def prices():
     cfg = await get_config()
     return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"],
-            "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("active", True)]}
+            "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
 @orders_router.get("/slots")
@@ -145,7 +145,8 @@ async def _quote(user: dict, b: QuoteIn) -> dict:
     cfg = await get_config()
     first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
     credits = await credit_balance(user["id"]) if b.use_credits else 0
-    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, credits=credits)
+    stats = await coupon_stats(b.code, user["id"]) if (b.code or "").strip() else None
+    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, credits=credits, cstats=stats)
 
 
 @orders_router.post("/quote")
@@ -174,8 +175,11 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     q = await _quote(user, body)
     oid = uid()
+    use_id = await redeem_coupon(cfg, q, oid, user) if q["coupon"] else None
     pay = await gateway().hold(oid, q["hold"]) if q["hold"] else {"ok": True, "ref": ""}
     if not pay["ok"]:
+        if use_id:
+            await db.ld_coupon_uses.delete_one({"id": use_id})
         raise HTTPException(402, "Payment failed. Try another method.")
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": user["id"], "customer_name": user["name"], "customer_mobile": user["mobile"],
@@ -245,8 +249,24 @@ async def cancel(oid: str, user: dict = Depends(customer_only)):
     return await order_view(await C._db().ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
 
 
+async def redeem_coupon(cfg: dict, q: dict, oid: str, user: dict) -> str:
+    """Record the use before taking payment, then check the limits again so two orders at the same moment cannot both take the last use."""
+    db = C._db()
+    c = coupon_by_code(cfg, q["coupon"]) or {}
+    use = {"id": uid(), "code": q["coupon"], "order_id": oid, "customer_id": user["id"], "customer_name": user["name"], "customer_mobile": user["mobile"],
+           "discount": q["discount"], "at": iso(now()), "status": "used"}
+    await db.ld_coupon_uses.insert_one(dict(use))
+    st = await coupon_stats(q["coupon"], user["id"])
+    over = (c.get("usage_limit") and st["uses"] > int(c["usage_limit"])) or st["user_uses"] > int(c.get("per_user_limit") or 1) or (c.get("budget") and st["spent"] > int(c["budget"]))
+    if over:
+        await db.ld_coupon_uses.delete_one({"id": use["id"]})
+        raise HTTPException(400, "That code has just been fully used")
+    return use["id"]
+
+
 async def cancel_order(o: dict, actor: dict, note: str):
     db = C._db()
+    await db.ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"status": "released", "released_at": iso(now())}})
     if o.get("hold"):
         await gateway().release(o["id"], o["hold"])
     await db.ld_offers.update_many({"order_id": o["id"], "status": "pending"}, {"$set": {"status": "cancelled"}})

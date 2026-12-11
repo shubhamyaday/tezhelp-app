@@ -54,11 +54,12 @@ DEFAULT_CONFIG = {
     "city": "Gurugram",
     # paise per kg of dry weight
     "prices": {
-        "wash_fold": {"next_day": {"customer": 6900, "pro": 3500}, "express": {"customer": 9900, "pro": 4500}},
-        "wash_iron": {"next_day": {"customer": 10900, "pro": 6500}, "express": {"customer": 14900, "pro": 7500}},
+        # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
+        "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
+        "wash_iron": {"next_day": {"customer": 10900, "commission_pct": 40}, "express": {"customer": 14900, "commission_pct": 50}},
     },
     "min_grams": 4000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
-    "coupons": [{"code": "FIRSTWASH", "amount": 10000, "first_order_only": True, "active": True}],
+    "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},
     "cutoff": {"next_day": "20:00", "express": "11:00"},          # next_day: last time to book a next-morning slot; express: last time to book same-day
@@ -75,8 +76,23 @@ DEFAULT_CONFIG = {
 }
 
 
+def pro_rate(customer: int, pct: float) -> int:
+    """What a Pro earns per kg: the customer rate less TezHelp's commission, to the nearest rupee."""
+    return int(math.floor(customer * (100 - pct) / 100 / 100 + 0.5)) * 100
+
+
+def _commission_from_rate(customer: int, pro: int) -> float:
+    return round((customer - pro) * 100 / customer, 1) if customer else 0.0
+
+
 async def get_config() -> dict:
     doc = await _db().ld_config.find_one({"id": "global"}, {"_id": 0}) or {}
+    # prices saved before commission % existed carry a fixed Pro rate: turn it into a % so it still means the same
+    for sv in (doc.get("prices") or {}).values():
+        for e in (sv or {}).values():
+            if isinstance(e, dict) and "commission_pct" not in e and e.get("customer") and e.get("pro"):
+                e["commission_pct"] = _commission_from_rate(int(e["customer"]), int(e["pro"]))
+                e.pop("pro", None)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
 
     def merge(a, b):
@@ -86,6 +102,10 @@ async def get_config() -> dict:
             else:
                 a[k] = v
     merge(cfg, doc)
+    for sv in cfg["prices"].values():
+        for e in sv.values():
+            e["pro"] = pro_rate(int(e["customer"]), float(e["commission_pct"]))
+            e["tezhelp"] = int(e["customer"]) - e["pro"]
     return cfg
 
 
@@ -98,7 +118,10 @@ def billable_grams(grams: int, cfg: dict) -> int:
 
 def kg_price(cfg: dict, service: str, speed: str) -> dict:
     try:
-        return cfg["prices"][service][speed]
+        e = cfg["prices"][service][speed]
+        if "pro" not in e:          # a config used straight from the defaults, without get_config()
+            e = {**e, "pro": pro_rate(int(e["customer"]), float(e["commission_pct"]))}
+        return e
     except KeyError:
         raise HTTPException(400, "That service is not available")
 
@@ -111,7 +134,72 @@ def ceil_to(v: float, step: int) -> int:
     return int(math.ceil(v / step) * step)
 
 
-def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", credits: int = 0) -> dict:
+def coupon_by_code(cfg: dict, code: str) -> Optional[dict]:
+    code = (code or "").strip().upper()
+    return next((c for c in cfg["coupons"] if c["code"].upper() == code), None) if code else None
+
+
+def coupon_discount(c: dict, subtotal: int) -> int:
+    """How much a coupon takes off a given bill, before the budget cap."""
+    if c.get("type") == "percent":
+        d = int(subtotal * float(c.get("percent", 0)) / 100)
+        if c.get("max_discount"):
+            d = min(d, int(c["max_discount"]))
+    else:
+        d = int(c.get("amount", 0))
+    return max(0, min(d, subtotal))
+
+
+def coupon_state(c: dict, stats: dict, at: Optional[datetime] = None) -> str:
+    """active | paused | scheduled | expired | used_up | budget_used. The reason a code cannot be used right now."""
+    at = ist(at or now())
+    if not c.get("active", True):
+        return "paused"
+    if c.get("starts_at") and at.date() < datetime.fromisoformat(c["starts_at"]).date():
+        return "scheduled"
+    if c.get("expires_at") and at.date() > datetime.fromisoformat(c["expires_at"]).date():
+        return "expired"
+    if c.get("usage_limit") and stats.get("uses", 0) >= int(c["usage_limit"]):
+        return "used_up"
+    if c.get("budget") and stats.get("spent", 0) >= int(c["budget"]):
+        return "budget_used"
+    return "active"
+
+
+COUPON_WHY = {"paused": "That code is not valid", "scheduled": "That code is not live yet", "expired": "That code has expired",
+              "used_up": "That code has been fully used", "budget_used": "That code has been fully used"}
+
+
+def check_coupon(c: dict, subtotal: int, service: str, first_order: bool, stats: dict, at: Optional[datetime] = None) -> int:
+    """The discount this code gives on this bill, or an error saying why not. `stats` = {uses, user_uses, spent}."""
+    st = coupon_state(c, stats, at)
+    if st != "active":
+        raise HTTPException(400, COUPON_WHY[st])
+    if c.get("first_order_only") and not first_order:
+        raise HTTPException(400, "That code is only for your first order")
+    if c.get("services") and service not in c["services"]:
+        raise HTTPException(400, "That code does not work for this service")
+    if c.get("min_order") and subtotal < int(c["min_order"]):
+        raise HTTPException(400, f"That code needs an order of at least Rs {int(c['min_order']) // 100}")
+    if stats.get("user_uses", 0) >= int(c.get("per_user_limit") or 1):
+        raise HTTPException(400, "You have already used that code")
+    d = coupon_discount(c, subtotal)
+    if c.get("budget"):
+        d = min(d, max(0, int(c["budget"]) - stats.get("spent", 0)))
+    return d
+
+
+async def coupon_stats(code: str, user_id: Optional[str] = None) -> dict:
+    """How much a code has been used: redemptions, this customer's redemptions and the money given away. Cancelled orders do not count."""
+    uses, spent, mine = 0, 0, 0
+    async for u in _db().ld_coupon_uses.find({"code": code.upper(), "status": "used"}, {"_id": 0, "discount": 1, "customer_id": 1}):
+        uses += 1
+        spent += int(u.get("discount", 0))
+        mine += 1 if user_id and u.get("customer_id") == user_id else 0
+    return {"uses": uses, "user_uses": mine, "spent": spent}
+
+
+def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", credits: int = 0, cstats: Optional[dict] = None, at: Optional[datetime] = None) -> dict:
     if service not in SERVICES or speed not in SPEEDS:
         raise HTTPException(400, "Choose a service and a speed")
     if grams < 1 or grams > cfg["max_grams"]:
@@ -122,12 +210,10 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     discount, applied = 0, ""
     code = (code or "").strip().upper()
     if code:
-        c = next((c for c in cfg["coupons"] if c["code"].upper() == code and c.get("active", True)), None)
+        c = coupon_by_code(cfg, code)
         if not c:
             raise HTTPException(400, "That code is not valid")
-        if c.get("first_order_only") and not first_order:
-            raise HTTPException(400, "That code is only for your first order")
-        discount, applied = min(c["amount"], subtotal), c["code"].upper()
+        discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
     after = subtotal - discount
     credits_used = max(0, min(credits, after))
     payable = after - credits_used

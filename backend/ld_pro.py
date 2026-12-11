@@ -224,7 +224,12 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg)})
         q = quote(cfg, cur["service"], cur["speed"], grams)
         base = cur["quote"]
+        cpn = coupon_by_code(cfg, base.get("coupon", ""))
         disc = min(base.get("discount", 0), q["subtotal"])
+        if cpn and cpn.get("type") == "percent":          # a percentage follows the real weight; a budget-limited code never grows past what was reserved at booking
+            disc = min(coupon_discount(cpn, q["subtotal"]), base.get("discount", 0) if cpn.get("budget") else q["subtotal"])
+        if base.get("coupon"):
+            await C._db().ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"discount": disc}})
         cred = min(base.get("credits_used", 0), q["subtotal"] - disc)
         final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "credits_used": cred, "payable": q["subtotal"] - disc - cred, "est_grams": grams}
         sets["final"] = final
