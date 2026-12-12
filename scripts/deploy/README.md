@@ -21,3 +21,6 @@ Without the secrets the web build is still published to `web-build`; pull it by 
 The backend is only deployed when the secrets are set; otherwise run `bash ~/tezhelp-app/scripts/deploy/backend.sh`.
 
 The web folder on the server (`/var/www/tezhelp-app`) must be a clone of the `web-build` branch, as it is today.
+
+## Switching on real payments (Razorpay)
+On the server: `cd ~/tezhelp-app && git pull origin migration-prep && bash scripts/deploy/set_razorpay.sh`. It asks for the Live Key ID, Key Secret and a webhook secret (typing hidden), tests the key with Razorpay, saves them in `backend/.env` (a dated backup is kept) and restarts the backend. Then add the webhook in the Razorpay dashboard.
