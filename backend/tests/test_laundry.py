@@ -582,3 +582,63 @@ def test_coupon_budget_cap_and_admin_tracking():
                 await AD.put_cfg(AD.ConfigIn(coupons=[bad]), ADMIN)
     import asyncio
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- revenue and analytics reports
+import ld_reports as R
+
+
+async def deliver(d, cust, pro, kg=5200, code=""):
+    o = await book(cust, kg=5000, code=code)
+    off = (await P.offers(pro))[0]
+    await P.accept(off["id"], pro)
+    raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    await P.do_step(raw, pro, "collect", photo="/f/b.jpg")
+    for s in ("sort", "wash", "dry", "fold"):
+        await P.do_step(raw, pro, s)
+    await P.do_step(raw, pro, "weigh", grams=kg, photo="/f/s.jpg")
+    await P.do_step(raw, pro, "out")
+    otp = (await d.ld_orders.find_one({"id": o["id"]}))["otp"]
+    await P.do_step(raw, pro, "deliver", otp=otp)
+    return o
+
+
+def test_revenue_split_matches_ledger_and_analytics():
+    async def go():
+        d = await setup()
+        R.C.now = C.now
+        cust, cust2 = await make_customer(d), await make_customer(d, "9811111112")
+        pro = await make_pro(d)
+        o = await deliver(d, cust, pro, 5200, "FIRSTWASH")
+        await O.tip(o["id"], O.TipIn(amount=5000), cust)
+        await O.rate(o["id"], O.RateIn(stars=5), cust)
+        c = await book(cust2)                                                         # a second order that is then cancelled
+        await O.cancel(c["id"], cust2)
+        rev = await R.revenue(30, ADMIN)
+        t = rev["totals"]
+        billed, pro_share = C.amount_for(5500, 6900), C.amount_for(5500, 3500)
+        assert t["orders"] == 1 and t["billed"] == billed and t["pro_share"] == pro_share
+        assert t["tezhelp_commission"] == billed - pro_share and t["discounts"] == 10000
+        assert t["tezhelp_net"] == billed - pro_share - 10000 and t["tips"] == 5000
+        assert t["customer_paid"] == billed - 10000 and t["take_rate"] == round((billed - pro_share) * 100 / billed, 1)
+        assert rev["owed_to_pros"] == pro_share + 5000
+        assert sum(r["billed"] for r in rev["by_day"]) == billed and len(rev["by_day"]) == 30
+        row = rev["by_service"][0]
+        assert row["key"] == "wash_fold|next_day" and row["tezhelp"] == billed - pro_share and row["kg"] == 5.2
+        assert rev["by_pincode"][0]["key"] == PIN and rev["top_pros"][0]["name"] == "Sunita" and rev["top_pros"][0]["pro_share"] == pro_share
+        assert rev["previous"]["billed"] == 0
+        # all time, and an empty period
+        assert (await R.revenue(0, ADMIN))["totals"]["billed"] == billed
+        # costs reduce TezHelp's net: a goodwill credit and a refund
+        await AD.credit(o["id"], AD.MoneyIn(amount=2000, note="sorry"), ADMIN)
+        t2 = (await R.revenue(30, ADMIN))["totals"]
+        assert t2["credits_given"] == 2000 and t2["tezhelp_net"] == t["tezhelp_net"] - 2000
+        a = await R.analytics(30, ADMIN)
+        assert a["orders"]["created"] == 2 and a["orders"]["delivered"] == 1 and a["orders"]["cancelled"] == 1 and a["orders"]["cancel_rate"] == 50.0
+        assert a["quality"]["avg_rating"] == 5 and a["quality"]["on_time_rate"] == 100.0
+        assert a["customers"]["ordering"] == 1 and a["customers"]["repeat"] == 0
+        assert a["pros"]["active"] == 1 and a["coupons"]["codes"][0]["code"] == "FIRSTWASH" and a["coupons"]["discount"] == 10000
+        assert a["areas"][0]["pincode"] == PIN and a["areas"][0]["pros"] == 1
+        assert sum(s["delivered"] for s in a["series"]) == 1
+    import asyncio
+    asyncio.run(go())

@@ -1,0 +1,244 @@
+"""TezHelp laundry admin reports: revenue split (TezHelp share vs Pro share), business overview and analytics. Prefix /api/laundry/admin.
+
+The money numbers come from the double-entry ledger, so they always agree with the Money screen. Breakdowns by service, area and Pro join the
+ledger rows to their orders. A period is the last N days in India time (days=0 means all time); the overview also compares with the N days before."""
+from collections import defaultdict
+from datetime import timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends
+
+try:
+    from backend.ld_core import *  # noqa
+    from backend import ld_core as C
+    from backend.partners import admin_only
+except ModuleNotFoundError:
+    from ld_core import *  # noqa
+    import ld_core as C
+    from partners import admin_only
+
+reports_router = APIRouter(prefix="/api/laundry/admin")
+DONE = ("delivered", "closed", "claim_open")
+
+
+def window(days: int, shift: int = 0):
+    """(start, end) as UTC datetimes for the last `days` India-time days, ending today. `shift` moves it back by whole periods. days=0: all time."""
+    today = ist(now()).date()
+    if days <= 0:
+        return (None, None) if not shift else (None, None)
+    end_day = today - timedelta(days=days * shift)
+    start = at_ist(end_day - timedelta(days=days - 1), "00:00")
+    end = at_ist(end_day + timedelta(days=1), "00:00")
+    return start, end
+
+
+def _in(t: Optional[str], start, end) -> bool:
+    if not t:
+        return False
+    d = parse(t)
+    return (start is None or d >= start) and (end is None or d < end)
+
+
+def _day(t: str) -> str:
+    return ist(parse(t)).date().isoformat()
+
+
+async def revenue_totals(start, end) -> dict:
+    """Money for one period from the ledger: what was billed, who got what, and what TezHelp spent on offers."""
+    db = C._db()
+    q: dict = {}
+    if start is not None:
+        q["at"] = {"$gte": iso(start), "$lt": iso(end)}
+    billed = pro = disc = 0
+    credits = refunds = claims = tips = 0
+    cash = 0
+    orders = set()
+    async for e in db.ld_ledger.find(q, {"_id": 0}):
+        k, a, d, c = e["kind"], e["account"], e["debit"], e["credit"]
+        if k == "delivery":
+            if a == "revenue":
+                billed += c
+                pro += d
+                if c:
+                    orders.add(e["ref"])
+            elif a == "marketing":
+                disc += d
+            elif a == "gateway":
+                cash += d
+        elif k in ("late_credit", "referral", "goodwill") and a == "marketing":
+            credits += d
+        elif k in ("late_refund", "refund") and a == "revenue":
+            refunds += d
+        elif k == "claim" and a == "claims":
+            claims += d
+        elif k == "tip" and a.startswith("pro_payable"):
+            tips += c
+    commission = billed - pro
+    net = commission - disc - credits - refunds - claims
+    return {"orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
+            "claims": claims, "tezhelp_net": net, "customer_paid": cash, "tips": tips,
+            "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
+            "avg_order": round(billed / len(orders)) if orders else 0}
+
+
+@reports_router.get("/revenue")
+async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
+    db = C._db()
+    start, end = window(days)
+    totals = await revenue_totals(start, end)
+    q: dict = {"kind": "delivery", "account": "revenue"}
+    if start is not None:
+        q["at"] = {"$gte": iso(start), "$lt": iso(end)}
+    rows = [e async for e in db.ld_ledger.find(q, {"_id": 0})]
+    mk: dict = {"kind": "delivery", "account": "marketing"}
+    if start is not None:
+        mk["at"] = q["at"]
+    disc_by_order = {e["ref"]: e["debit"] async for e in db.ld_ledger.find(mk, {"_id": 0, "ref": 1, "debit": 1})}
+    ids = list({e["ref"] for e in rows})
+    orders = {o["id"]: o async for o in db.ld_orders.find({"id": {"$in": ids}}, {"_id": 0})}
+    pros = {p["id"]: p async for p in db.ld_pros.find({}, {"_id": 0, "id": 1, "name": 1})}
+    by_day, by_svc, by_pin, by_pro = (defaultdict(lambda: defaultdict(int)) for _ in range(4))
+    for e in rows:
+        o = orders.get(e["ref"], {})
+        for bucket, key in ((by_day, _day(e["at"])), (by_svc, f"{o.get('service', '?')}|{o.get('speed', '?')}"), (by_pin, o.get("pincode") or "?"), (by_pro, o.get("pro_id") or "?")):
+            b = bucket[key]
+            b["billed"] += e["credit"]
+            b["pro"] += e["debit"]
+            b["discount"] += disc_by_order.get(e["ref"], 0)
+            if e["credit"]:
+                b["orders"] += 1
+                b["grams"] += (o.get("final_grams") or o.get("est_grams") or 0) if e["credit"] else 0
+    def fin(k, v, **extra):
+        return {"key": k, "orders": v["orders"], "kg": round(v["grams"] / 1000, 1), "billed": v["billed"], "pro_share": v["pro"], "tezhelp": v["billed"] - v["pro"],
+                "tezhelp_after_discount": v["billed"] - v["pro"] - v["discount"], "discount": v["discount"], "take_rate": round((v["billed"] - v["pro"]) * 100 / v["billed"], 1) if v["billed"] else 0, **extra}
+    # a continuous day axis so quiet days show as zero
+    series = []
+    if by_day:
+        first = min(by_day) if start is None else start and ist(start).date().isoformat()
+        last = max(by_day) if start is None else ist(end - timedelta(days=1)).date().isoformat()
+        from datetime import date
+        d, stop = date.fromisoformat(first), date.fromisoformat(last)
+        while d <= stop:
+            series.append(fin(d.isoformat(), by_day.get(d.isoformat(), defaultdict(int))))
+            d += timedelta(days=1)
+    elif start is not None:
+        from datetime import date
+        d = ist(start).date()
+        while d < ist(end).date():
+            series.append(fin(d.isoformat(), defaultdict(int)))
+            d += timedelta(days=1)
+    owed = 0
+    async for e in db.ld_ledger.find({"account": {"$regex": "^pro_payable:"}}, {"_id": 0, "debit": 1, "credit": 1}):
+        owed += e["credit"] - e["debit"]
+    prev = None
+    if days > 0:
+        ps, pe = window(days, 1)
+        prev = await revenue_totals(ps, pe)
+    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed,
+            "by_day": series,
+            "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
+            "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],
+            "top_pros": sorted((fin(k, v, name=(pros.get(k) or {}).get("name", "Unknown")) for k, v in by_pro.items()), key=lambda r: -r["pro_share"])[:15]}
+
+
+@reports_router.get("/analytics")
+async def analytics(days: int = 30, admin: dict = Depends(admin_only)):
+    db = C._db()
+    start, end = window(days)
+    orders = [o async for o in db.ld_orders.find({}, {"_id": 0, "otp": 0})]
+    created = [o for o in orders if _in(o.get("created_at"), start, end)]
+    delivered = [o for o in orders if o["status"] in DONE and _in(o.get("delivered_at"), start, end)]
+    cancelled = [o for o in created if o["status"] == "cancelled"]
+    late = [o for o in delivered if o.get("late")]
+    rated = [o["rating"] for o in delivered if o.get("rating")]
+    waits = [(parse(o["assigned_at"]) - parse(o["created_at"])).total_seconds() / 60 for o in created if o.get("assigned_at")]
+    n_del = len(delivered)
+    # days axis
+    ser: dict = defaultdict(lambda: {"created": 0, "delivered": 0, "cancelled": 0})
+    for o in created:
+        ser[_day(o["created_at"])]["created"] += 1
+        if o["status"] == "cancelled":
+            ser[_day(o["created_at"])]["cancelled"] += 1
+    for o in delivered:
+        ser[_day(o["delivered_at"])]["delivered"] += 1
+    from datetime import date
+    series = []
+    if ser or start is not None:
+        first = ist(start).date() if start is not None else date.fromisoformat(min(ser))
+        last = ist(end - timedelta(days=1)).date() if start is not None else date.fromisoformat(max(ser))
+        d = first
+        while d <= last:
+            series.append({"date": d.isoformat(), **ser.get(d.isoformat(), {"created": 0, "delivered": 0, "cancelled": 0})})
+            d += timedelta(days=1)
+    # customers
+    prior_orders: dict = defaultdict(int)
+    for o in orders:
+        if o["status"] != "cancelled":
+            prior_orders[o["customer_id"]] += 1
+    buyers = {o["customer_id"] for o in created if o["status"] != "cancelled"}
+    repeat = [c for c in buyers if prior_orders[c] >= 2]
+    first_order_in_range = set()
+    firsts: dict = {}
+    for o in sorted((x for x in orders if x["status"] != "cancelled"), key=lambda x: x["created_at"]):
+        firsts.setdefault(o["customer_id"], o)
+    for c, o in firsts.items():
+        if _in(o["created_at"], start, end):
+            first_order_in_range.add(c)
+    new_signups = await db.users.count_documents({"role": "customer", **({"created_at": {"$gte": iso(start), "$lt": iso(end)}} if start is not None else {})})
+    # mix
+    mix: dict = defaultdict(lambda: {"orders": 0, "grams": 0})
+    for o in created:
+        if o["status"] != "cancelled":
+            m = mix[f"{o['service']}|{o['speed']}"]
+            m["orders"] += 1
+            m["grams"] += o.get("final_grams") or o.get("est_grams") or 0
+    slots: dict = defaultdict(int)
+    wd: dict = defaultdict(int)
+    for o in created:
+        if o["status"] != "cancelled":
+            slots[o.get("slot", {}).get("label") or o.get("slot", {}).get("start", "?")] += 1
+            wd[ist(parse(o["created_at"])).strftime("%a")] += 1
+    # coupons
+    cq: dict = {"status": "used"}
+    if start is not None:
+        cq["at"] = {"$gte": iso(start), "$lt": iso(end)}
+    cp: dict = defaultdict(lambda: {"uses": 0, "discount": 0})
+    async for u in db.ld_coupon_uses.find(cq, {"_id": 0}):
+        cp[u["code"]]["uses"] += 1
+        cp[u["code"]]["discount"] += u.get("discount", 0)
+    with_coupon = sum(1 for o in created if (o.get("quote") or {}).get("coupon"))
+    # supply and demand by pincode
+    pros = [p async for p in db.ld_pros.find({}, {"_id": 0, "pincode": 1, "status": 1, "online": 1, "total_n": 1})]
+    wl: dict = defaultdict(int)
+    async for w in db.ld_waitlist.find({}, {"_id": 0, "pincode": 1}):
+        wl[w["pincode"]] += 1
+    area: dict = defaultdict(lambda: {"orders": 0, "pros": 0, "waitlist": 0})
+    for o in created:
+        if o["status"] != "cancelled":
+            area[o.get("pincode") or "?"]["orders"] += 1
+    for p in pros:
+        if p["status"] == "active":
+            area[p.get("pincode") or "?"]["pros"] += 1
+    for pin, n in wl.items():
+        area[pin]["waitlist"] = n
+    claims = await db.ld_claims.count_documents({"at": {"$gte": iso(start), "$lt": iso(end)}} if start is not None else {})
+    active = [p for p in pros if p["status"] == "active"]
+    return {
+        "days": days,
+        "orders": {"created": len(created), "delivered": n_del, "cancelled": len(cancelled), "cancel_rate": round(len(cancelled) * 100 / len(created), 1) if created else 0,
+                   "open_now": sum(1 for o in orders if o["status"] in ACTIVE_STATUSES)},
+        "quality": {"on_time_rate": round((n_del - len(late)) * 100 / n_del, 1) if n_del else None, "late": len(late), "avg_rating": round(sum(rated) / len(rated), 2) if rated else None,
+                    "ratings": len(rated), "low_ratings": sum(1 for r in rated if r <= 3), "claims": claims, "claims_per_100": round(claims * 100 / n_del, 1) if n_del else 0,
+                    "avg_assign_minutes": round(sum(waits) / len(waits), 1) if waits else None},
+        "customers": {"signups": new_signups, "ordering": len(buyers), "new_buyers": len(first_order_in_range & buyers), "repeat": len(repeat),
+                      "repeat_rate": round(len(repeat) * 100 / len(buyers), 1) if buyers else 0},
+        "pros": {"active": len(active), "online": sum(1 for p in active if p.get("online")), "pending": sum(1 for p in pros if p["status"] == "applied"),
+                 "jobs_per_pro": round(n_del / len(active), 1) if active else 0},
+        "series": series,
+        "mix": sorted(({"key": k, "orders": v["orders"], "kg": round(v["grams"] / 1000, 1)} for k, v in mix.items()), key=lambda r: -r["orders"]),
+        "slots": sorted(({"key": k, "orders": v} for k, v in slots.items()), key=lambda r: -r["orders"])[:8],
+        "weekdays": [{"key": d, "orders": wd.get(d, 0)} for d in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")],
+        "coupons": {"orders_with_coupon": with_coupon, "share": round(with_coupon * 100 / len(created), 1) if created else 0, "discount": sum(v["discount"] for v in cp.values()),
+                    "codes": sorted(({"code": k, **v} for k, v in cp.items()), key=lambda r: -r["uses"])[:8]},
+        "areas": sorted(({"pincode": k, **v} for k, v in area.items()), key=lambda r: (-r["orders"], -r["waitlist"]))[:30],
+    }

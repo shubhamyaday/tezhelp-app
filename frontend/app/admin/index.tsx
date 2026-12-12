@@ -5,12 +5,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
 import { Logo } from "@/src/laundry/kit";
+import { AnalyticsSection, OverviewSection, RevenueSection } from "@/src/laundry/admin/reports";
 import { AreasSection, ClaimsSection, CustomersSection, LiveOps, MoneySection, OrdersSection, PricesSection, ProsSection } from "@/src/laundry/admin/sections";
 import { space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
-const SECTIONS = [["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["money", "Money"], ["prices", "Prices & offers"]] as const;
+const SECTIONS = [["overview", "Overview"], ["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["revenue", "Revenue"], ["analytics", "Analytics"], ["money", "Money ledger"], ["prices", "Prices & offers"]] as const;
 
 /** The TezHelp laundry admin dashboard. */
 export default function Admin() {
@@ -19,7 +20,7 @@ export default function Admin() {
   const router = useRouter();
   const wide = useWide();
   const { user, ready, signOut } = useAuth();
-  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("ops");
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>("overview");
   const [focus, setFocus] = useState("");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -33,12 +34,15 @@ export default function Admin() {
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: wide ? space.xl : space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl, maxWidth: 1180, width: "100%", alignSelf: "center" }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
       {wide ? <T v="h1">{label}</T> : null}
+      {section === "overview" ? <OverviewSection tick={tick} /> : null}
       {section === "ops" ? <LiveOps tick={tick} open={open} /> : null}
       {section === "orders" ? <OrdersSection tick={tick} focus={focus} clear={() => setFocus("")} /> : null}
       {section === "pros" ? <ProsSection tick={tick} /> : null}
       {section === "customers" ? <CustomersSection tick={tick} /> : null}
       {section === "areas" ? <AreasSection tick={tick} /> : null}
       {section === "claims" ? <ClaimsSection tick={tick} /> : null}
+      {section === "revenue" ? <RevenueSection tick={tick} /> : null}
+      {section === "analytics" ? <AnalyticsSection tick={tick} /> : null}
       {section === "money" ? <MoneySection tick={tick} /> : null}
       {section === "prices" ? <PricesSection tick={tick} /> : null}
     </ScrollView>
