@@ -366,10 +366,10 @@ function TaxFeesCard({ data, reload }: { data: any; reload: () => void }) {
   return (
     <Card style={{ gap: space.md }} testID="tax-fees">
       <T v="h3">GST and Trust & Safety Fee</T>
-      <T color={colors.muted}>Added on top of the price, the way marketplaces invoice it. The laundry service is taxed at the service rate (it is the Pro's supply, worked out after any coupon). The Trust & Safety Fee is TezHelp's own charge and is taxed at the platform rate. Changes apply to new orders only.</T>
+      <T color={colors.muted}>Added on top of the price, the way marketplaces invoice it. The Pro's share of the price is taxed at the service rate. TezHelp's share (the commission, less any coupon) and the Trust & Safety Fee are taxed at the platform rate. Customers see one line, "Est. govt. taxes", with no rates. Changes apply to new orders only.</T>
       <View style={{ flexDirection: "row", gap: space.md }}>
-        <View style={{ flex: 1 }}><Input label="GST on laundry service (%)" keyboardType="numeric" value={sv} onChangeText={setSvc} testID="gst-service-pct" /></View>
-        <View style={{ flex: 1 }}><Input label="GST on platform fee (%)" keyboardType="numeric" value={g} onChangeText={setGst} testID="gst-pct" /></View>
+        <View style={{ flex: 1 }}><Input label="GST on Pro's share (%)" keyboardType="numeric" value={sv} onChangeText={setSvc} testID="gst-service-pct" /></View>
+        <View style={{ flex: 1 }}><Input label="GST on TezHelp share + fee (%)" keyboardType="numeric" value={g} onChangeText={setGst} testID="gst-pct" /></View>
       </View>
       <Input label="Trust & Safety Fee (₹ per order, before GST)" keyboardType="numeric" value={f} onChangeText={setFee} testID="trust-fee" />
       <T v="caption" color={colors.muted}>The fee is charged once on each order that is accepted and completed. It helps cover identity verification, safety screening, fraud prevention and order protection. Customers see it as "Trust & Safety Fee" and get it back if they cancel. Leave it at 0 to switch it off. Recharging the wallet never carries GST or a fee.</T>

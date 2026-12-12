@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { api, fileUrl } from "@/src/api";
 import { useT } from "@/src/i18n";
-import { Row2, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { Row2, TAX_EXPLAINER, TaxRow, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { ChatButton } from "@/src/laundry/chat";
 import { OptionGrid } from "@/src/laundry/kit";
 import { addMoney } from "@/src/laundry/wallet";
@@ -151,8 +151,7 @@ export function OrderDetail({ id }: { id: string }) {
         <Row2 k={`${kgText(q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
         {q.discount ? <Row2 k={`${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
         {q.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(q.fee)} /> : null}
-        {q.gst_service ? <Row2 k={`${t("GST on laundry service")} (${q.gst_service_pct}%)`} v={rupees(q.gst_service)} /> : null}
-            {q.gst_fee ? <Row2 k={`${t("GST on Trust & Safety Fee")} (${q.gst_pct}%)`} v={rupees(q.gst_fee)} /> : null}
+        {q.gst ? <TaxRow amount={rupees(q.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
         {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}
         <Row2 k={o.final ? t("Final amount") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
         {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t("Weighed {w} (you booked {e}).", { w: kgText(o.final_grams), e: kgText(o.est_grams) })}</T> : null}

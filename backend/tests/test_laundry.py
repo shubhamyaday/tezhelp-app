@@ -960,33 +960,33 @@ def test_gst_is_added_on_orders_not_on_recharges():
         with pytest.raises(HTTPException):
             await AD.put_cfg(AD.ConfigIn(gst={"pct": 18, "gstin": "NOTAGSTIN"}), ADMIN)
         cfg = await C.get_config()
-        # the quote: price x kg, less coupon, then 5% GST on the laundry service (the Pro's supply)
+        # the quote: 5% GST on the Pro's share of the price, 18% on TezHelp's share (after coupon) plus the fee
         q = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")
-        assert q["subtotal"] == 34500 and q["discount"] == 10000 and q["taxable"] == 24500 and q["gst"] == 1225 and q["gst_service_pct"] == 5 and q["gst_fee"] == 0 and q["payable"] == 25725
-        assert C.quote(cfg, "wash_fold", "next_day", 5000)["gst"] == 1725
+        assert q["subtotal"] == 34500 and q["discount"] == 10000 and q["taxable"] == 24500 and q["gst_service"] == 875 and q["gst_platform"] == 1260 and q["gst"] == 2135 and q["payable"] == 26635
+        assert C.quote(cfg, "wash_fold", "next_day", 5000)["gst"] == 3935
         # a recharge carries no GST: Rs 500 in is Rs 500 in the wallet
         cust = await make_customer(d)
         pro = await make_pro(d)
         await fund(cust, 100000)
         assert await C.wallet_balance(cust["id"]) == 100000
         o = await book(cust, kg=5000, wallet=0)
-        assert o["quote"]["payable"] == 36225 and await C.wallet_balance(cust["id"]) == 100000 - 36225
+        assert o["quote"]["payable"] == 38435 and await C.wallet_balance(cust["id"]) == 100000 - 38435
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 4000, "photo": "/s"})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         f = cur["final"]
-        assert (f["subtotal"], f["gst"], f["payable"]) == (27600, 1380, 28980)               # GST follows the real weight
-        assert cur["paid"] == 28980 and cur["refunded"] == 36225 - 28980                   # the difference, tax included, goes back to the wallet
+        assert (f["subtotal"], f["gst"], f["payable"]) == (27600, 3148, 30748)               # GST follows the real weight
+        assert cur["paid"] == 30748 and cur["refunded"] == 38435 - 30748                   # the difference, tax included, goes back to the wallet
         await P.do_step(raw, pro, "out")
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         # the books: sales exclude GST, GST sits with the government, everything still balances
-        assert abs(await C.balance("gst_payable")) == 1380
+        assert abs(await C.balance("gst_payable")) == 3148
         tb = await C.trial_balance()
         assert tb["balanced"]
         t = (await R.revenue(30, ADMIN))["totals"]
-        assert t["billed"] == 27600 and t["gst_collected"] == 1380 and t["money_received"] == 100000
+        assert t["billed"] == 27600 and t["gst_collected"] == 3148 and t["money_received"] == 100000
         # the invoice shows the GST line
         inv = O.invoice_pdf(await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0}), {"name": "Asha"}, {"gstin": "", "sac": "999799"})
         assert inv[:4] == b"%PDF"
@@ -1005,13 +1005,13 @@ def test_trust_and_safety_fee_per_completed_order():
         cfg = await C.get_config()
         # the fee is added after the coupon (a coupon never discounts it), then 5% GST on the service and 18% on the fee
         q = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")
-        assert q["fee"] == 2900 and q["taxable"] == 34500 - 10000 + 2900 and q["gst_service"] == 1225 and q["gst_fee"] == 522 and q["gst"] == 1747 and q["payable"] == 29147
+        assert q["fee"] == 2900 and q["taxable"] == 34500 - 10000 + 2900 and q["gst_service"] == 875 and q["gst_platform"] == 1782 and q["gst"] == 2657 and q["payable"] == 30057
         assert (await O.prices())["trust_fee"] == 2900
         cust = await make_customer(d)
         pro = await make_pro(d)
         o = await book(cust, kg=5000)
         paid = o["quote"]["payable"]
-        assert paid == 34500 + 2900 + 1725 + 522
+        assert paid == 34500 + 2900 + 875 + 3582
         # cancelled before pickup: the fee comes back with everything else
         before = await C.wallet_balance(cust["id"])
         await O.cancel(o["id"], cust)
@@ -1023,7 +1023,7 @@ def test_trust_and_safety_fee_per_completed_order():
         for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 6000, "photo": "/s"})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        assert cur["final"]["fee"] == 2900 and cur["final"]["payable"] == (41400 + 2900) + 2070 + 522        # heavier load: fee and its GST unchanged, 5% on the 41400 of service
+        assert cur["final"]["fee"] == 2900 and cur["final"]["payable"] == (41400 + 2900) + 1050 + 4194        # heavier load: fee and its GST unchanged, 5% on the 41400 of service
         await O.pay_due(o["id"], cust)
         await P.do_step(raw, pro, "out")
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
@@ -1033,3 +1033,10 @@ def test_trust_and_safety_fee_per_completed_order():
         assert cur["pro_earning"] == C.pro_earning(cfg, "wash_fold", "next_day", 6000)
     import asyncio
     asyncio.run(go())
+
+
+def test_gst_parts_matches_the_worked_example():
+    # Rs 1000 of service, TezHelp keeps 25% (Rs 250), Rs 10 Trust & Safety Fee: 18% on 250 + 10, 5% on the Pro's 750
+    g = C.gst_parts(100000, 0, 75000, 1000, 18, 5)
+    assert g["platform_base"] == 26000 and g["gst_platform"] == 4680 and g["gst_service"] == 3750 and g["gst"] == 8430
+    assert 100000 + 1000 + g["gst"] == 109430

@@ -229,10 +229,20 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     g = cfg.get("gst") or {}
     gst_pct, svc_pct = float(g.get("pct", 0)), float(g.get("service_pct", 0))
     taxable = subtotal - discount + fee
-    gst_service, gst_fee = gst_of(subtotal - discount, svc_pct), gst_of(fee, gst_pct)   # two taxes, as on a marketplace invoice: the Pro's service at svc_pct, TezHelp's own fee at gst_pct
-    gst = gst_service + gst_fee
+    gp = gst_parts(subtotal, discount, amount_for(bg, pr["pro"]), fee, gst_pct, svc_pct)
+    gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "gst_service": gst_service, "gst_fee": gst_fee, "gst": gst, "payable": taxable + gst}
+            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": amount_for(bg, pr["pro"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+
+
+def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:
+    """Marketplace GST. The Pro's share of the price is the service provider's supply (service_pct). What is left of the price after any coupon,
+    which is TezHelp's own service charge, plus the Trust & Safety Fee is TezHelp's supply (platform_pct)."""
+    net = max(0, subtotal - discount)
+    svc_base = min(max(0, pro_share), net)
+    plat_base = net - svc_base + fee
+    gs, gp = gst_of(svc_base, service_pct), gst_of(plat_base, platform_pct)
+    return {"service_base": svc_base, "platform_base": plat_base, "gst_service": gs, "gst_platform": gp, "gst": gs + gp}
 
 
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:

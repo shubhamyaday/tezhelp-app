@@ -430,10 +430,11 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     shown = [(label, amt, True) for label, amt in rows]
     if q.get("gst"):
         shown.append(("Taxable value (before GST)", q.get("taxable", q["subtotal"] - q.get("discount", 0)), False))     # a sub-total: not added again
+        shown.append((f"  of which the service provider's charge", q.get("pro_share", 0), False))
         if q.get("gst_service"):
-            shown.append((f"GST @ {q['gst_service_pct']:g}% on the laundry service (collected for the Pro)", q["gst_service"], True))
-        if q.get("gst_fee"):
-            shown.append((f"GST @ {q['gst_pct']:g}% on the Trust & Safety Fee", q["gst_fee"], True))
+            shown.append((f"GST @ {q['gst_service_pct']:g}% on the service provider's charge", q["gst_service"], True))
+        if q.get("gst_platform"):
+            shown.append((f"GST @ {q['gst_pct']:g}% on TezHelp service charges and the Trust & Safety Fee", q["gst_platform"], True))
     if o.get("tip"):
         shown.append(("Tip to your Laundry Pro (not taxed)", o["tip"], True))
     for label, amt, _ in shown:

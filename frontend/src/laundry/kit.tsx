@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
-import { Icon, T } from "@/src/ui";
+import { Icon, Sheet, T } from "@/src/ui";
 import { LEGAL_LABEL, Legal, legalUrl } from "@/src/laundry/links";
 
 export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: paise % 100 ? 2 : 0 })}`;
@@ -107,6 +107,28 @@ export function Row2({ k, v, bold, color }: { k: string; v: string; bold?: boole
     </View>
   );
 }
+
+/** One line for all the GST on an order. No rates are shown; tapping the label explains what the figure is. */
+export function TaxRow({ amount, label = "Est. govt. taxes", title = "About taxes", body, bold }: { amount: string; label?: string; title?: string; body: string; bold?: boolean }) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
+        <Pressable onPress={() => setOpen(true)} testID="taxes-info" accessibilityRole="button" accessibilityLabel={label} hitSlop={8} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <T weight={bold ? "bold" : "regular"}>{label}</T>
+          <Icon name="info" size={15} color={colors.brandPrimary} />
+        </Pressable>
+        <T weight={bold ? "bold" : "medium"}>{amount}</T>
+      </View>
+      <Sheet visible={open} onClose={() => setOpen(false)} title={title} testID="taxes-sheet">
+        <T color={colors.muted} testID="taxes-text">{body}</T>
+      </Sheet>
+    </>
+  );
+}
+
+export const TAX_EXPLAINER = "Taxes are calculated on TezHelp service charges as per applicable government regulations and may vary based on the final amount. This excludes any taxes applicable on the service provider's charges. Please refer to your invoice for a complete breakdown.";
 
 export type Opt = { key: string; label: string; sub?: string; testID?: string; icon?: string };
 
