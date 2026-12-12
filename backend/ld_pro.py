@@ -243,9 +243,11 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             await C._db().ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"discount": disc}})
         fee = base.get("fee", 0)                                 # the Trust & Safety Fee the customer saw at booking does not change with weight
         taxable = q["subtotal"] - disc + fee
-        gst_pct = base.get("gst_pct", q["gst_pct"])             # the GST rate the customer saw when booking
-        gst = gst_of(taxable, gst_pct)
-        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst": gst, "payable": taxable + gst, "est_grams": grams}
+        gst_pct = base.get("gst_pct", q["gst_pct"])             # the GST rates the customer saw when booking
+        svc_pct = base.get("gst_service_pct", q["gst_service_pct"])
+        gst_service, gst_fee = gst_of(q["subtotal"] - disc, svc_pct), gst_of(fee, gst_pct)
+        gst = gst_service + gst_fee
+        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "gst_service": gst_service, "gst_fee": gst_fee, "gst": gst, "payable": taxable + gst, "est_grams": grams}
         sets["final"] = final
         sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
@@ -323,7 +325,7 @@ async def finish_delivery(o: dict, pro: dict, at):
         else:
             nd = kg_price(cfg, o["service"], "next_day")["customer"]
             prem = max(0, amount_for(o["billable_grams"], q["rate"] - nd))
-            prem_gst = gst_of(prem, q.get("gst_pct", 0))
+            prem_gst = gst_of(prem, q.get("gst_service_pct", 0))
             if prem:
                 await C.post("late_refund", o["id"], [("revenue", prem, 0), ("gst_payable", prem_gst, 0), (f"cust_credit:{cid}", 0, prem + prem_gst)] if prem_gst else [("revenue", prem, 0), (f"cust_credit:{cid}", 0, prem)])
             note = f"Late: express premium Rs {(prem + prem_gst) / 100:g} refunded"

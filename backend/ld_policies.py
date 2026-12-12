@@ -28,7 +28,7 @@ admin_policy_router = APIRouter(prefix="/api/laundry/admin/policies")
 COMPANY = "TezHelp Hospitality"
 CORE = {"terms": ("Terms of Service", "2026-12-11"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-12")}
 LETTER = {"terms": "T", "privacy": "P", "refund": "R"}
-DEFAULT_REV = 2          # bump when the built-in text changes; pages the admin has never edited are brought up to date
+DEFAULT_REV = 3          # bump when the built-in text changes; pages the admin has never edited are brought up to date
 MAX_BODY = 60000
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 

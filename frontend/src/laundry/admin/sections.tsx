@@ -351,24 +351,27 @@ function TaxFeesCard({ data, reload }: { data: any; reload: () => void }) {
   const [gst, setGst] = useState<string | null>(null);
   const [gstin, setGstin] = useState<string | null>(null);
   const [fee, setFee] = useState<string | null>(null);
+  const [svc, setSvc] = useState<string | null>(null);
+  const sv = svc ?? String(data.gst.service_pct ?? 5);
   const g = gst ?? String(data.gst.pct);
   const gi = gstin ?? data.gst.gstin;
   const f = fee ?? String(data.trust_fee.amount / 100);
-  const dirty = gst !== null || gstin !== null || fee !== null;
+  const dirty = svc !== null || gst !== null || gstin !== null || fee !== null;
   const save = async () => {
     try {
-      await post("/config", { gst: { pct: Number(g), gstin: gi, sac: data.gst.sac }, trust_fee: { amount: Math.round(Number(f || 0) * 100) } }, "PUT");
-      setGst(null); setGstin(null); setFee(null); toast("Taxes and fees saved"); reload();
+      await post("/config", { gst: { pct: Number(g), service_pct: Number(sv), gstin: gi, sac: data.gst.sac, service_sac: data.gst.service_sac }, trust_fee: { amount: Math.round(Number(f || 0) * 100) } }, "PUT");
+      setSvc(null); setGst(null); setGstin(null); setFee(null); toast("Taxes and fees saved"); reload();
     } catch (e: any) { toast(e.message, "error"); }
   };
   return (
     <Card style={{ gap: space.md }} testID="tax-fees">
       <T v="h3">GST and Trust & Safety Fee</T>
-      <T color={colors.muted}>Both are added on top of the per-kg price. GST is worked out on the price after any coupon plus the fee. Changes apply to new orders only.</T>
+      <T color={colors.muted}>Added on top of the price, the way marketplaces invoice it. The laundry service is taxed at the service rate (it is the Pro's supply, worked out after any coupon). The Trust & Safety Fee is TezHelp's own charge and is taxed at the platform rate. Changes apply to new orders only.</T>
       <View style={{ flexDirection: "row", gap: space.md }}>
-        <View style={{ flex: 1 }}><Input label="GST on orders (%)" keyboardType="numeric" value={g} onChangeText={setGst} testID="gst-pct" /></View>
-        <View style={{ flex: 1 }}><Input label="Trust & Safety Fee (₹ per order)" keyboardType="numeric" value={f} onChangeText={setFee} testID="trust-fee" /></View>
+        <View style={{ flex: 1 }}><Input label="GST on laundry service (%)" keyboardType="numeric" value={sv} onChangeText={setSvc} testID="gst-service-pct" /></View>
+        <View style={{ flex: 1 }}><Input label="GST on platform fee (%)" keyboardType="numeric" value={g} onChangeText={setGst} testID="gst-pct" /></View>
       </View>
+      <Input label="Trust & Safety Fee (₹ per order, before GST)" keyboardType="numeric" value={f} onChangeText={setFee} testID="trust-fee" />
       <T v="caption" color={colors.muted}>The fee is charged once on each order that is accepted and completed. It helps cover identity verification, safety screening, fraud prevention and order protection. Customers see it as "Trust & Safety Fee" and get it back if they cancel. Leave it at 0 to switch it off. Recharging the wallet never carries GST or a fee.</T>
       <Input label="TezHelp GSTIN (shown on invoices)" value={gi} onChangeText={(v) => setGstin(v.toUpperCase())} autoCapitalize="characters" placeholder="09ABCDE1234F1Z5" testID="gstin" />
       {dirty ? <Button testID="save-tax-fees" title="Save taxes and fees" onPress={save} /> : null}

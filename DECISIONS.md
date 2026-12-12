@@ -68,3 +68,8 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Revenue report: "Sales billed" is before GST; GST collected is shown separately as owed to the government and is not TezHelp revenue. Net = commission + fees - discounts - credits - refunds - claims.
 - Not built: credit notes. Admin manual refunds and claims do not reverse GST automatically.
 - Policy defaults carry a `rev`. Pages the admin never edited are brought up to the new built-in text automatically; edited pages are left alone, so the admin must add the GST and fee wording to those by hand.
+
+### GST split (marketplace model, as on Urban Company invoices)
+- Two rates: 5% GST on the laundry service (the Pro's supply, charged on the Pro's behalf, SAC 999711) and 18% on TezHelp's own fee, the Trust & Safety Fee (SAC 999799). Both are admin-editable. Taxable bases: service = price after coupon; fee = the fee alone. This replaces the earlier single 18% on everything.
+- TezHelp's commission is deducted from the Pro's payout, not billed to the customer, so it is not on the customer invoice (it is a B2B charge to the Pro; the CA should say whether it needs its own invoice).
+- Invoice shows the two GST lines separately. A true two-invoice layout (platform invoice plus an invoice on behalf of the Pro) is not built.

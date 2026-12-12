@@ -70,7 +70,7 @@ async def waitlist(body: WaitIn, request: Request):
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
-    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "trust_fee": cfg["trust_fee"]["amount"],
+    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"],
             "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
@@ -418,7 +418,7 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     pdf.cell(0, 10, "TezHelp - Tax invoice", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 11)
     gst = gst or {}
-    head = [f"Order {o['no']}"] + ([f"TezHelp Hospitality, GSTIN: {gst['gstin']}"] if gst.get("gstin") else []) + ([f"Service code (SAC): {gst['sac']}"] if gst.get("sac") and o.get("final", o["quote"]).get("gst") else [])
+    head = [f"Order {o['no']}"] + ([f"TezHelp Hospitality, GSTIN: {gst['gstin']}"] if gst.get("gstin") else []) + ([f"SAC: {gst.get('service_sac', '999711')} (laundry service), {gst.get('sac', '999799')} (platform fee)"] if o.get("final", o["quote"]).get("gst") else [])
     for line in (*head, f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
@@ -430,7 +430,10 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     shown = [(label, amt, True) for label, amt in rows]
     if q.get("gst"):
         shown.append(("Taxable value (before GST)", q.get("taxable", q["subtotal"] - q.get("discount", 0)), False))     # a sub-total: not added again
-        shown.append((f"GST @ {q['gst_pct']:g}%", q["gst"], True))
+        if q.get("gst_service"):
+            shown.append((f"GST @ {q['gst_service_pct']:g}% on the laundry service (collected for the Pro)", q["gst_service"], True))
+        if q.get("gst_fee"):
+            shown.append((f"GST @ {q['gst_pct']:g}% on the Trust & Safety Fee", q["gst_fee"], True))
     if o.get("tip"):
         shown.append(("Tip to your Laundry Pro (not taxed)", o["tip"], True))
     for label, amt, _ in shown:

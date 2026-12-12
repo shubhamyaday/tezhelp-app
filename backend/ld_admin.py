@@ -447,11 +447,13 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         g = sets["gst"]
         pct = float(g.get("pct", 0))
         gstin = str(g.get("gstin", "")).strip().upper()
-        if not 0 <= pct <= 28:
+        spct = float(g.get("service_pct", 0))
+        if not (0 <= pct <= 28 and 0 <= spct <= 28):
             raise HTTPException(400, "GST must be between 0% and 28%")
         if gstin and not re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", gstin):
             raise HTTPException(400, "That GSTIN does not look right. It has 15 letters and numbers, like 09ABCDE1234F1Z5")
-        sets["gst"] = {"pct": pct, "gstin": gstin, "sac": re.sub(r"\D", "", str(g.get("sac", "9997")))[:8] or "9997"}
+        digits = lambda k, d: re.sub(r"\D", "", str(g.get(k, d)))[:8] or d
+        sets["gst"] = {"pct": pct, "service_pct": spct, "gstin": gstin, "sac": digits("sac", "999799"), "service_sac": digits("service_sac", "999711")}
     if "trust_fee" in sets:
         amt = int(sets["trust_fee"].get("amount", 0))
         if not 0 <= amt <= 50000:

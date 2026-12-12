@@ -162,7 +162,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
             <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
             {quote.discount ? <Row2 k={`${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
             {quote.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(quote.fee)} /> : null}
-            {quote.gst ? <Row2 k={`${t("GST")} (${quote.gst_pct}%)`} v={rupees(quote.gst)} /> : null}
+            {quote.gst_service ? <Row2 k={`${t("GST on laundry service")} (${quote.gst_service_pct}%)`} v={rupees(quote.gst_service)} /> : null}
+            {quote.gst_fee ? <Row2 k={`${t("GST on Trust & Safety Fee")} (${quote.gst_pct}%)`} v={rupees(quote.gst_fee)} /> : null}
             <View style={{ height: 1, backgroundColor: colors.border }} />
             <Row2 k={t("Estimated total")} v={rupees(quote.payable)} bold />
             {quote.fee ? <T v="caption" color={colors.muted}>{t("The Trust & Safety Fee helps cover identity verification, safety screening, fraud prevention and order protection. It is refunded if you cancel.")}</T> : null}
