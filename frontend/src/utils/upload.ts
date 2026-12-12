@@ -51,7 +51,7 @@ export async function uploadForm(url: string, opts: UploadOptions): Promise<Resp
   const form = new FormData();
   for (const [k, v] of Object.entries(opts.fields ?? {})) form.append(k, v);
   for (const [field, file] of Object.entries(opts.files)) {
-    form.append(field, await toFormDataPart(file), fileNameFor(file));
+    form.append(field.split("#")[0], await toFormDataPart(file), fileNameFor(file));   // "photos#1", "photos#2": several files under one field
   }
   const init = {
     method: opts.method ?? "POST",

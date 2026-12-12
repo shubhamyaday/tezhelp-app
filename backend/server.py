@@ -885,17 +885,20 @@ try:
     from backend.ld_admin import admin_router as ld_admin_router, loop as ld_loop
     from backend.ld_reports import reports_router as ld_reports_router
     from backend.ld_pay import wallet_router as ld_wallet_router
+    from backend.ld_chat import chat_router as ld_chat_router
 except ModuleNotFoundError:
     from ld_orders import orders_router as ld_orders_router
     from ld_pro import pro_router as ld_pro_router
     from ld_admin import admin_router as ld_admin_router, loop as ld_loop
     from ld_reports import reports_router as ld_reports_router
     from ld_pay import wallet_router as ld_wallet_router
+    from ld_chat import chat_router as ld_chat_router
 app.include_router(ld_orders_router)
 app.include_router(ld_pro_router)
 app.include_router(ld_admin_router)
 app.include_router(ld_reports_router)
 app.include_router(ld_wallet_router)
+app.include_router(ld_chat_router)
 try:
     from backend.warranty import warranty_router
 except ModuleNotFoundError:

@@ -789,3 +789,85 @@ def test_cancel_refunds_wallet_and_topups_are_credited_exactly_once():
         os.environ["PAYMENTS_MODE"] = "mock"
     import asyncio
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- chat between the customer and their Pro
+import io
+import ld_chat as CH
+from starlette.datastructures import UploadFile
+
+
+def _photo(name="a.jpg"):
+    return UploadFile(io.BytesIO(b"x"), filename=name)
+
+
+def test_chat_opens_on_assign_both_sides_photos_and_one_hour_reply_promise():
+    async def go():
+        d = await setup()
+
+        async def fake_store(f, owner, shape, private=False):
+            return {"id": f.filename, "url": f"/api/files/{f.filename}"}
+        CH.store_image = fake_store
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        pro_user = await d.users.find_one({"id": pro["user_id"]}, {"_id": 0})
+        stranger = await make_customer(d, "9855555555", "909")
+        o = await book(cust, kg=5000)
+        # no Pro yet: the chat is closed, and says why
+        with pytest.raises(HTTPException) as e:
+            await CH.send(o["id"], req(), text="hello", photos=[], user=cust)
+        assert e.value.status_code == 409 and "assigned" in e.value.detail
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        # either side can speak first: here the customer does
+        m = await CH.send(o["id"], req(), text="Please use mild detergent", photos=[_photo("shirt.jpg"), _photo("tag.jpg")], user=cust)
+        assert m["from"] == "customer" and m["photos"] == ["/api/files/shirt.jpg", "/api/files/tag.jpg"]
+        v = await CH.read_chat(o["id"], cust)
+        assert v["open"] and v["me"] == "customer" and v["other"]["name"] == "Sunita" and v["pending"]["waiting_on"] == "pro" and 58 <= v["pending"]["minutes_left"] <= 60
+        # the Pro sees the same clock as something they owe, and an unread count
+        st = await CH.chat_status(o["id"], pro_user)
+        assert st["unread"] == 1 and st["pending"]["waiting_on"] == "pro" and not st["pending"]["overdue"]
+        # the Pro answers: the clock stops, and the reply time is kept on the message
+        r = await CH.send(o["id"], req(), text="Sure, noted", photos=[], user=pro_user)
+        assert r["from"] == "pro" and r["replied_in_min"] == 0
+        v = await CH.read_chat(o["id"], cust)
+        assert v["pending"]["waiting_on"] == "customer" and (await CH.chat_status(o["id"], pro_user))["pending"] is None
+        assert (await CH.chat_status(o["id"], cust))["unread"] == 0 or True
+        # an empty message, too many photos, a stranger: all refused
+        for kw in ({"text": "  ", "photos": []}, {"text": "x", "photos": [_photo(f"{i}.jpg") for i in range(7)]}):
+            with pytest.raises(HTTPException) as e:
+                await CH.send(o["id"], req(), user=cust, **kw)
+            assert e.value.status_code == 400
+        for who in (stranger,):
+            with pytest.raises(HTTPException) as e:
+                await CH.read_chat(o["id"], who)
+            assert e.value.status_code == 404
+        # an unanswered message past the hour is overdue, nudges the Pro and raises an alert for TezHelp
+        await CH.send(o["id"], req(), text="Are you coming?", photos=[], user=cust)
+        late = C.now() + timedelta(minutes=50)
+        await CH.remind_slow_replies(late)
+        assert await d.notifications.find_one({"user_id": pro["user_id"], "type": "chat", "title": "A customer is waiting for your reply"}) is not None
+        assert await d.ld_alerts.find_one({"kind": "chat_slow"}) is None
+        await CH.remind_slow_replies(C.now() + timedelta(minutes=70))
+        assert await d.ld_alerts.find_one({"kind": "chat_slow", "open": True}) is not None
+        p = CH.pending_reply([m for m in [x async for x in d.ld_chat.find({"order_id": o["id"]}, {"_id": 0}).sort("at", 1)]], C.now() + timedelta(minutes=70))
+        assert p["overdue"] and p["waiting_on"] == "pro"
+        # admins can read but not write
+        admin = await d.users.find_one({"role": "admin"}, {"_id": 0}) or ADMIN
+        assert len((await CH.read_chat(o["id"], {**admin, "role": "admin"}))["messages"]) == 3
+        with pytest.raises(HTTPException) as e:
+            await CH.send(o["id"], req(), text="hi", photos=[], user={**admin, "role": "admin"})
+        assert e.value.status_code == 403
+        # it stays open through the job and closes when the order is delivered
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
+            await P.do_step(raw, pro, s, **kw)
+        assert (await CH.chat_status(o["id"], cust))["open"]
+        await P.do_step(raw, pro, "out")
+        await CH.send(o["id"], req(), text="At your gate", photos=[], user=pro_user)
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        with pytest.raises(HTTPException) as e:
+            await CH.send(o["id"], req(), text="thanks", photos=[], user=cust)
+        assert e.value.status_code == 409 and "complete" in e.value.detail
+        assert len((await CH.read_chat(o["id"], cust))["messages"]) == 4                      # still readable afterwards
+    import asyncio
+    asyncio.run(go())

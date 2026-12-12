@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { api, fileUrl } from "@/src/api";
 import { useT } from "@/src/i18n";
 import { Row2, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { ChatButton } from "@/src/laundry/chat";
 import { addMoney } from "@/src/laundry/wallet";
 import { downloadAuthed } from "@/src/admin/download";
 import { radius, space, useTheme } from "@/src/theme";
@@ -133,6 +134,8 @@ export function OrderDetail({ id }: { id: string }) {
           <T v="caption" color={colors.muted}>{t("Calls go through a TezHelp number, so your number stays private.")}</T>
         </Card>
       ) : null}
+
+      {o.pro || ["delivered", "closed", "claim_open"].includes(o.status) ? <ChatButton orderId={id} /> : null}
 
       {o.otp ? <Card tone="sage"><T color={colors.muted}>{t("Share this code at the door")}</T><T style={{ fontSize: 36, lineHeight: 44, letterSpacing: 6 }} weight="extrabold" testID="delivery-otp">{o.otp}</T></Card> : null}
 

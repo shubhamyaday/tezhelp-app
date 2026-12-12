@@ -41,3 +41,9 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Cancel, late-express refund and admin refunds all land in the wallet. Top-up presets are Rs 100, 200, 500, 1,000, 2,000, 5,000, 10,000 or any amount from Rs 1 to Rs 50,000.
 - Razorpay (`backend/ld_pay.py`): orders created server-side, payment signature checked with the key secret, webhook (`payment.captured`, `order.paid`) checked with its own secret. Crediting is idempotent (one intent, one credit) so the browser callback and the webhook can both fire. `PAYMENTS_MODE=mock` is for tests only. With no keys and no mock mode, payment endpoints answer 503 so a missing key can never give free orders.
 - Native apps have no checkout yet; adding money is web-only for now.
+
+## Order chat (customer and Pro)
+- One chat per order, in `backend/ld_chat.py`. It opens when a Pro is assigned and stays open through assigned, picked up, washing, ready and out for delivery. It closes at delivery or cancel and stays readable afterwards. If a Pro hands the job back, it closes until a new Pro is assigned.
+- Either side can start. Text up to 1,000 characters, up to 6 photos per message (camera or gallery, several at once). Photos are stored like other order photos (unguessable file id, not private).
+- Reply promise: 60 minutes. The Pro sees an amber banner with minutes left, red once late; the customer sees "will reply by <time>". The Pro gets a reminder at 45 minutes, and at 60 minutes an admin alert "Slow chat reply" is raised. Each Pro reply stores how long it took and shows "Replied in N min".
+- Admins can open and read any chat from the order sheet but cannot write in it. Chat photos and text are not scanned for phone numbers; calls still go through the masked number.

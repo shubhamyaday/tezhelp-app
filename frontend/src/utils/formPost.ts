@@ -47,3 +47,10 @@ export async function pickPhoto(): Promise<Photo | null> {
   const a = res.assets[0];
   return { uri: a.uri, name: a.fileName ?? "photo.jpg", mimeType: a.mimeType ?? "image/jpeg" };
 }
+
+/** Pick several photos from the gallery at once (up to `limit`). Returns [] if cancelled. */
+export async function pickPhotos(limit = 6): Promise<Photo[]> {
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7, allowsMultipleSelection: true, selectionLimit: limit });
+  if (res.canceled || !res.assets?.length) return [];
+  return res.assets.slice(0, limit).map((a, i) => ({ uri: a.uri, name: a.fileName ?? `photo-${i + 1}.jpg`, mimeType: a.mimeType ?? "image/jpeg" }));
+}

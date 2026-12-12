@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Image, Linking, Platform, Pressable, View } from "react-native";
+import { useRouter } from "expo-router";
 import { BACKEND_URL, loadToken } from "@/src/api";
 
 import { api } from "@/src/api";
@@ -14,7 +15,7 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
   return <Card style={{ flexGrow: 1, flexBasis: 140, gap: 2 }}><T v="caption" color={colors.muted}>{label}</T><T style={{ fontSize: 28, lineHeight: 34 }} weight="extrabold" color={tone}>{value}</T></Card>;
 }
 
-const ALERT_LABEL: Record<string, string> = { unaccepted: "Not accepted", late_risk: "Late risk", pro_offline: "Pro offline", sos: "SOS", low_rating: "Low rating", claim: "Claim", heavy_weight: "Weight +30%", payment_failed: "Payment failed" };
+const ALERT_LABEL: Record<string, string> = { unaccepted: "Not accepted", late_risk: "Late risk", pro_offline: "Pro offline", sos: "SOS", low_rating: "Low rating", claim: "Claim", heavy_weight: "Weight +30%", payment_failed: "Payment failed", chat_slow: "Slow chat reply" };
 
 // ---------------------------------------------------------------- A1 live ops
 export function LiveOps({ tick, open }: { tick: number; open: (id: string) => void }) {
@@ -91,6 +92,7 @@ export function OrdersSection({ tick, focus, clear }: { tick: number; focus: str
 
 function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const { colors } = useTheme();
+  const router = useRouter();
   const { data: o, reload } = usePoll<any>(id ? `/laundry/admin/orders/${id}` : "/laundry/prices", [id], 8);
   const cands = usePoll<any[]>(id ? `/laundry/admin/orders/${id}/candidates` : "/laundry/prices", [id, o?.status], 15);
   const [amount, setAmount] = useState("");
@@ -111,6 +113,7 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
           <Row2 k="Pro" v={o.pro?.name || "Not assigned"} />
           <Row2 k="Address" v={`${o.flat}, ${o.address} · ${o.pincode}`} />
           {o.maps_url ? <Button small variant="outline" icon="map-pin" title="Open map location" onPress={() => Linking.openURL(o.maps_url)} /> : null}
+          {o.pro ? <Button small variant="outline" icon="message-circle" testID="admin-view-chat" title="Read the chat" onPress={() => { onClose(); router.push(`/chat/${id}` as any); }} /> : null}
           <T v="label" color={colors.muted}>HISTORY</T>
           {o.events.map((e: any, i: number) => <T key={i} v="caption">{istTime(e.at)} · {e.to || e.kind} · {e.by}{e.note ? ` · ${e.note}` : ""}</T>)}
           {["booked", "assigned"].includes(o.status) ? (

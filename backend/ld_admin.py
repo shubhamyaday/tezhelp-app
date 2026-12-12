@@ -497,6 +497,11 @@ async def tick(at=None):
         p = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
         if p and not p.get("online") and parse(o["pickup_at"]) - at < timedelta(hours=1):
             await D.raise_alert("pro_offline", o["id"], f"{p['name']} is offline with {o['no']} due soon", p["id"])
+    try:
+        from ld_chat import remind_slow_replies
+    except ModuleNotFoundError:
+        from backend.ld_chat import remind_slow_replies
+    await remind_slow_replies(at)
     # delivered and not reported for 48 h: close it
     cut = iso(at - timedelta(hours=cfg["problem_window_hours"]))
     async for o in db.ld_orders.find({"status": "delivered", "delivered_at": {"$lt": cut}}, {"_id": 0}):

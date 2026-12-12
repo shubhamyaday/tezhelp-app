@@ -1,3 +1,4 @@
+import { ChatButton } from "@/src/laundry/chat";
 import React, { useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
@@ -91,6 +92,8 @@ export default function JobScreen() {
           {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}
           {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${j.masked_number.replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{t("Call customer (private number)")}</T></Pressable> : null}
         </Card>
+
+        <ChatButton orderId={j.id} />
 
         <View style={{ flexDirection: "row", gap: 4 }}>
           {STEPS.map((s, i) => <View key={s.key} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < idx ? colors.success : i === idx ? colors.brandPrimary : colors.border }} />)}
