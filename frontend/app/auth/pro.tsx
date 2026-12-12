@@ -8,7 +8,7 @@ import { BACKEND_URL } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useT } from "@/src/i18n";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
-import { Logo } from "@/src/laundry/kit";
+import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme, radius } from "@/src/theme";
 import { Button, Card, Header, Icon, Input, PinInput, T, toast } from "@/src/ui";
 import { Photo, pickPhoto, takePhoto } from "@/src/utils/formPost";
@@ -47,6 +47,7 @@ export default function ProSignup() {
   const router = useRouter();
   const { signIn } = useAuth();
   const [step, setStep] = useState(0);
+  const [agree, setAgree] = useState(false);
   const [f, setF] = useState({ name: "", mobile: "", upi: "" });
   const [addr, setAddr] = useState<Addr>(emptyAddr);
   const [docs, setDocs] = useState<Record<string, Photo | null>>({});
@@ -65,7 +66,7 @@ export default function ProSignup() {
       const files: Record<string, Photo> = {};
       DOCS.forEach(([k]) => { files[k] = docs[k]!; });
       const r = await uploadForm(`${BACKEND_URL}/api/laundry/pro/signup`, {
-        fields: { name: f.name.trim(), mobile: f.mobile, upi: f.upi, pin, confirm_pin: pin, pincode: addr.pincode, flat: addr.flat, address: addr.address, landmark: addr.landmark, lat: String(addr.lat), lng: String(addr.lng) },
+        fields: { name: f.name.trim(), mobile: f.mobile, upi: f.upi, pin, confirm_pin: pin, pincode: addr.pincode, flat: addr.flat, address: addr.address, landmark: addr.landmark, lat: String(addr.lat), lng: String(addr.lng), accept_terms: agree ? "true" : "false" },
         files,
       });
       const body = await r.json().catch(() => ({}));
@@ -120,8 +121,9 @@ export default function ProSignup() {
               <T color={colors.muted}>{t("We need your Aadhaar (both sides) and PAN card (front). Only the TezHelp team can see these.")}</T>
             </View>
             {DOCS.map(([k, l, h]) => <IdPhoto key={k} id={k} label={l} hint={h} value={docs[k] ?? null} onChange={(p) => setDocs((d) => ({ ...d, [k]: p }))} />)}
+            <AgreeBox value={agree} onChange={setAgree} testID="pro-agree" />
             {error ? <T testID="pro-error" v="small" color={colors.error}>{error}</T> : null}
-            <Button testID="pro-submit" title={t("Send for approval")} loading={loading} disabled={!ok3} onPress={submit} />
+            <Button testID="pro-submit" title={t("Send for approval")} loading={loading} disabled={!ok3 || !agree} onPress={submit} />
             <T v="caption" color={colors.muted}>{t("TezHelp will check your details and ID, then approve you. You can start taking jobs after that.")}</T>
           </>
         ) : null}

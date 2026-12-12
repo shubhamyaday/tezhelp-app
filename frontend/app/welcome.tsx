@@ -1,3 +1,4 @@
+import { LEGAL_LABEL, legalUrl } from "@/src/laundry/links";
 import React from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -145,9 +146,8 @@ export default function Welcome() {
       <View style={{ padding: space.xl, alignItems: "center", gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
         <Logo size={30} />
         <T v="caption" color={colors.muted}>{t("TezHelp · On-demand laundry · Gurugram")}</T>
-        <View style={{ flexDirection: "row", gap: space.lg }}>
-          <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/privacy.html")}>{t("Privacy Policy")}</T>
-          <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/terms.html")}>{t("Terms of Service")}</T>
+        <View style={{ flexDirection: "row", gap: space.lg, flexWrap: "wrap", justifyContent: "center" }}>
+          {(["privacy", "terms", "refund"] as const).map((k) => <T key={k} v="caption" weight="bold" color={colors.brandPrimary} testID={`footer-${k}`} onPress={() => Linking.openURL(legalUrl(k))}>{t(LEGAL_LABEL[k])}</T>)}
         </View>
       </View>
     </ScrollView>

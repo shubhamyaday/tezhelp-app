@@ -212,7 +212,7 @@ async def catalog_availability(sid: str, user: dict | None = Depends(optional_us
 async def app_config():
     s = await get_settings()
     kid, _ = razorpay_keys()
-    return {k: s[k] for k in ("support_phone", "support_email", "whatsapp_number", "terms_text", "privacy_text",
+    return {k: s[k] for k in ("support_phone", "support_email", "whatsapp_number", "terms_text", "privacy_text", "refund_text",
                               "concierge_name", "concierge_hours", "cancel_cutoff_hours", "platform_fee", "platform_fee_gst_rate")} | {"payments_enabled": bool(kid)}
 
 

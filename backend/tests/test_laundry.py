@@ -52,7 +52,7 @@ DOCS = {"aadhaar_front": "f1", "aadhaar_back": "f2", "pan_front": "f3"}
 
 
 async def make_customer(d, mobile="9811111111", flat="101", pincode=PIN):
-    r = await AU.register(AU.RegisterIn(name="Asha", mobile=mobile, pin="4321", confirm_pin="4321"), req())
+    r = await AU.register(AU.RegisterIn(name="Asha", mobile=mobile, pin="4321", confirm_pin="4321", accept_terms=True), req())
     u = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
     await O.profile(u)
     await d.ld_customers.update_one({"user_id": u["id"]}, {"$set": {"pincode": pincode, "flat": flat, "address": "Regal Gardens, Sector 28, Gurugram", "landmark": "", "lat": 28.4595, "lng": 77.0266}})
@@ -60,7 +60,7 @@ async def make_customer(d, mobile="9811111111", flat="101", pincode=PIN):
 
 
 async def make_pro(d, mobile="9700000001", points=0, pincode=PIN, name="Sunita", approve=True, iron=False, express=False, lat=28.4600, lng=77.0270, docs=DOCS):
-    u = await P.create_pro(P.SignupIn(name=name, mobile=mobile, pin="4321", confirm_pin="4321", pincode=pincode, flat="9", address="Regal Gardens, Sector 28, Gurugram", lat=lat, lng=lng, upi="s@upi"), docs)
+    u = await P.create_pro(P.SignupIn(name=name, mobile=mobile, pin="4321", confirm_pin="4321", accept_terms=True, pincode=pincode, flat="9", address="Regal Gardens, Sector 28, Gurugram", lat=lat, lng=lng, upi="s@upi"), docs)
     p = await d.ld_pros.find_one({"user_id": u["id"]}, {"_id": 0})
     if approve:
         await AD.pro_action(p["id"], AD.ProActIn(action="approve", unlock_iron=iron or None, unlock_express=express or None), ADMIN)
@@ -287,7 +287,7 @@ def test_availability_waitlist_and_address_rules():
         assert (await O.availability("122002")) == {"pincode": "122002", "serviceable": True, "pros": 1}
         pending = await make_pro(d, "9700000002", pincode="122009", name="Pending", approve=False)
         assert (await O.availability("122009"))["serviceable"] is False                   # not approved yet: does not count
-        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321"), req())
+        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321", accept_terms=True), req())
         u = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
         good = dict(pincode="122002", flat="5", address="Tower B, Sector 28, Gurugram", lat=28.46, lng=77.03)
         with pytest.raises(HTTPException) as e:
@@ -451,7 +451,7 @@ def test_referral_credit_after_first_delivery_only():
         d = await setup()
         a = await make_customer(d)
         code = (await d.ld_customers.find_one({"user_id": a["id"]}))["referral_code"]
-        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321"), req())
+        r = await AU.register(AU.RegisterIn(name="Bina", mobile="9822222222", pin="4321", confirm_pin="4321", accept_terms=True), req())
         b = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
         pro = await make_pro(d)
         await O.save_me(O.MeIn(pincode=PIN, flat="5", address="Tower B, Sector 28, Gurugram", lat=28.46, lng=77.03, referral_code=code), b)
@@ -869,5 +869,25 @@ def test_chat_opens_on_assign_both_sides_photos_and_one_hour_reply_promise():
             await CH.send(o["id"], req(), text="thanks", photos=[], user=cust)
         assert e.value.status_code == 409 and "complete" in e.value.detail
         assert len((await CH.read_chat(o["id"], cust))["messages"]) == 4                      # still readable afterwards
+    import asyncio
+    asyncio.run(go())
+
+
+def test_signup_needs_agreement_and_records_it():
+    async def go():
+        d = await setup()
+        for bad in (False,):
+            with pytest.raises(HTTPException) as e:
+                await AU.register(AU.RegisterIn(name="Asha", mobile="9811111111", pin="4321", confirm_pin="4321", accept_terms=bad), req())
+            assert e.value.status_code == 400 and "Refund Policy" in e.value.detail
+        with pytest.raises(HTTPException) as e:
+            await P.create_pro(P.SignupIn(name="Sunita", mobile="9700000001", pin="4321", confirm_pin="4321", pincode=PIN, flat="9", address="Regal Gardens, Sector 28", lat=28.46, lng=77.027), DOCS)
+        assert e.value.status_code == 400 and "Refund Policy" in e.value.detail
+        assert await d.users.count_documents({"mobile": {"$in": ["9811111111", "9700000001"]}}) == 0
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        for uid_ in (cust["id"], pro["user_id"]):
+            u = await d.users.find_one({"id": uid_}, {"_id": 0})
+            assert u["terms_version"] == core.LEGAL_VERSION and u["terms_accepted_at"]
     import asyncio
     asyncio.run(go())

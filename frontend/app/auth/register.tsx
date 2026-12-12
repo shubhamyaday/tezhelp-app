@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useT } from "@/src/i18n";
-import { Logo } from "@/src/laundry/kit";
+import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Header, Input, PinInput, T } from "@/src/ui";
 
@@ -21,13 +21,14 @@ export default function Register() {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [pin, setPin] = useState("");
+  const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const ok = name.trim().length >= 2 && mobile.replace(/\D/g, "").length >= 10 && pin.length === 4;
+  const ok = name.trim().length >= 2 && mobile.replace(/\D/g, "").length >= 10 && pin.length === 4 && agree;
   const submit = async () => {
     setError(""); setLoading(true);
     try {
-      const r = await api("/auth/register", { body: { name: name.trim(), mobile, pin, confirm_pin: pin }, auth: false });
+      const r = await api("/auth/register", { body: { name: name.trim(), mobile, pin, confirm_pin: pin, accept_terms: agree }, auth: false });
       await signIn(r.token);
       router.replace("/home");
     } catch (e: any) {
@@ -46,6 +47,7 @@ export default function Register() {
         <Input label={t("Your name")} value={name} onChangeText={setName} autoComplete="name" testID="reg-name" />
         <Input label={t("Mobile number")} value={mobile} onChangeText={setMobile} keyboardType="phone-pad" autoComplete="username" placeholder="98765 43210" testID="reg-mobile" />
         <PinInput testID="reg-pin" label={t("Choose a 4-digit PIN")} value={pin} onChange={setPin} />
+        <AgreeBox value={agree} onChange={setAgree} />
         {error ? <T testID="reg-error" v="small" color={colors.error}>{error}</T> : null}
         <Button testID="reg-submit" title={t("Create account")} loading={loading} disabled={!ok} onPress={submit} />
         <Button variant="ghost" title={t("I already have an account")} onPress={() => router.replace("/auth/login")} />

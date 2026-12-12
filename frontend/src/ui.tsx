@@ -59,6 +59,9 @@ export function Button({
   return (
     <Pressable
       testID={testID}
+      disabled={off}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
       onPress={off ? undefined : onPress}
       style={({ pressed }) => [
         {

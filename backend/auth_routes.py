@@ -95,11 +95,13 @@ class RegisterIn(BaseModel):
     pin: str
     confirm_pin: str
     google_token: Optional[str] = None
+    accept_terms: bool = False
 
 
 @auth_router.post("/auth/register")
 async def register(body: RegisterIn, request: Request):
     rate_limit(request, "register", 10)
+    need_agreement(body.accept_terms)
     _check_pins(body.pin, body.confirm_pin)
     mobile = normalize_mobile(body.mobile)
     email = normalize_email(body.email)
@@ -110,7 +112,7 @@ async def register(body: RegisterIn, request: Request):
         raise HTTPException(409, "ACCOUNT_EXISTS")
     user = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": email, "pin_hash": hash_pin(body.pin),
             "role": "customer", "status": "active", "source": "google" if google else "app", "google_linked": bool(google),
-            "email_verified": bool(google), "notif_prefs": {}, "session_version": 0, "created_at": now_iso()}
+            "email_verified": bool(google), "notif_prefs": {}, "session_version": 0, "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": LEGAL_VERSION}
     try:
         await db.users.insert_one(user)
     except DuplicateKeyError:

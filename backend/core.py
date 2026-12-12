@@ -131,6 +131,14 @@ async def admin_user(user: dict = Depends(current_user)) -> dict:
 _hits: dict[str, list[float]] = defaultdict(list)
 
 
+LEGAL_VERSION = "2026-12-12"      # bump when the Terms, Privacy Policy or Refund Policy change in a way people must agree to again
+
+
+def need_agreement(accepted: bool) -> None:
+    if not accepted:
+        raise HTTPException(400, "Please agree to the Terms of Service, Privacy Policy and Refund Policy to continue")
+
+
 def rate_limit(request: Request, bucket: str, limit: int, window: int = 300, per_ip: bool = True) -> None:
     # rightmost X-Forwarded-For entry is appended by our ingress; earlier entries are client-controlled
     ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[-1].strip()
@@ -192,6 +200,7 @@ DEFAULT_SETTINGS = {
     ],
     "terms_text": "By using TezHelp you agree to our terms of service. You pay by the kilo for the dry weight of your clothes, weighed by your Laundry Pro and shown with a photo. Next-day orders return by 8 pm the next day and express orders by 9 pm the same day. Report damage or loss within 48 hours, with photos, and claims are paid up to Rs 2,000 per order. The full terms are at app.tezhelp.com/terms.html.",
     "privacy_text": "TezHelp stores your name, mobile number, address and map location only to match your order to a Laundry Pro in your pincode and deliver it. Your Pro sees your full address only after she accepts your order. Laundry Pros' ID documents are kept private and seen only by authorised TezHelp staff. We never sell your data. To delete your account, contact support. The full policy is at app.tezhelp.com/privacy.html.",
+    "refund_text": "Refunds go into your TezHelp wallet straight away. Cancel before pickup for a full refund. If your clothes weigh less than you booked, the difference comes back to your wallet after weighing. Late next-day orders get a Rs 50 credit and late express orders get the express extra back. Report a problem within 48 hours of delivery and we will wash again or pay for damage up to Rs 2,000. Unspent wallet money can be returned to your original payment method on request. The full policy is at app.tezhelp.com/refund.html.",
     "custom_membership": {},
     "platform_fee": 49,
     "business_name": "TezHelp Hospitality",
@@ -219,7 +228,7 @@ async def get_settings() -> dict:
     merged = {**DEFAULT_SETTINGS, **s}
     merged.pop("_id", None)
     # A saved copy of the old household-care wording must not hide the new laundry wording.
-    for k in ("terms_text", "privacy_text"):
+    for k in ("terms_text", "privacy_text", "refund_text"):
         if any(w in str(merged.get(k, "")) for w in ("household", "Memberships are billed")):
             merged[k] = DEFAULT_SETTINGS[k]
     return merged

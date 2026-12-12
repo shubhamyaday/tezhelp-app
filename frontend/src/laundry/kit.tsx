@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { Linking, Pressable, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { radius, space, useTheme } from "@/src/theme";
 import { Icon, T } from "@/src/ui";
+import { LEGAL_LABEL, Legal, legalUrl } from "@/src/laundry/links";
 
 export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: paise % 100 ? 2 : 0 })}`;
 export const kgText = (grams: number) => `${(grams / 1000).toLocaleString("en-IN", { maximumFractionDigits: 1 })} kg`;
@@ -131,5 +132,19 @@ export function OptionGrid({ items, value, onSelect, cols = 2, gap = space.sm, m
         );
       })}
     </View>
+  );
+}
+
+/** "I agree to the Terms of Service, Privacy Policy and Refund Policy" with a real checkbox. Each policy opens in a new tab or the browser. */
+export function AgreeBox({ value, onChange, testID = "agree-terms" }: { value: boolean; onChange: (v: boolean) => void; testID?: string }) {
+  const { colors } = useTheme();
+  const link = (p: Legal) => <T weight="bold" color={colors.brandPrimary} testID={`legal-${p}`} onPress={() => Linking.openURL(legalUrl(p))}>{LEGAL_LABEL[p]}</T>;
+  return (
+    <Pressable testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked: value }} onPress={() => onChange(!value)} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start", minHeight: 48, paddingVertical: space.xs }}>
+      <View style={{ width: 26, height: 26, borderRadius: 7, borderWidth: 2, borderColor: value ? colors.brandPrimary : colors.borderStrong, backgroundColor: value ? colors.brandPrimary : colors.surfaceSecondary, alignItems: "center", justifyContent: "center", marginTop: 1 }}>
+        {value ? <Icon name="check" size={18} color="#fff" /> : null}
+      </View>
+      <T style={{ flex: 1 }} color={colors.onSurface}>I agree to the {link("terms")}, {link("privacy")} and {link("refund")}.</T>
+    </Pressable>
   );
 }

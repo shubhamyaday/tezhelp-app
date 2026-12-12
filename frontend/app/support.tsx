@@ -34,6 +34,10 @@ export default function Support() {
             <T v="h3">Terms of service</T>
             <T v="small" color={colors.onSurfaceSecondary}>{cfg.terms_text}</T>
           </Card>
+          <Card style={{ gap: space.sm }} testID="support-refund">
+            <T v="h3">Refund policy</T>
+            <T v="small" color={colors.onSurfaceSecondary}>{cfg.refund_text}</T>
+          </Card>
           <Card style={{ gap: space.sm }} testID="support-privacy">
             <T v="h3">Privacy policy</T>
             <T v="small" color={colors.onSurfaceSecondary}>{cfg.privacy_text}</T>

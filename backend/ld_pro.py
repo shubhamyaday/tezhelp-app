@@ -35,6 +35,7 @@ class SignupIn(BaseModel):
     lat: float
     lng: float
     upi: str = Field(default="", max_length=80)
+    accept_terms: bool = False
 
 
 KYC_DOCS = ("aadhaar_front", "aadhaar_back", "pan_front")
@@ -42,6 +43,7 @@ KYC_DOCS = ("aadhaar_front", "aadhaar_back", "pan_front")
 
 async def create_pro(body: SignupIn, docs: dict) -> dict:
     """Make the login and the Pro profile. `docs` maps aadhaar_front / aadhaar_back / pan_front to stored (private) image urls: all three are needed."""
+    C.need_agreement(body.accept_terms)
     validate_pin(body.pin)
     if body.pin != body.confirm_pin:
         raise HTTPException(400, "PINs do not match")
@@ -54,7 +56,7 @@ async def create_pro(body: SignupIn, docs: dict) -> dict:
     mobile = normalize_mobile(body.mobile)
     if await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "This mobile number already has an account. Sign in instead.")
-    u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso()}
+    u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": C.LEGAL_VERSION}
     await db.users.insert_one(dict(u))
     p = {"id": uid(), "user_id": u["id"], "name": u["name"], "mobile": mobile, "pincode": pin, "flat": body.flat.strip(), "address": body.address.strip(), "landmark": body.landmark.strip(), "lat": lat, "lng": lng,
          "upi": body.upi.strip(), "kyc": {**{k: docs[k] for k in KYC_DOCS}, "status": "submitted", "at": iso(now())}, "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New",
@@ -65,11 +67,12 @@ async def create_pro(body: SignupIn, docs: dict) -> dict:
 
 @pro_router.post("/signup")
 async def signup(request: Request, name: str = Form(...), mobile: str = Form(...), pin: str = Form(...), confirm_pin: str = Form(...), pincode: str = Form(...), flat: str = Form(...),
-                 address: str = Form(...), landmark: str = Form(""), lat: float = Form(...), lng: float = Form(...), upi: str = Form(""),
+                 address: str = Form(...), landmark: str = Form(""), lat: float = Form(...), lng: float = Form(...), upi: str = Form(""), accept_terms: bool = Form(False),
                  aadhaar_front: Optional[UploadFile] = File(None), aadhaar_back: Optional[UploadFile] = File(None), pan_front: Optional[UploadFile] = File(None)):
     """Multipart: the details plus three ID photos (taken with the camera or picked from the gallery). The photos are stored privately, only TezHelp admins can open them."""
     rate_limit(request, "ld_pro_signup", 10)
-    body = SignupIn(name=name, mobile=mobile, pin=pin, confirm_pin=confirm_pin, pincode=pincode, flat=flat, address=address, landmark=landmark, lat=lat, lng=lng, upi=upi)
+    body = SignupIn(name=name, mobile=mobile, pin=pin, confirm_pin=confirm_pin, pincode=pincode, flat=flat, address=address, landmark=landmark, lat=lat, lng=lng, upi=upi, accept_terms=accept_terms)
+    C.need_agreement(accept_terms)
     files = {"aadhaar_front": aadhaar_front, "aadhaar_back": aadhaar_back, "pan_front": pan_front}
     if any(f is None or not f.filename for f in files.values()):
         raise HTTPException(400, "Add all three ID photos: Aadhaar front, Aadhaar back and PAN front")
