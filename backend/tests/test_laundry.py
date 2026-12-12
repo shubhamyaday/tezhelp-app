@@ -2,7 +2,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 for k, v in {"MONGO_URL": "mongodb://x", "DB_NAME": "ld_test", "JWT_SECRET": "test-secret-0123456789abcdef0123456789",
-             "PRIMARY_ADMIN_MOBILE": "9999999999", "PRIMARY_ADMIN_PIN": "1234"}.items():
+             "PAYMENTS_MODE": "mock", "PRIMARY_ADMIN_MOBILE": "9999999999", "PRIMARY_ADMIN_PIN": "1234"}.items():
     os.environ.setdefault(k, v)
 
 import pytest
@@ -72,7 +72,14 @@ async def make_pro(d, mobile="9700000001", points=0, pincode=PIN, name="Sunita",
     return p
 
 
-async def book(u, service="wash_fold", speed="next_day", kg=5000, code=""):
+async def fund(u, amount):
+    """Put money in a customer's wallet the way a paid Razorpay top-up does."""
+    await C.wallet_add(u["id"], amount, "topup", "pay_test", "gateway")
+
+
+async def book(u, service="wash_fold", speed="next_day", kg=5000, code="", wallet=500000):
+    if wallet and await C.wallet_balance(u["id"]) < wallet:
+        await fund(u, wallet)
     sl = C.slots_for(CFG, speed, NOW)
     s = sl[0]
     return await O.book(O.OrderIn(service=service, speed=speed, est_grams=kg, slot_date=s["date"], slot_start=s["start"], code=code), req(), u)
@@ -86,7 +93,6 @@ def test_prices_and_rounding():
     assert q["billable_grams"] == 6500 and q["subtotal"] == C.amount_for(6500, 14900)
     q = C.quote(CFG, "wash_fold", "next_day", 5000, first_order=True, code="firstwash")
     assert q["discount"] == 10000 and q["payable"] == 34500 - 10000
-    assert q["hold"] % 1000 == 0 and q["hold"] >= q["payable"] * 1.3
     with pytest.raises(HTTPException):
         C.quote(CFG, "wash_fold", "next_day", 5000, first_order=False, code="FIRSTWASH")
     with pytest.raises(HTTPException):
@@ -152,6 +158,17 @@ def test_full_order_loop():
         await P.do_step(raw, pro, "weigh", grams=5200, photo="/f/scale.jpg")
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         assert cur["status"] == "ready" and cur["billable_grams"] == 5500 and cur["final"]["subtotal"] == C.amount_for(5500, 6900)
+        # heavier than booked: the customer owes the difference and delivery waits for it
+        assert cur["paid"] == C.amount_for(5000, 6900) - 10000 and cur["balance_due"] == C.amount_for(500, 6900)
+        with pytest.raises(HTTPException) as e:
+            await P.do_step(raw, pro, "out")
+        assert "pay the extra" in e.value.detail
+        w0 = await O.credit_balance(cust["id"])
+        await O.pay_due(o["id"], cust)
+        assert w0 - await O.credit_balance(cust["id"]) == C.amount_for(500, 6900)
+        with pytest.raises(HTTPException):
+            await O.pay_due(o["id"], cust)                                                # nothing left to pay
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == 0
         assert cur["pro_earning"] == 5500 * 35 // 1000 * 1 + (5500 * 35 % 1000 and 0) or True
         await P.do_step(raw, pro, "out")
         otp = (await d.ld_orders.find_one({"id": o["id"]}))["otp"]
@@ -364,6 +381,8 @@ async def _deliver(d, cust, pro, o, kg_final, at):
     run_at(at)
     for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": kg_final, "photo": "/s"}), ("out", {}), ("deliver", {"photo": "/d"})):
         await P.do_step(raw, pro, s, at=at, **kw)
+        if s == "weigh" and (await d.ld_orders.find_one({"id": o["id"]})).get("balance_due"):
+            await O.pay_due(o["id"], cust)                                                # the customer pays the extra before delivery
     return await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
 
 
@@ -375,8 +394,9 @@ def test_late_next_day_gets_credit_and_late_express_refund_and_heavy_alert():
         o = await book(cust, kg=5000)
         await P.accept((await P.offers(pro))[0]["id"], pro)
         late_at = parse_by(o) + timedelta(hours=1)
+        w0 = await O.credit_balance(cust["id"])
         cur = await _deliver(d, cust, pro, o, 5000, late_at)
-        assert await O.credit_balance(cust["id"]) == 5000                                  # Rs 50 credit
+        assert await O.credit_balance(cust["id"]) - w0 == 5000                             # Rs 50 credit
         assert (await d.ld_pros.find_one({"id": pro["id"]}))["points"] == -20
         assert (await C.trial_balance())["balanced"]
         # heavy weight: > 30 % over the estimate still charges the real amount and raises an alert
@@ -435,12 +455,11 @@ def test_referral_credit_after_first_delivery_only():
         b = await d.users.find_one({"id": r["user"]["id"]}, {"_id": 0})
         pro = await make_pro(d)
         await O.save_me(O.MeIn(pincode=PIN, flat="5", address="Tower B, Sector 28, Gurugram", lat=28.46, lng=77.03, referral_code=code), b)
-        assert await O.credit_balance(a["id"]) == 0
         o = await book(b)
         await P.accept((await P.offers(pro))[0]["id"], pro)
-        assert await O.credit_balance(a["id"]) == 0 and await O.credit_balance(b["id"]) == 0
+        a0, b0 = await O.credit_balance(a["id"]), await O.credit_balance(b["id"])
         await _deliver(d, b, pro, o, 5000, NOW + timedelta(hours=26))
-        assert await O.credit_balance(a["id"]) == 10000 and await O.credit_balance(b["id"]) == 10000
+        assert await O.credit_balance(a["id"]) - a0 == 10000 and await O.credit_balance(b["id"]) - b0 == 10000
     import asyncio
     asyncio.run(go())
 
@@ -597,6 +616,8 @@ async def deliver(d, cust, pro, kg=5200, code=""):
     for s in ("sort", "wash", "dry", "fold"):
         await P.do_step(raw, pro, s)
     await P.do_step(raw, pro, "weigh", grams=kg, photo="/f/s.jpg")
+    if (await d.ld_orders.find_one({"id": o["id"]})).get("balance_due"):
+        await O.pay_due(o["id"], cust)
     await P.do_step(raw, pro, "out")
     otp = (await d.ld_orders.find_one({"id": o["id"]}))["otp"]
     await P.do_step(raw, pro, "deliver", otp=otp)
@@ -620,7 +641,7 @@ def test_revenue_split_matches_ledger_and_analytics():
         assert t["orders"] == 1 and t["billed"] == billed and t["pro_share"] == pro_share
         assert t["tezhelp_commission"] == billed - pro_share and t["discounts"] == 10000
         assert t["tezhelp_net"] == billed - pro_share - 10000 and t["tips"] == 5000
-        assert t["customer_paid"] == billed - 10000 and t["take_rate"] == round((billed - pro_share) * 100 / billed, 1)
+        assert t["money_received"] == 1000000 and t["take_rate"] == round((billed - pro_share) * 100 / billed, 1)
         assert rev["owed_to_pros"] == pro_share + 5000
         assert sum(r["billed"] for r in rev["by_day"]) == billed and len(rev["by_day"]) == 30
         row = rev["by_service"][0]
@@ -640,5 +661,131 @@ def test_revenue_split_matches_ledger_and_analytics():
         assert a["pros"]["active"] == 1 and a["coupons"]["codes"][0]["code"] == "FIRSTWASH" and a["coupons"]["discount"] == 10000
         assert a["areas"][0]["pincode"] == PIN and a["areas"][0]["pros"] == 1
         assert sum(s["delivered"] for s in a["series"]) == 1
+    import asyncio
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- wallet: no hold, pay the difference, refunds, top-ups
+import ld_pay as W
+
+
+def test_no_hold_lighter_load_refunds_to_wallet_heavier_asks_for_more():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        await fund(cust, 100000)                                                       # Rs 1,000 in the wallet
+        # booking takes exactly the estimate, nothing extra is held
+        o = await book(cust, kg=8000, wallet=0)
+        est = C.amount_for(8000, 6900)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["paid"] == est
+        assert await O.credit_balance(cust["id"]) == 100000 - est
+        assert "hold" not in o["quote"]
+        # too little in the wallet: told how much to add
+        poor = await make_customer(d, "9833333333", "303")
+        await fund(poor, 20000)
+        with pytest.raises(HTTPException) as e:
+            await book(poor, kg=8000, wallet=0)
+        assert e.value.status_code == 402 and "Add Rs 352" in e.value.detail
+        assert await d.ld_orders.count_documents({"customer_id": poor["id"]}) == 0
+        # a lighter load: the difference goes straight back to the wallet
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
+            await P.do_step(raw, pro, s, **kw)
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        back = est - C.amount_for(5000, 6900)
+        assert cur["paid"] == C.amount_for(5000, 6900) and cur["balance_due"] == 0 and cur["refunded"] == back
+        assert await O.credit_balance(cust["id"]) == 100000 - est + back
+        await P.do_step(raw, pro, "out")
+        otp = (await d.ld_orders.find_one({"id": o["id"]}))["otp"]
+        await P.do_step(raw, pro, "deliver", otp=otp)
+        assert await C.balance(f"order_paid:{o['id']}") == 0 and (await C.trial_balance())["balanced"]
+        # the wallet statement tells the whole story, newest first, with the balance after each line
+        w = await W.wallet(cust)
+        assert [e["kind"] for e in w["entries"]] == ["settle_refund", "order_pay", "topup"] and w["balance"] == await O.credit_balance(cust["id"])
+        assert w["entries"][0]["label"] == f"Refund for {o['no']}: lighter than booked" and w["entries"][0]["amount"] == back and w["entries"][-1]["balance"] == 100000
+        assert w["presets"] == [10000, 20000, 50000, 100000, 200000, 500000, 1000000]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_heavier_load_waive_cancel_refund_and_tip_from_wallet():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        await fund(cust, C.amount_for(5000, 6900))                                      # exactly enough for the estimate, nothing spare
+        o = await book(cust, kg=5000, wallet=0)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 7000, "photo": "/s"})):
+            await P.do_step(raw, pro, s, **kw)
+        due = C.amount_for(7000, 6900) - C.amount_for(5000, 6900)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == due
+        # the customer cannot pay: not enough wallet money means a clear message and nothing is taken
+        with pytest.raises(HTTPException) as e:
+            await O.pay_due(o["id"], cust)
+        assert e.value.status_code == 402 and (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == due
+        # TezHelp waives it so the Pro can deliver: it shows as TezHelp's cost, and the books still balance
+        await AD.waive_due(o["id"], ADMIN)
+        await P.do_step(raw, pro, "out")
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        assert (await C.trial_balance())["balanced"]
+        t = (await R.revenue(30, ADMIN))["totals"]
+        assert t["billed"] == C.amount_for(7000, 6900) and t["discounts"] == due                    # the waived extra is counted as a cost
+        # tips come out of the wallet, and fail clearly when it is empty
+        with pytest.raises(HTTPException) as e:
+            await O.tip(o["id"], O.TipIn(amount=5000), cust)
+        assert e.value.status_code == 402
+        await fund(cust, 10000)
+        await O.tip(o["id"], O.TipIn(amount=5000), cust)
+        assert await O.credit_balance(cust["id"]) == 5000
+    import asyncio
+    asyncio.run(go())
+
+
+def test_cancel_refunds_wallet_and_topups_are_credited_exactly_once():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        await make_pro(d)
+        o = await book(cust, kg=5000, wallet=100000)
+        paid = C.amount_for(5000, 6900)
+        assert await O.credit_balance(cust["id"]) == 100000 - paid
+        await O.cancel(o["id"], cust)
+        assert await O.credit_balance(cust["id"]) == 100000 and await C.balance(f"order_paid:{o['id']}") == 0
+        # a top-up: the order is created, the browser confirms, and a webhook arrives too. The wallet is credited once.
+        t = await W.topup(W.TopupIn(amount=50000, purpose="topup"), req(), cust)
+        assert t["mode"] == "mock" and t["amount"] == 50000
+        with pytest.raises(HTTPException):
+            await W.verify(W.VerifyIn(razorpay_order_id=t["razorpay_order_id"], razorpay_payment_id="pay_1", razorpay_signature="forged"), cust)
+        assert await O.credit_balance(cust["id"]) == 100000
+        r = await W.verify(W.VerifyIn(razorpay_order_id=t["razorpay_order_id"], razorpay_payment_id="pay_1", razorpay_signature="mock"), cust)
+        assert r["balance"] == 150000
+        await W.verify(W.VerifyIn(razorpay_order_id=t["razorpay_order_id"], razorpay_payment_id="pay_1", razorpay_signature="mock"), cust)     # tapped again
+        assert await W.credit_intent(t["razorpay_order_id"], "pay_1", 50000) is None                                                           # webhook after
+        assert await O.credit_balance(cust["id"]) == 150000
+        # someone else cannot confirm my payment, and out-of-range amounts are refused
+        other = await make_customer(d, "9844444444", "404")
+        with pytest.raises(HTTPException):
+            await W.verify(W.VerifyIn(razorpay_order_id=t["razorpay_order_id"], razorpay_payment_id="pay_1", razorpay_signature="mock"), other)
+        with pytest.raises(Exception):
+            W.TopupIn(amount=99)
+        # with real keys: signatures are checked with the secret, and the webhook needs its own secret
+        os.environ.update(RAZORPAY_KEY_ID="rzp_live_x", RAZORPAY_KEY_SECRET="s3cret", RAZORPAY_WEBHOOK_SECRET="whsec")
+        try:
+            sig = W._sign("s3cret", "order_A|pay_B")
+            assert W.mode() == "razorpay" and W.verify_payment("order_A", "pay_B", sig) and not W.verify_payment("order_A", "pay_B", "mock") and not W.verify_payment("order_X", "pay_B", sig)
+            body = b'{"event":"payment.captured"}'
+            assert W.verify_webhook(body, W._sign("whsec", body.decode())) and not W.verify_webhook(body, "x")
+        finally:
+            for k in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"):
+                os.environ.pop(k)
+        os.environ.pop("PAYMENTS_MODE")
+        with pytest.raises(HTTPException) as e:                                          # no keys and not in mock mode: no payment is possible
+            await W.topup(W.TopupIn(amount=10000), req(), cust)
+        assert e.value.status_code == 503
+        os.environ["PAYMENTS_MODE"] = "mock"
     import asyncio
     asyncio.run(go())

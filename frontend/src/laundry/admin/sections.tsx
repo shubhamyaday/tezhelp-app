@@ -104,6 +104,9 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><StatusPill status={o.status} /><T color={colors.muted}>{o.customer_name} · {o.customer_mobile}</T></View>
           <Row2 k={`${SERVICE[o.service]} · ${SPEED[o.speed]}`} v={kgText(o.final_grams || o.est_grams)} />
           <Row2 k="Customer pays" v={rupees((o.final || o.quote).payable)} />
+          <Row2 k="Paid so far" v={rupees(o.paid || 0)} />
+          {o.balance_due > 0 ? <Row2 k="Customer still owes" v={rupees(o.balance_due)} bold color={colors.warning} /> : null}
+          {o.balance_due > 0 ? <Button small variant="secondary" testID="waive-due" title={`Waive ${rupees(o.balance_due)} (TezHelp absorbs it)`} onPress={() => run(() => post(`/orders/${id}/waive-due`, {}), "Extra waived")} /> : null}
           <Row2 k="Pro earns" v={rupees(o.pro_earning || 0)} />
           <Row2 k="Pro" v={o.pro?.name || "Not assigned"} />
           <Row2 k="Address" v={`${o.flat}, ${o.address} · ${o.pincode}`} />
@@ -213,7 +216,7 @@ export function CustomersSection({ tick }: { tick: number }) {
   return (
     <View style={{ gap: space.md }}>
       <Input value={q} onChangeText={setQ} placeholder="Search name or mobile" />
-      {!data ? <Loading /> : data.map((c) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.pincode || "no address"}</T><T v="caption" color={colors.muted}>{c.orders} orders · credits {rupees(c.credits)}</T></Card>)}
+      {!data ? <Loading /> : data.map((c) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.pincode || "no address"}</T><T v="caption" color={colors.muted}>{c.orders} orders · wallet {rupees(c.credits)}</T></Card>)}
       {data && !data.length ? <Empty icon="users" title="No customers" /> : null}
     </View>
   );

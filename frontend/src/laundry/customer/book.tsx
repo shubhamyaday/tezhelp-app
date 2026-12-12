@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 
 import { api } from "@/src/api";
 import { useT } from "@/src/i18n";
+import { addMoney } from "@/src/laundry/wallet";
 import { Row2, SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
@@ -111,7 +112,7 @@ export function BookTab({ tick }: { tick: number }) {
     let off = false;
     api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => { if (!off) { setQuote(null); setErr(e.message); } });
     return () => { off = true; };
-  }, [service, speed, kg, code, me.data?.credits]);
+  }, [service, speed, kg, code, me.data?.credits, step]);
 
   if (me.loading || prices.loading) return <Loading />;
   if (me.error && !me.data) return <ErrorView message={me.error} onRetry={me.reload} />;
@@ -135,6 +136,11 @@ export function BookTab({ tick }: { tick: number }) {
     if (!slot) return;
     setBusy(true);
     try {
+      if (quote && quote.shortfall > 0) {                      // short of money: add exactly what is missing, then book
+        const b = await addMoney(quote.shortfall, "order");
+        if (b == null) return;
+        await me.reload();
+      }
       const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code } });
       toast(t("Booked! Finding your Laundry Pro."));
       setStep("pick"); setCode(""); setNotes("");
@@ -155,13 +161,14 @@ export function BookTab({ tick }: { tick: number }) {
             <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
             <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
             {quote.discount ? <Row2 k={`${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
-            {quote.credits_used ? <Row2 k={t("TezHelp credits")} v={`− ${rupees(quote.credits_used)}`} color={colors.success} /> : null}
             <View style={{ height: 1, backgroundColor: colors.border }} />
             <Row2 k={t("Estimate")} v={rupees(quote.payable)} bold />
-            <T v="caption" color={colors.muted}>{t("We hold {amount} now and charge only the real weight after we weigh your clothes.", { amount: rupees(quote.hold) })}</T>
+            <Row2 k={t("Wallet balance")} v={rupees(quote.wallet)} />
+            {quote.shortfall > 0 ? <Row2 k={t("To add now")} v={rupees(quote.shortfall)} bold /> : null}
+            <T v="caption" color={colors.muted}>{t("We weigh your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery.")}</T>
           </Card>
         ) : null}
-        <Button testID="pay-button" title={`${t("Confirm and pay")} ${quote ? rupees(quote.hold) : ""} ${t("hold")}`} loading={busy} onPress={pay} />
+        <Button testID="pay-button" title={quote && quote.shortfall > 0 ? `${t("Add")} ${rupees(Math.ceil(quote.shortfall / 100) * 100)} ${t("and book")}` : `${t("Book and pay")} ${quote ? rupees(quote.payable) : ""}`} loading={busy} onPress={pay} />
         <Button variant="ghost" title={t("Back")} onPress={() => setStep("pick")} />
       </View>
     );
@@ -173,7 +180,7 @@ export function BookTab({ tick }: { tick: number }) {
         <Icon name="map-pin" size={18} color={colors.brandPrimary} />
         <T weight="semibold" style={{ flex: 1 }} numberOfLines={2}>{me.data.flat}, {me.data.address} · {me.data.pincode}</T>
         <Pressable testID="change-address" onPress={() => setChanging(true)}><T weight="bold" color={colors.brandPrimary}>{t("Change")}</T></Pressable>
-        {me.data.credits ? <T weight="bold" color={colors.success}>{rupees(me.data.credits)} {t("credit")}</T> : null}
+        <T weight="bold" color={colors.success}>{rupees(me.data.credits)} {t("wallet")}</T>
       </View>
       <Pressable testID="same-as-last" onPress={sameAsLast} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Icon name="rotate-ccw" size={18} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary}>{t("Same as last time")}</T>

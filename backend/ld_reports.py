@@ -63,8 +63,6 @@ async def revenue_totals(start, end) -> dict:
                     orders.add(e["ref"])
             elif a == "marketing":
                 disc += d
-            elif a == "gateway":
-                cash += d
         elif k in ("late_credit", "referral", "goodwill") and a == "marketing":
             credits += d
         elif k in ("late_refund", "refund") and a == "revenue":
@@ -73,10 +71,12 @@ async def revenue_totals(start, end) -> dict:
             claims += d
         elif k == "tip" and a.startswith("pro_payable"):
             tips += c
+        elif k == "topup" and a == "gateway":
+            cash += d
     commission = billed - pro
     net = commission - disc - credits - refunds - claims
     return {"orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
-            "claims": claims, "tezhelp_net": net, "customer_paid": cash, "tips": tips,
+            "claims": claims, "tezhelp_net": net, "money_received": cash, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
 
@@ -130,11 +130,14 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
     owed = 0
     async for e in db.ld_ledger.find({"account": {"$regex": "^pro_payable:"}}, {"_id": 0, "debit": 1, "credit": 1}):
         owed += e["credit"] - e["debit"]
+    wallets = 0
+    async for e in db.ld_ledger.find({"account": {"$regex": "^cust_credit:"}}, {"_id": 0, "debit": 1, "credit": 1}):
+        wallets += e["credit"] - e["debit"]
     prev = None
     if days > 0:
         ps, pe = window(days, 1)
         prev = await revenue_totals(ps, pe)
-    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed,
+    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed, "wallet_balances": wallets,
             "by_day": series,
             "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
             "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],

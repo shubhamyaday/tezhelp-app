@@ -3,6 +3,7 @@
 Money is integer paise, weight is integer grams, time is UTC in the database and Asia/Kolkata on screen.
 Every number a rule needs comes from the config document, never from the code (DEFAULT_CONFIG only fills gaps).
 """
+import asyncio
 import copy
 import math
 import secrets
@@ -199,7 +200,7 @@ async def coupon_stats(code: str, user_id: Optional[str] = None) -> dict:
     return {"uses": uses, "user_uses": mine, "spent": spent}
 
 
-def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", credits: int = 0, cstats: Optional[dict] = None, at: Optional[datetime] = None) -> dict:
+def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None) -> dict:
     if service not in SERVICES or speed not in SPEEDS:
         raise HTTPException(400, "Choose a service and a speed")
     if grams < 1 or grams > cfg["max_grams"]:
@@ -214,11 +215,8 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
         if not c:
             raise HTTPException(400, "That code is not valid")
         discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
-    after = subtotal - discount
-    credits_used = max(0, min(credits, after))
-    payable = after - credits_used
-    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "credits_used": credits_used, "payable": payable, "hold": ceil_to(payable * cfg["hold_multiplier"], cfg["hold_round"]) if payable else 0}
+    payable = subtotal - discount
+    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied, "payable": payable}
 
 
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:
@@ -327,27 +325,39 @@ async def trial_balance() -> dict:
     return {"debit": d, "credit": c, "balanced": d == c}
 
 
-# ---------------------------------------------------------------- payments (mock adapter: swap for Razorpay by implementing the same four calls)
+# ---------------------------------------------------------------- wallet
+# A customer's wallet is the ledger account cust_credit:<id>. Card and UPI money (Razorpay) only ever goes INTO the wallet; orders, extra
+# charges and tips are then paid FROM the wallet. Refunds and credits go back into the wallet.
+_wallet_locks: dict = {}
+
+
+async def wallet_balance(cid: str) -> int:
+    return max(0, await balance(f"cust_credit:{cid}"))
+
+
+async def wallet_spend(cid: str, amount: int, kind: str, ref: str, to_account: str):
+    """Pay `amount` out of the wallet, or raise 402 saying how much to add. The lock stops two requests spending the same money."""
+    if amount <= 0:
+        return
+    lock = _wallet_locks.setdefault(cid, asyncio.Lock())
+    async with lock:
+        bal = await wallet_balance(cid)
+        if bal < amount:
+            raise HTTPException(402, f"Add Rs {math.ceil((amount - bal) / 100)} to your wallet to continue")
+        await post(kind, ref, [(f"cust_credit:{cid}", amount, 0), (to_account, 0, amount)])
+
+
+async def wallet_add(cid: str, amount: int, kind: str, ref: str, from_account: str):
+    if amount > 0:
+        await post(kind, ref, [(from_account, amount, 0), (f"cust_credit:{cid}", 0, amount)])
+
+
 class MockGateway:
-    async def _log(self, order_id: str, kind: str, amount: int) -> dict:
-        ref = f"mock_{secrets.token_hex(5)}"
-        await _db().ld_payments.insert_one({"id": uid(), "order_id": order_id, "kind": kind, "amount": amount, "ref": ref, "ok": True, "at": iso(now())})
-        return {"ok": True, "ref": ref}
-
-    async def hold(self, order_id: str, amount: int) -> dict:
-        return await self._log(order_id, "hold", amount)
-
-    async def capture(self, order_id: str, amount: int) -> dict:
-        return await self._log(order_id, "capture", amount)
-
-    async def release(self, order_id: str, amount: int) -> dict:
-        return await self._log(order_id, "release", amount)
-
-    async def refund(self, order_id: str, amount: int) -> dict:
-        return await self._log(order_id, "refund", amount)
-
+    """Payouts to Pros are still recorded only (no bank transfer is made from here)."""
     async def payout(self, pro_id: str, amount: int) -> dict:
-        return await self._log(pro_id, "payout", amount)
+        ref = f"mock_{secrets.token_hex(5)}"
+        await _db().ld_payments.insert_one({"id": uid(), "order_id": pro_id, "kind": "payout", "amount": amount, "ref": ref, "ok": True, "at": iso(now())})
+        return {"ok": True, "ref": ref}
 
 
 def gateway() -> MockGateway:

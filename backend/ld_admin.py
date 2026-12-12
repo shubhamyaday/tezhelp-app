@@ -12,7 +12,7 @@ try:
     from backend.ld_core import *  # noqa
     from backend import ld_core as C
     from backend import ld_dispatch as D
-    from backend.ld_orders import cancel_order, order_view, _clean
+    from backend.ld_orders import cancel_order, clear_due, order_view, _clean
     from backend.ld_pro import payout_batch
     from backend.partners import admin_only
     from backend.uploads import get_object, StorageError
@@ -20,7 +20,7 @@ except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
     import ld_dispatch as D
-    from ld_orders import cancel_order, order_view, _clean
+    from ld_orders import cancel_order, clear_due, order_view, _clean
     from ld_pro import payout_batch
     from partners import admin_only
     from uploads import get_object, StorageError
@@ -134,6 +134,17 @@ async def credit(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
     return {"ok": True}
 
 
+@admin_router.post("/orders/{oid}/waive-due")
+async def waive_due(oid: str, admin: dict = Depends(admin_only)):
+    """The customer cannot or will not pay the extra for a heavier load: TezHelp absorbs it (shown as a cost) so the Pro can deliver."""
+    o = await C._db().ld_orders.find_one_and_update({"id": oid, "balance_due": {"$gt": 0}}, {"$set": {"balance_due": 0}})
+    if not o:
+        raise HTTPException(409, "No extra is waiting to be paid on this order")
+    await clear_due(o, o["balance_due"], "waived")
+    await audit(admin, "waive_due", "ld_order", oid, {"amount": o["balance_due"]})
+    return {"ok": True}
+
+
 @admin_router.post("/orders/{oid}/refund")
 async def refund(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
     o = await C._db().ld_orders.find_one({"id": oid}, {"_id": 0})
@@ -142,8 +153,8 @@ async def refund(oid: str, body: MoneyIn, admin: dict = Depends(admin_only)):
     paid = (o.get("final") or o["quote"])["payable"] + o.get("tip", 0)
     if body.amount > paid:
         raise HTTPException(400, f"Refund can be at most Rs {paid // 100}")
-    await gateway().refund(oid, body.amount)
-    await C.post("refund", oid, [("revenue", body.amount, 0), ("gateway", 0, body.amount)])
+    await C.post("refund", oid, [("revenue", body.amount, 0), (f"cust_credit:{o['customer_id']}", 0, body.amount)])      # refunds go to the customer's wallet
+    await notify(o["customer_id"], "booking_update", "Refund in your wallet", f"Rs {body.amount // 100} refunded to your TezHelp wallet for {o['no']}.", f"/orders/{oid}")
     await C.event(oid, "refund", admin, f"Refund Rs {body.amount // 100}: {body.note}")
     await audit(admin, "refund", "ld_order", oid, {"amount": body.amount})
     return {"ok": True}

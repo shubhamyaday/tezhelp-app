@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth";
 import { AccountTab } from "@/src/laundry/customer/account";
 import { BookTab } from "@/src/laundry/customer/book";
+import { WalletTab } from "@/src/laundry/wallet";
 import { OrdersTab } from "@/src/laundry/customer/orders";
 import { BottomTabs, Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
@@ -31,9 +32,10 @@ export default function Home() {
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((x) => x + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
         {tab === "book" ? <BookTab tick={tick} /> : null}
         {tab === "orders" ? <OrdersTab tick={tick} onBook={() => setTab("book")} /> : null}
+        {tab === "wallet" ? <WalletTab tick={tick} /> : null}
         {tab === "account" ? <AccountTab /> : null}
       </ScrollView>
-      <BottomTabs value={tab} onChange={setTab} tabs={[["book", t("Book"), "washing-machine"], ["orders", t("Orders"), "package"], ["account", t("Account"), "user"]]} />
+      <BottomTabs value={tab} onChange={setTab} tabs={[["book", t("Book"), "washing-machine"], ["orders", t("Orders"), "package"], ["wallet", t("Wallet"), "wallet"], ["account", t("Account"), "user"]]} />
     </View>
   );
 }

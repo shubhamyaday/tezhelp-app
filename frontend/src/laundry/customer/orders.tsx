@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { api, fileUrl } from "@/src/api";
 import { useT } from "@/src/i18n";
 import { Row2, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { addMoney } from "@/src/laundry/wallet";
 import { downloadAuthed } from "@/src/admin/download";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, Sheet, T, toast } from "@/src/ui";
@@ -54,6 +55,7 @@ export function OrderDetail({ id }: { id: string }) {
   const router = useRouter();
   const { data: o, error, reload } = usePoll<any>(`/laundry/orders/${id}`, [id], 5);
   const prices = usePoll<any>("/laundry/prices", [], 600);
+  const meQ = usePoll<any>("/laundry/me", [o?.balance_due], 15);
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
   const [fav, setFav] = useState(false);
@@ -69,6 +71,16 @@ export function OrderDetail({ id }: { id: string }) {
   const act = async (fn: () => Promise<any>, ok?: string) => { setBusy(true); try { await fn(); if (ok) toast(ok); await reload(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } };
   const photo = (u?: string) => u ? <Image source={{ uri: fileUrl(u) }} style={{ width: 96, height: 96, borderRadius: radius.md }} /> : null;
   const delivered = ["delivered", "closed", "claim_open"].includes(o.status);
+  const due = o.balance_due || 0;
+  const wallet = meQ.data?.credits ?? 0;
+  const payDue = async (topFirst: boolean) => {
+    setBusy(true);
+    try {
+      if (topFirst && wallet < due) { const b = await addMoney(due - wallet, "extra"); if (b == null) return; }
+      await api(`/laundry/orders/${id}/pay-due`, { method: "POST", body: {} });
+      toast(t("Paid. Thank you!")); await reload();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
 
   return (
     <View style={{ gap: space.lg }}>
@@ -77,7 +89,17 @@ export function OrderDetail({ id }: { id: string }) {
         <StatusPill status={o.status} />
       </View>
 
-      {o.status === "cancelled" ? <Card tone="sage"><T>{t("This order was cancelled. Any hold on your payment is released.")}</T></Card> : (
+      {due > 0 ? (
+        <Card testID="due-banner" style={{ gap: space.sm, borderColor: colors.brandPrimary, borderWidth: 2 }}>
+          <T v="h3">{t("Please pay {amount} more", { amount: rupees(due) })}</T>
+          <T color={colors.muted}>{t("Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: kgText(o.final_grams || 0), e: kgText(o.est_grams) })}</T>
+          <Button testID="pay-now" title={wallet >= due ? `${t("Pay now")} ${rupees(due)}` : `${t("Pay now")} ${rupees(due)} ${t("online")}`} loading={busy} onPress={() => payDue(true)} />
+          {wallet >= due ? <T v="caption" color={colors.muted}>{t("Taken from your wallet balance of {amount}.", { amount: rupees(wallet) })}</T> : wallet > 0 ? <T v="caption" color={colors.muted}>{t("Your wallet has {amount}, so we will ask for the rest.", { amount: rupees(wallet) })}</T> : null}
+        </Card>
+      ) : null}
+      {o.refunded > 0 ? <Card tone="sage" testID="refund-note"><T weight="bold" color={colors.success}>{t("{amount} is back in your wallet", { amount: rupees(o.refunded) })}</T><T color={colors.muted}>{t("Your clothes weighed less than you booked.")}</T></Card> : null}
+
+      {o.status === "cancelled" ? <Card tone="sage"><T>{t("This order was cancelled. What you paid is back in your wallet.")}</T></Card> : (
         <Card style={{ gap: 0 }}>
           {STEPS.map(([k, label], i) => {
             const done = i <= idx;
@@ -124,7 +146,6 @@ export function OrderDetail({ id }: { id: string }) {
       <Card style={{ gap: space.sm }}>
         <Row2 k={`${kgText(q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
         {q.discount ? <Row2 k={`${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
-        {q.credits_used ? <Row2 k={t("TezHelp credits")} v={`− ${rupees(q.credits_used)}`} color={colors.success} /> : null}
         {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}
         <Row2 k={o.final ? t("Final amount") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
         {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t("Weighed {w} (you booked {e}).", { w: kgText(o.final_grams), e: kgText(o.est_grams) })}</T> : null}

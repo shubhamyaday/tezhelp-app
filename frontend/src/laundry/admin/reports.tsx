@@ -189,7 +189,8 @@ export function RevenueSection({ tick }: { tick: number }) {
       </Card>
 
       <Grid>
-        <Kpi label="Customers paid (cash in)" value={rupees(t.customer_paid)} sub="Sales less coupons and credits used" />
+        <Kpi label="Money received (Razorpay)" value={rupees(t.money_received)} sub="Wallet top-ups paid online" />
+        <Kpi label="Held in customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub="Owed back to customers: topped up, not spent" />
         <Kpi label="Tips" value={rupees(t.tips)} tone={colors.success} sub="100% goes to Pros, not TezHelp revenue" />
         <Kpi label="Owed to Pros right now" value={rupees(data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
       </Grid>

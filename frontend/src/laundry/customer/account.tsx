@@ -36,7 +36,7 @@ export function AccountTab() {
       ) : null}
       {me ? (
         <Card tone="sage" style={{ gap: space.sm }}>
-          <T v="label" color={colors.muted}>{t("CREDITS")}</T>
+          <T v="label" color={colors.muted}>{t("WALLET")}</T>
           <T v="h1" color={colors.success}>{rupees(me.credits)}</T>
           <T weight="bold">{t("Refer a friend: you both get ₹100")}</T>
           <T color={colors.muted}>{t("Share your code")} <T weight="extrabold" color={colors.brandPrimary} testID="referral-code">{me.referral_code}</T>. {t("Credit comes after their first delivered order.")}</T>

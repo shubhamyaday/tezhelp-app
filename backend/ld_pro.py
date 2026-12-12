@@ -155,8 +155,8 @@ async def decline(oid: str, p: dict = Depends(active_pro)):
 
 
 def _job_view(o: dict) -> dict:
-    """What a Pro may see: the address she needs, the earning, the care notes. Never the customer's mobile (calls go through the masked number)."""
-    keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "pincode", "flat", "address", "landmark", "lat", "lng", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip")
+    """What a Pro may see: the address they need, the earning, the care notes. Never the customer's mobile (calls go through the masked number)."""
+    keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "pincode", "flat", "address", "landmark", "lat", "lng", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip", "balance_due")
     return {**{k: o.get(k) for k in keep}, "maps_url": maps_url(o.get("lat"), o.get("lng"))}
 
 
@@ -230,13 +230,15 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             disc = min(coupon_discount(cpn, q["subtotal"]), base.get("discount", 0) if cpn.get("budget") else q["subtotal"])
         if base.get("coupon"):
             await C._db().ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"discount": disc}})
-        cred = min(base.get("credits_used", 0), q["subtotal"] - disc)
-        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "credits_used": cred, "payable": q["subtotal"] - disc - cred, "est_grams": grams}
+        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "payable": q["subtotal"] - disc, "est_grams": grams}
         sets["final"] = final
         sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
             await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: weighed {grams / 1000:g} kg vs {cur['est_grams'] / 1000:g} kg estimate", "heavy")
             await notify(cur["customer_id"], "booking_update", "Your laundry weighed more", f"{cur['no']}: {grams / 1000:g} kg on the scale (you booked {cur['est_grams'] / 1000:g} kg). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
+    elif step == "out":
+        if cur.get("balance_due", 0) > 0:
+            raise HTTPException(409, f"Waiting for the customer to pay the extra Rs {cur['balance_due'] // 100}. We will tell you when it is done.")
     elif step == "deliver":
         if not photo and (not otp or otp != cur.get("otp")):
             raise HTTPException(400, "Take a photo at the door, or ask the customer for their 4-digit code")
@@ -252,6 +254,8 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         new = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
     if ceid:
         await db.ld_client_events.insert_one({"id": ceid, "order_id": o["id"], "step": step, "at": iso(at)})
+    if step == "weigh":
+        await settle_weighing(new, at)
     if step == "collect":
         await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your laundry.", f"/orders/{o['id']}")
     if step == "out":
@@ -262,21 +266,33 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
     return _job_view(new)
 
 
+async def settle_weighing(o: dict, at):
+    """After the real weight is known: give back what was paid over, or ask for what is still due."""
+    db = C._db()
+    paid, final = o.get("paid", 0), o["final"]["payable"]
+    cid = o["customer_id"]
+    if paid > final:
+        diff = paid - final
+        await C.post("settle_refund", o["id"], [(f"order_paid:{o['id']}", diff, 0), (f"cust_credit:{cid}", 0, diff)])
+        await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"paid": final, "refunded": diff}})
+        await notify(cid, "booking_update", "Money back in your wallet", f"{o['no']} weighed {o['final_grams'] / 1000:g} kg. Rs {diff // 100} went back to your wallet.", f"/orders/{o['id']}", must_see=True)
+    elif final > paid:
+        due = final - paid
+        await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"balance_due": due, "due_at": iso(at)}})
+        await notify(cid, "booking_update", "A little more to pay", f"{o['no']} weighed {o['final_grams'] / 1000:g} kg. Please pay Rs {due // 100} more so we can deliver.", f"/orders/{o['id']}", must_see=True)
+
+
 async def finish_delivery(o: dict, pro: dict, at):
     """Capture the real amount, credit the Pro, settle lateness, update her points and the referral."""
     db = C._db()
     cfg = await get_config()
     q = o.get("final") or o["quote"]
-    charge = q["payable"]
-    if charge:
-        await gateway().capture(o["id"], charge)
-    held = o.get("hold", 0)
-    if held and held > charge:
-        await gateway().release(o["id"], held - charge)
     cid, pid = o["customer_id"], pro["id"]
     cost = o.get("pro_earning", 0)
-    ents = [("gateway", charge, 0), ("marketing", q.get("discount", 0), 0), (f"cust_credit:{cid}", q.get("credits_used", 0), 0), ("revenue", 0, q["subtotal"]),
-            ("revenue", cost, 0), (f"pro_payable:{pid}", 0, cost)]
+    paid = o.get("paid", 0)
+    waived = max(0, q["payable"] - paid)          # an extra the customer never paid, waived by TezHelp: it is TezHelp's cost
+    # what the customer paid for this order becomes TezHelp's sales; the Pro's share is set aside for her
+    ents = [(f"order_paid:{o['id']}", paid, 0), ("marketing", q.get("discount", 0) + waived, 0), ("revenue", 0, q["subtotal"]), ("revenue", cost, 0), (f"pro_payable:{pid}", 0, cost)]
     await C.post("delivery", o["id"], ents)
     late = parse(o["deliver_by"]) < at
     note = ""
@@ -289,8 +305,7 @@ async def finish_delivery(o: dict, pro: dict, at):
             nd = kg_price(cfg, o["service"], "next_day")["customer"]
             prem = max(0, amount_for(o["billable_grams"], q["rate"] - nd))
             if prem:
-                await gateway().refund(o["id"], prem)
-                await C.post("late_refund", o["id"], [("revenue", prem, 0), ("gateway", 0, prem)])
+                await C.post("late_refund", o["id"], [("revenue", prem, 0), (f"cust_credit:{cid}", 0, prem)])
             note = f"Late: express premium Rs {prem // 100} refunded"
         await notify(cid, "booking_update", "Sorry we were late", note, f"/orders/{o['id']}")
         await C.event(o["id"], "late", {"role": "system"}, note)

@@ -59,7 +59,8 @@ export default function JobScreen() {
     else if (r.photo) setPhoto(r.photo);
   };
   const needPhoto = cur && "photo" in cur && cur.photo && !("optionalPhoto" in cur && cur.optionalPhoto);
-  const canGo = cur && (!needPhoto || !!photo || (cur.key === "deliver" && otp.length === 4));
+  const waiting = !!cur && cur.key === "out" && (j.balance_due || 0) > 0;
+  const canGo = cur && !waiting && (!needPhoto || !!photo || (cur.key === "deliver" && otp.length === 4));
   const go = async () => {
     if (!cur) return;
     setBusy(true);
@@ -108,6 +109,7 @@ export default function JobScreen() {
               <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name={cur.icon as any} size={28} color={colors.brandPrimary} /></View>
               <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>{t("STEP")} {Math.min(idx + 1, 7)} / 7</T><T v="h1" style={{ fontSize: 24 }}>{t(cur.title)}</T></View>
             </View>
+            {waiting ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }} testID="waiting-customer"><T weight="bold" style={BIG}>{t("Waiting for the customer to pay {amount} extra", { amount: rupees(j.balance_due) })}</T><T color={colors.muted}>{t("We have asked them. This unlocks by itself once they pay.")}</T></View> : null}
             <T style={BIG} color={colors.muted}>{t(cur.help)}</T>
             {"weight" in cur && cur.weight ? <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} /> : null}
             {"photo" in cur && cur.photo ? (
