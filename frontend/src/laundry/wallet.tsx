@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
 import { useT } from "@/src/i18n";
-import { istTime, rupees, usePoll } from "@/src/laundry/kit";
+import { OptionGrid, istTime, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { openCheckout } from "@/src/utils/razorpay";
 import { Button, Card, ErrorView, Icon, Input, Loading, T, toast } from "@/src/ui";
@@ -28,18 +28,20 @@ export function WalletTab({ tick }: { tick: number }) {
   const [bump, setBump] = useState(0);
   const { data, error, reload } = usePoll<any>("/laundry/wallet", [tick, bump], 30);
   const [custom, setCustom] = useState("");
-  const [busy, setBusy] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState(0);
+  const [other, setOther] = useState(false);
   if (!data && !error) return <Loading />;
   if (!data) return <ErrorView message={error} onRetry={reload} />;
   const add = async (paise: number) => {
-    setBusy(paise);
+    setBusy(true);
     try {
       const b = await addMoney(paise);
-      if (b != null) { toast(t("Added {amount} to your wallet", { amount: rupees(paise) })); setCustom(""); setBump((x) => x + 1); }
-    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(null); }
+      if (b != null) { toast(t("Added {amount} to your wallet", { amount: rupees(paise) })); setCustom(""); setSel(0); setOther(false); setBump((x) => x + 1); }
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
-  const customPaise = Math.round((Number(custom) || 0) * 100);
-  const customOk = customPaise >= data.min && customPaise <= data.max;
+  const amount = other ? Math.round((Number(custom) || 0) * 100) : sel;
+  const amountOk = amount >= data.min && amount <= data.max;
   return (
     <View style={{ gap: space.lg }}>
       <Card tone="sage" style={{ gap: 4 }}>
@@ -51,18 +53,11 @@ export function WalletTab({ tick }: { tick: number }) {
       <View style={{ gap: space.sm }}>
         <T v="h3">{t("Add money")}</T>
         {!data.ready ? <Card tone="sage"><T>{t("Online payments are not switched on yet.")}</T></Card> : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          {data.presets.map((a: number) => (
-            <Pressable key={a} testID={`topup-${a / 100}`} disabled={busy !== null || !data.ready} onPress={() => add(a)}
-              style={{ minWidth: 96, minHeight: 52, paddingHorizontal: space.lg, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.brandPrimary, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center", opacity: busy !== null && busy !== a ? 0.5 : 1 }}>
-              <T weight="bold" color={colors.brandPrimary}>{busy === a ? "…" : `+ ${rupees(a)}`}</T>
-            </Pressable>
-          ))}
-        </View>
-        <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
-          <View style={{ flex: 1 }}><Input label={t("Other amount (₹)")} value={custom} onChangeText={(v) => setCustom(v.replace(/\D/g, "").slice(0, 5))} keyboardType="number-pad" placeholder="750" testID="topup-custom" /></View>
-          <Button small testID="topup-custom-go" title={t("Add")} disabled={!customOk || !data.ready || busy !== null} loading={busy === customPaise} onPress={() => add(customPaise)} />
-        </View>
+        <OptionGrid cols={4} minHeight={56} value={other ? "other" : sel ? String(sel) : null}
+          onSelect={(k) => { if (k === "other") { setOther(true); setSel(0); } else { setOther(false); setSel(Number(k)); setCustom(""); } }}
+          items={[...data.presets.map((a: number) => ({ key: String(a), label: rupees(a), testID: `topup-${a / 100}` })), { key: "other", label: t("Other"), testID: "topup-other" }]} />
+        {other ? <Input label={t("Amount (₹)")} value={custom} onChangeText={(v) => setCustom(v.replace(/\D/g, "").slice(0, 5))} keyboardType="number-pad" placeholder="750" testID="topup-custom" /> : null}
+        <Button testID="topup-go" title={amount ? `${t("Add")} ${rupees(amount)}` : t("Choose an amount")} disabled={!amountOk || !data.ready || busy} loading={busy} onPress={() => add(amount)} />
         <T v="caption" color={colors.muted}>{t("From {min} to {max} at a time. Paid securely through Razorpay.", { min: rupees(data.min), max: rupees(data.max) })}</T>
       </View>
 

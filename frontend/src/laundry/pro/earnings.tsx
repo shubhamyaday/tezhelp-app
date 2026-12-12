@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { SERVICE, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { SERVICE, istTime, kgText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Input, Loading, T, toast } from "@/src/ui";
 
@@ -84,7 +84,7 @@ export function MeTab({ me, reloadMe }: { me: any; reloadMe: () => void }) {
       {me.status === "active" ? <Button variant="outline" title={me.holiday_until ? t("I am back from holiday") : t("Holiday mode (3 days)")} onPress={() => holiday(!me.holiday_until)} /> : null}
       <Card style={{ gap: space.md }}>
         <T v="label" color={colors.muted}>{t("LANGUAGE")}</T>
-        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{LANGS.map((l) => <Chip key={l.key} label={l.label} selected={lang === l.key} onPress={() => setLang(l.key)} />)}</View>
+        <OptionGrid cols={2} minHeight={48} value={lang} onSelect={(k) => setLang(k as any)} items={LANGS.map((l) => ({ key: l.key, label: l.label }))} />
       </Card>
       <Button variant="outline" icon="phone" title={t("Call TezHelp support")} onPress={() => Linking.openURL("tel:9935556714")} />
       <Button testID="logout" variant="danger" title={t("Log out")} onPress={async () => { await signOut(); router.replace("/"); }} />

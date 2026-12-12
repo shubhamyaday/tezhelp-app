@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { useT } from "@/src/i18n";
 import { addMoney } from "@/src/laundry/wallet";
-import { Row2, SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { OptionGrid, Row2, SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
 import { Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, T, toast } from "@/src/ui";
@@ -205,9 +205,16 @@ export function BookTab({ tick }: { tick: number }) {
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>
         {slots.data && !slots.data.length ? <Card tone="sage"><T>{speed === "express" ? t("Express booking closed for today (11 am cut-off). Try next-day.") : t("No pickup slots left right now.")}</T></Card> : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          {(slots.data || []).map((s) => <Chip key={s.date + s.start} testID={`slot-${s.date}-${s.start}`} label={s.label} selected={!!slot && slot.date === s.date && slot.start === s.start} onPress={() => setSlot(s)} />)}
-        </View>
+        {Object.entries((slots.data || []).reduce((g: Record<string, any[]>, x: any) => { (g[x.date] = g[x.date] || []).push(x); return g; }, {})).map(([date, list]: [string, any[]]) => (
+          <View key={date} style={{ gap: space.sm }}>
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
+              <T weight="extrabold">{list[0].label.split(" ")[0] === "Today" ? t("Today") : t("Tomorrow")}</T>
+              <T v="caption" color={colors.muted}>{new Date(date + "T12:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</T>
+            </View>
+            <OptionGrid cols={2} value={slot ? slot.date + slot.start : null} onSelect={(k) => setSlot(list.find((x) => x.date + x.start === k))}
+              items={list.map((x) => { const h = parseInt(x.start, 10); return { key: x.date + x.start, label: `${x.start} – ${x.end}`, sub: h < 12 ? t("Morning") : h < 16 ? t("Afternoon") : t("Evening"), testID: `slot-${x.date}-${x.start}` }; })} />
+          </View>
+        ))}
       </View>
       <Card tone="sage" style={{ gap: 6 }}>
         <Row2 k={t("Estimated price")} v={quote ? rupees(quote.payable) : "…"} bold />

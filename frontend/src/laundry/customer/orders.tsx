@@ -6,6 +6,7 @@ import { api, fileUrl } from "@/src/api";
 import { useT } from "@/src/i18n";
 import { Row2, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { ChatButton } from "@/src/laundry/chat";
+import { OptionGrid } from "@/src/laundry/kit";
 import { addMoney } from "@/src/laundry/wallet";
 import { downloadAuthed } from "@/src/admin/download";
 import { radius, space, useTheme } from "@/src/theme";
@@ -169,9 +170,9 @@ export function OrderDetail({ id }: { id: string }) {
             <Card style={{ gap: space.md }}>
               <T v="h3">{t("Add a tip")}</T>
               <T color={colors.muted}>{t("100% goes to your Laundry Pro.")}</T>
-              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                {(prices.data?.tips || [2000, 5000, 10000]).map((a: number) => <Chip key={a} testID={`tip-${a / 100}`} label={rupees(a)} onPress={() => act(() => api(`/laundry/orders/${id}/tip`, { body: { amount: a } }), t("Tip sent"))} />)}
-              </View>
+              <OptionGrid cols={(prices.data?.tips || [1, 2, 3]).length} minHeight={52}
+                items={(prices.data?.tips || [2000, 5000, 10000]).map((a: number) => ({ key: String(a), label: rupees(a), testID: `tip-${a / 100}` }))}
+                onSelect={(k) => act(() => api(`/laundry/orders/${id}/tip`, { body: { amount: Number(k) } }), t("Tip sent"))} />
               <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
                 <View style={{ flex: 1 }}><Input value={tipCustom} onChangeText={setTipCustom} keyboardType="number-pad" placeholder={t("Other amount (₹)")} /></View>
                 <Button small title={t("Send")} disabled={!Number(tipCustom)} onPress={() => act(() => api(`/laundry/orders/${id}/tip`, { body: { amount: Math.round(Number(tipCustom) * 100) } }), t("Tip sent"))} />
@@ -188,9 +189,8 @@ export function OrderDetail({ id }: { id: string }) {
       {!delivered && o.status !== "cancelled" && !o.can_cancel ? <T v="caption" color={colors.muted}>{t("Need help with this order? Call")} {prices.data?.support_phone}</T> : null}
 
       <Sheet visible={problem} onClose={() => setProblem(false)} title={t("What went wrong?")}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          {[["damage", "Damage"], ["missing", "Missing item"], ["stain", "Stain left"], ["late", "Late"], ["redo", "Wash again"]].map(([k, l]) => <Chip key={k} label={t(l)} selected={kind === k} onPress={() => setKind(k)} testID={`problem-${k}`} />)}
-        </View>
+        <OptionGrid cols={2} value={kind} onSelect={setKind} minHeight={52}
+          items={[["damage", "Damage", "shirt"], ["missing", "Missing item", "search"], ["stain", "Stain left", "droplet"], ["late", "Late", "clock"], ["redo", "Wash again", "rotate-ccw"]].map(([k, l, ic]) => ({ key: k, label: t(l), icon: ic, testID: `problem-${k}` }))} />
         <Input value={ptext} onChangeText={setPtext} multiline placeholder={t("Tell us what happened")} testID="problem-text" />
         <Button title={t("Send")} loading={busy} onPress={() => act(async () => { await api(`/laundry/orders/${id}/problem`, { body: { kind, text: ptext } }); setProblem(false); }, t("We are looking into it"))} testID="problem-send" />
       </Sheet>

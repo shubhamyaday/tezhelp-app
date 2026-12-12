@@ -106,3 +106,30 @@ export function Row2({ k, v, bold, color }: { k: string; v: string; bold?: boole
     </View>
   );
 }
+
+export type Opt = { key: string; label: string; sub?: string; testID?: string; icon?: string };
+
+/** Choices laid out as an even grid of tiles that fill the width, instead of a ragged wrap of pills. An odd last tile stretches across the row. */
+export function OptionGrid({ items, value, onSelect, cols = 2, gap = space.sm, minHeight = 60 }: { items: Opt[]; value?: string | null; onSelect: (k: string) => void; cols?: number; gap?: number; minHeight?: number }) {
+  const { colors } = useTheme();
+  const stretchLast = items.length % cols === 1 && items.length > 1;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -gap / 2 }}>
+      {items.map((it, i) => {
+        const on = value === it.key;
+        const wide = stretchLast && i === items.length - 1;
+        return (
+          <View key={it.key} style={{ width: wide ? "100%" : `${100 / cols}%`, padding: gap / 2 }}>
+            <Pressable testID={it.testID} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onSelect(it.key)}
+              style={{ minHeight, borderRadius: radius.md, borderWidth: 1.5, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary, alignItems: "center", justifyContent: "center", paddingVertical: space.sm, paddingHorizontal: space.sm, gap: 2 }}>
+              {it.icon ? <Icon name={it.icon as any} size={18} color={on ? colors.brandPrimary : colors.muted} /> : null}
+              <T weight="bold" color={on ? colors.brandPrimary : colors.onSurface} style={{ textAlign: "center" }}>{it.label}</T>
+              {it.sub ? <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>{it.sub}</T> : null}
+              {on ? <View style={{ position: "absolute", top: 6, right: 6, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name="check" size={11} color="#fff" /></View> : null}
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+}

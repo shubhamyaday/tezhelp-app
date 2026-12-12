@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { rupees, usePoll } from "@/src/laundry/kit";
+import { rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, T, toast } from "@/src/ui";
 
@@ -44,7 +44,7 @@ export function AccountTab() {
       ) : null}
       <Card style={{ gap: space.md }}>
         <T v="label" color={colors.muted}>{t("LANGUAGE")}</T>
-        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{LANGS.map((l) => <Chip key={l.key} label={l.label} selected={lang === l.key} onPress={() => setLang(l.key)} />)}</View>
+        <OptionGrid cols={2} minHeight={48} value={lang} onSelect={(k) => setLang(k as any)} items={LANGS.map((l) => ({ key: l.key, label: l.label }))} />
       </Card>
       <View style={{ gap: space.sm }}>
         <T v="h2">{t("Help")}</T>
