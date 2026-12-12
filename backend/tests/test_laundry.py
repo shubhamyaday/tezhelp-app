@@ -1040,3 +1040,10 @@ def test_gst_parts_matches_the_worked_example():
     g = C.gst_parts(100000, 0, 75000, 1000, 18, 5)
     assert g["platform_base"] == 26000 and g["gst_platform"] == 4680 and g["gst_service"] == 3750 and g["gst"] == 8430
     assert 100000 + 1000 + g["gst"] == 109430
+
+
+def test_default_gst_is_a_flat_18_percent():
+    q = C.quote(C.DEFAULT_CONFIG, "wash_fold", "next_day", 5000)
+    assert q["subtotal"] == 34500 and q["gst"] == 6210 and q["payable"] == 40710
+    q = C.quote({**C.DEFAULT_CONFIG, "trust_fee": {"amount": 1000}}, "wash_fold", "next_day", 5000)
+    assert q["gst"] == 6390 and q["payable"] == 34500 + 1000 + 6390

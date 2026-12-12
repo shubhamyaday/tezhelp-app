@@ -54,7 +54,7 @@ DEFAULT_CONFIG = {
     "id": "global",
     "city": "Gurugram",
     # GST is added on top of the price, on the amount after any coupon. TezHelp collects it for the government (ledger account gst_payable) and it is not TezHelp revenue.
-    "gst": {"pct": 18, "service_pct": 5, "gstin": "", "sac": "999799", "service_sac": "999711"},
+    "gst": {"pct": 18, "service_pct": 18, "gstin": "", "sac": "999799", "service_sac": "999711"},
     # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
     # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
     "trust_fee": {"amount": 0},

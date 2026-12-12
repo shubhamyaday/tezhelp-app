@@ -78,3 +78,6 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Customer pays price + fee + GST. Example: Rs 1000 price, TezHelp keeps 25% (Rs 250), fee Rs 10: 18% on (250 + 10) = 46.80, 5% on the Pro's 750 = 37.50, total Rs 1094.30.
 - A coupon comes out of TezHelp's share first, so the Pro's 5% base never shrinks (the Pro is paid the same). The customer sees only "Est. govt. taxes" (no rates); tapping it shows the explanation. The invoice carries the full breakdown.
 - Quote fields: pro_share, gst_service (5%), gst_platform (18%), gst (sum). Built by `gst_parts` in ld_core.
+
+### GST simplified to a flat 18% (for now)
+- Default is 18% on both bases (Pro's share and TezHelp's share plus fee), so GST is 18% of price after coupon plus the fee, as in the first version. The split machinery stays; the 5% service rate is just an admin setting (Prices & offers) that can be set back to 5 when the CA confirms the marketplace treatment.
