@@ -13,7 +13,7 @@ export function Wrap({ children, tone }: { children: React.ReactNode; tone?: "al
   const bg = tone === "alt" ? colors.brandTertiary : tone === "plum" ? colors.surfaceInverse : "transparent";
   return (
     <View style={{ backgroundColor: bg, paddingVertical: space.xxl, paddingHorizontal: space.xl }}>
-      <View style={{ maxWidth: 960, width: "100%", alignSelf: "center", gap: space.xl }}>{children}</View>
+      <View style={{ maxWidth: 1160, width: "100%", alignSelf: "center", gap: space.xl }}>{children}</View>
     </View>
   );
 }
@@ -93,10 +93,10 @@ export function Testimonials() {
   );
   return (
     <View style={{ paddingVertical: space.xxl, gap: space.xl }}>
-      <View style={{ paddingHorizontal: space.xl, maxWidth: 960, width: "100%", alignSelf: "center", gap: 6 }}>
+      <View style={{ paddingHorizontal: space.xl, width: "100%", alignItems: "center" }}><View style={{ maxWidth: 1160, width: "100%", gap: 6 }}>
         <T v="h1" style={{ fontSize: 28 }}>{t("People love getting their weekends back")}</T>
         <T color={colors.muted}>{t("What our customers say.")}</T>
-      </View>
+      </View></View>
       <View testID="testimonials" style={{ overflow: "hidden" }}>
         <Animated.View style={{ flexDirection: "row", width: w ? w * 2 : undefined, transform: [{ translateX: x }] }}>
           {row("a", true)}

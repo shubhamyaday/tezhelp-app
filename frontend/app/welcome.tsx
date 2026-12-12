@@ -10,9 +10,10 @@ import { FaqSection, PincodeCheck, ProsSection, Testimonials, Wrap as Section } 
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/src/laundry/links";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
+import { useWide } from "@/src/useWide";
 
 const STEPS: [string, string, string][] = [
-  ["calendar-check", "Book in a minute", "Choose wash + fold or wash + iron, a rough weight and a pickup time. Only a small hold now, never the full price."],
+  ["calendar-check", "Book in a minute", "Choose wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet."],
   ["shopping-bag", "A Laundry Pro collects", "A verified Laundry Pro from your area picks up your bag at the time you choose, free of charge."],
   ["scale", "Weighed on camera", "Your Laundry Pro weighs your dry clothes on a scale and sends you the photo. You are charged for the real weight only."],
   ["truck", "Back at your door", "Clean, folded clothes by 8 pm the next day. Need it sooner? Express is back the same day."],
@@ -39,12 +40,34 @@ function StoreButton({ label, icon, url }: { label: string; icon: any; url: stri
   );
 }
 
+const TRACK: [string, string][] = [["shopping-bag", "Picked up from your door"], ["scale", "Weighed on camera"], ["sparkles", "Washed, dried and folded"], ["truck", "Back by 8 pm next day"]];
+
+/** A picture of the order journey that sits beside the headline on a wide screen. */
+function HeroPanel() {
+  const { colors } = useTheme();
+  const { t } = useT();
+  return (
+    <View testID="hero-panel" style={{ flex: 1, minWidth: 340, backgroundColor: colors.brandTertiary, borderRadius: radius.xl, padding: space.xl, gap: space.lg }}>
+      <T v="caption" weight="bold" color={colors.brandPrimary}>{t("YOUR ORDER, STEP BY STEP")}</T>
+      {TRACK.map(([icon, label], n) => (
+        <View key={label} style={{ flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: "#fff", borderRadius: radius.lg, padding: space.md }}>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: n === 3 ? colors.success : colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name={icon as any} size={22} color="#fff" /></View>
+          <T weight="semibold" style={{ flex: 1 }}>{t(label)}</T>
+          <Icon name="check" size={18} color={colors.success} />
+        </View>
+      ))}
+      <T color={colors.muted}>{t("Free pickup and delivery. You pay only for the weight on the scale.")}</T>
+    </View>
+  );
+}
+
 /** Landing page for people who are not signed in. */
 export default function Welcome() {
   const { colors } = useTheme();
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const wide = useWide(960);
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const startOrder = () => router.push({ pathname: "/auth/login", params: { next: "/home" } });
   const p = prices.data?.prices;
@@ -53,16 +76,20 @@ export default function Welcome() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ paddingBottom: insets.bottom }}>
       {/* top bar */}
-      <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1040, width: "100%", alignSelf: "center" }}>
+      <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center" }}>
         <Logo size={40} />
-        <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
+          {wide ? <T testID="nav-pro" weight="semibold" color={colors.brandPrimary} onPress={() => router.push("/auth/pro")}>{t("Become a Laundry Pro")}</T> : null}
+          <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+        </View>
       </View>
 
       {/* hero */}
       <Section>
-        <View style={{ gap: space.lg, maxWidth: 640 }}>
+       <View style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch", gap: space.xxl }}>
+        <View style={{ gap: space.lg, flex: wide ? 1.15 : undefined, maxWidth: wide ? undefined : 640 }}>
           <T v="caption" weight="bold" color={colors.brandPrimary}>{t("ON-DEMAND LAUNDRY")}</T>
-          <T style={{ fontSize: 40, lineHeight: 46 }} weight="extrabold">{t("The smart way to do laundry.")}</T>
+          <T style={{ fontSize: wide ? 56 : 40, lineHeight: wide ? 64 : 46 }} weight="extrabold">{t("The smart way to do laundry.")}</T>
           <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("Book a verified Laundry Pro near you. They collect your clothes, wash and fold or iron them, and bring them back. Free pickup and delivery, and you pay only by the kilo.")}</T>
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
             <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
@@ -71,6 +98,8 @@ export default function Welcome() {
           <PincodeCheck onOrder={startOrder} />
           <T v="caption" color={colors.muted}>{t("Back by 8 pm next day · Express same day · Free pickup and delivery")}</T>
         </View>
+        {wide ? <HeroPanel /> : null}
+       </View>
       </Section>
 
       {/* how it works */}

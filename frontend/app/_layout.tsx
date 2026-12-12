@@ -69,7 +69,7 @@ function WebFrame({ children }: { children: React.ReactNode }) {
   const wide = useWide(700);
   const path = usePathname();
   if (!wide) return <>{children}</>;
-  if (path === "/admin" || path === "/admin/" || path === "/offices") return <>{children}</>;
+  if (path === "/admin" || path === "/admin/" || path === "/offices" || path === "/welcome") return <>{children}</>;     // the landing page is a full website on a desktop
   const admin = path.startsWith("/admin");
   return (
     <View style={{ flex: 1, backgroundColor: "#E9EEEA", alignItems: "center" }}>
