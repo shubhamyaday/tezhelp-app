@@ -87,7 +87,7 @@ function ServiceCard({ id, on, onPress, price, sub }: { id: string; on: boolean;
   );
 }
 
-export function BookTab({ tick }: { tick: number }) {
+export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => void }) {
   const { colors } = useTheme();
   const { t } = useT();
   const router = useRouter();
@@ -176,12 +176,28 @@ export function BookTab({ tick }: { tick: number }) {
 
   return (
     <View style={{ gap: space.lg }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <Icon name="map-pin" size={18} color={colors.brandPrimary} />
-        <T weight="semibold" style={{ flex: 1 }} numberOfLines={2}>{me.data.flat}, {me.data.address} · {me.data.pincode}</T>
-        <Pressable testID="change-address" onPress={() => setChanging(true)}><T weight="bold" color={colors.brandPrimary}>{t("Change")}</T></Pressable>
-        <T weight="bold" color={colors.success}>{rupees(me.data.credits)} {t("wallet")}</T>
-      </View>
+      <Card style={{ padding: 0, overflow: "hidden" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md }}>
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name="map-pin" size={20} color={colors.brandPrimary} /></View>
+          <View style={{ flex: 1 }}>
+            <T v="caption" color={colors.muted}>{t("Pickup and delivery address")}</T>
+            <T weight="bold" numberOfLines={2}>{me.data.flat}, {me.data.address}</T>
+            <T v="caption" color={colors.muted}>{t("Pincode")} {me.data.pincode}</T>
+          </View>
+          <Pressable testID="change-address" accessibilityLabel={t("Change address")} onPress={() => setChanging(true)} style={{ width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="pencil" size={18} color={colors.brandPrimary} />
+          </Pressable>
+        </View>
+        <View style={{ height: 1, backgroundColor: colors.border }} />
+        <Pressable testID="wallet-chip" onPress={onWallet} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, backgroundColor: colors.brandTertiary }}>
+          <Icon name="wallet" size={20} color={colors.success} />
+          <T color={colors.muted} style={{ flex: 1 }}>{t("Wallet balance")}</T>
+          <T weight="extrabold" color={colors.success} style={{ fontSize: 18 }}>{rupees(me.data.credits)}</T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.md, height: 30, borderRadius: 15, backgroundColor: colors.brandPrimary }}>
+            <Icon name="plus" size={14} color="#fff" /><T weight="bold" color="#fff" style={{ fontSize: 13 }}>{t("Add")}</T>
+          </View>
+        </Pressable>
+      </Card>
       <Pressable testID="same-as-last" onPress={sameAsLast} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Icon name="rotate-ccw" size={18} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary}>{t("Same as last time")}</T>
       </Pressable>

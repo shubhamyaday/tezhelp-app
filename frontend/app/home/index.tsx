@@ -30,7 +30,7 @@ export default function Home() {
       <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}><Logo size={32} /></View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((x) => x + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
-        {tab === "book" ? <BookTab tick={tick} /> : null}
+        {tab === "book" ? <BookTab tick={tick} onWallet={() => setTab("wallet")} /> : null}
         {tab === "orders" ? <OrdersTab tick={tick} onBook={() => setTab("book")} /> : null}
         {tab === "wallet" ? <WalletTab tick={tick} /> : null}
         {tab === "account" ? <AccountTab /> : null}
