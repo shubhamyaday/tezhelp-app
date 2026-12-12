@@ -24,7 +24,7 @@ const Initial = ({ name, size = 56, bg, fg }: { name: string; size?: number; bg:
   </View>
 );
 
-/** "Laundry is their love language": the women who do the washing. */
+/** "Laundry is their love language": the Laundry Pros who do the washing. */
 export function ProsSection() {
   const { colors } = useTheme();
   const { t } = useT();
@@ -35,7 +35,7 @@ export function ProsSection() {
       <View style={{ gap: space.md, maxWidth: 620 }}>
         <T v="caption" weight="bold" color="#F7C6D5">{t("LAUNDRY PROS")}</T>
         <T style={{ fontSize: 34, lineHeight: 40 }} weight="extrabold" color="#fff">{t("Laundry is their love language.")}</T>
-        <T color="#E8D5EC" style={{ fontSize: 17, lineHeight: 26 }}>{t("Your Laundry Pro lives in your own neighbourhood. Taking care of other people's clothes comes naturally to her, and she is proud of every fold. Every Pro is checked and approved by TezHelp, and rated by you after every order.")}</T>
+        <T color="#E8D5EC" style={{ fontSize: 17, lineHeight: 26 }}>{t("Every Laundry Pro is a trusted local who takes pride in every fold. Each one is ID-verified and approved by TezHelp, works only in their own pincode, and is rated by you after every order.")}</T>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
         {PROS.map((p) => (
@@ -94,8 +94,8 @@ export function Testimonials() {
   return (
     <View style={{ paddingVertical: space.xxl, gap: space.xl }}>
       <View style={{ paddingHorizontal: space.xl, maxWidth: 960, width: "100%", alignSelf: "center", gap: 6 }}>
-        <T v="h1" style={{ fontSize: 28 }}>{t("Neighbours love getting their weekends back")}</T>
-        <T color={colors.muted}>{t("What families in our societies say.")}</T>
+        <T v="h1" style={{ fontSize: 28 }}>{t("People love getting their weekends back")}</T>
+        <T color={colors.muted}>{t("What our customers say.")}</T>
       </View>
       <View testID="testimonials" style={{ overflow: "hidden" }}>
         <Animated.View style={{ flexDirection: "row", width: w ? w * 2 : undefined, transform: [{ translateX: x }] }}>

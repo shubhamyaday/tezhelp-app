@@ -11,13 +11,13 @@ import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, T } from "@/src/ui";
 
 const STEPS: [string, string, string][] = [
-  ["calendar-check", "Book in a minute", "Pick wash + fold or wash + iron, a rough weight and a pickup time. No payment now beyond a small hold."],
-  ["shopping-bag", "A neighbour collects", "A Laundry Pro from your own neighbourhood picks up your bag, free of charge."],
-  ["scale", "Weighed and photographed", "We weigh your dry clothes on a scale, show you the photo, and charge only the real weight."],
+  ["calendar-check", "Book in a minute", "Choose wash + fold or wash + iron, a rough weight and a pickup time. Only a small hold now, never the full price."],
+  ["shopping-bag", "A Laundry Pro collects", "A verified Laundry Pro from your area picks up your bag at the time you choose, free of charge."],
+  ["scale", "Weighed on camera", "Your Laundry Pro weighs your dry clothes on a scale and sends you the photo. You are charged for the real weight only."],
   ["truck", "Back at your door", "Clean, folded clothes by 8 pm the next day. Need it sooner? Express is back the same day."],
 ];
 const WHY: [string, string, string][] = [
-  ["heart-handshake", "Someone you can see", "You see who has your clothes, her rating and her level. Rate her after every order."],
+  ["heart-handshake", "A Laundry Pro you can see", "You know who has your clothes: their name, rating and level. Rate every order."],
   ["wallet", "Pay by the kilo", "No subscriptions and no hidden charges. Pickup and delivery are free."],
   ["shield-check", "If something goes wrong", "Tell us within 48 hours. We wash again for free, or pay for damage up to ₹2,000."],
   ["clock", "On time, or we pay", "Late next-day orders get ₹50 credit. Late express orders get the express extra back."],
@@ -60,9 +60,9 @@ export default function Welcome() {
       {/* hero */}
       <Section>
         <View style={{ gap: space.lg, maxWidth: 640 }}>
-          <T v="caption" weight="bold" color={colors.brandPrimary}>{t("LAUNDRY FOR YOUR NEIGHBOURHOOD")}</T>
-          <T style={{ fontSize: 40, lineHeight: 46 }} weight="extrabold">{t("Laundry, done by a neighbour.")}</T>
-          <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("A woman from your own neighbourhood washes and irons your clothes. You see who, you rate her, and you pay by the kilo. Pickup and delivery are free.")}</T>
+          <T v="caption" weight="bold" color={colors.brandPrimary}>{t("ON-DEMAND LAUNDRY")}</T>
+          <T style={{ fontSize: 40, lineHeight: 46 }} weight="extrabold">{t("The smart way to do laundry.")}</T>
+          <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("Book a verified Laundry Pro near you. They collect your clothes, wash and fold or iron them, and bring them back. Free pickup and delivery, and you pay only by the kilo.")}</T>
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
             <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
             <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
@@ -111,7 +111,7 @@ export default function Welcome() {
 
       {/* why */}
       <Section tone="alt">
-        <T v="h1" style={{ fontSize: 28 }}>{t("Why neighbours pick TezHelp")}</T>
+        <T v="h1" style={{ fontSize: 28 }}>{t("Why people pick TezHelp")}</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
           {WHY.map(([i, h, b]) => (
             <View key={h} style={{ flexGrow: 1, flexBasis: 220, gap: space.sm }}>
@@ -144,7 +144,7 @@ export default function Welcome() {
 
       <View style={{ padding: space.xl, alignItems: "center", gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
         <Logo size={30} />
-        <T v="caption" color={colors.muted}>{t("Laundry by neighbours · Gurugram")}</T>
+        <T v="caption" color={colors.muted}>{t("TezHelp · On-demand laundry · Gurugram")}</T>
         <View style={{ flexDirection: "row", gap: space.lg }}>
           <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/privacy.html")}>{t("Privacy Policy")}</T>
           <T v="caption" weight="bold" color={colors.brandPrimary} onPress={() => Linking.openURL("/terms.html")}>{t("Terms of Service")}</T>

@@ -137,7 +137,7 @@ export function OrderDetail({ id }: { id: string }) {
               <T v="h3" style={{ textAlign: "center" }}>{t("How was it?")}</T>
               <Stars value={stars} onChange={setStars} />
               {stars ? <Input value={comment} onChangeText={setComment} placeholder={t("Anything to add? (optional)")} /> : null}
-              {stars >= 4 ? <Chip label={t("Make her my favourite Pro")} selected={fav} onPress={() => setFav(!fav)} /> : null}
+              {stars >= 4 ? <Chip label={t("Make them my favourite Pro")} selected={fav} onPress={() => setFav(!fav)} /> : null}
               <Button testID="rate-submit" title={t("Submit")} disabled={!stars} loading={busy} onPress={() => act(() => api(`/laundry/orders/${id}/rate`, { body: { stars, comment, favourite: fav } }), t("Thank you!"))} />
             </Card>
           ) : <Card tone="sage"><T>{t("You rated this")} {"★".repeat(o.rating)}</T></Card>}

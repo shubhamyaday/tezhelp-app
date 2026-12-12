@@ -39,7 +39,7 @@ function IdPhoto({ id, label, hint, value, onChange }: { id: string; label: stri
 
 const STEPS = ["Your details", "Your address", "ID check"];
 
-/** Earn from home, in three short steps: details and PIN, then address and map pin, then ID photos. TezHelp approves her before she can take jobs. */
+/** Earn from home, in three short steps: details and PIN, then address and map pin, then ID photos. TezHelp approves them before they can take jobs. */
 export default function ProSignup() {
   const { colors } = useTheme();
   const { t } = useT();
@@ -90,7 +90,7 @@ export default function ProSignup() {
           <>
             <View style={{ gap: space.sm }}>
               <T v="display" style={{ fontSize: 30 }}>{t("Earn from home")}</T>
-              <T color={colors.muted} style={{ fontSize: 17, lineHeight: 25 }}>{t("Wash and iron for your neighbours. You get jobs from your own pincode only. Money comes to your UPI every day.")}</T>
+              <T color={colors.muted} style={{ fontSize: 17, lineHeight: 25 }}>{t("Wash and iron for customers near you. You get jobs from your own pincode only. Money comes to your UPI every day.")}</T>
             </View>
             <Input label={t("Your name")} value={f.name} onChangeText={set("name")} testID="pro-name" />
             <Input label={t("Mobile number")} value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" testID="pro-mobile" />

@@ -6,9 +6,9 @@ const dir = process.argv[2];
 if (!dir) { console.error("export dir needed"); process.exit(1); }
 const file = path.join(dir, "index.html");
 let html = fs.readFileSync(file, "utf8");
-const TITLE = "TezHelp - On-demand laundry by your neighbours";
-const DESC = "TezHelp is on-demand laundry from a neighbour near you. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express.";
-const OG = "Wash and fold or wash and iron by a trusted Laundry Pro in your own neighbourhood. Free pickup and delivery, pay by the kilo.";
+const TITLE = "TezHelp | The smart way to do laundry in Gurugram";
+const DESC = "The smart way to do laundry. Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express.";
+const OG = "Book a verified Laundry Pro near you. They collect, wash, fold or iron, and bring it back. Free pickup and delivery, pay by the kilo.";
 const tags = `
     <meta name="description" content="${DESC}" />
     <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
@@ -23,7 +23,7 @@ const tags = `
     <meta property="og:description" content="${OG}" />
     <meta property="og:image" content="https://app.tezhelp.com/brand/tezhelp-logo-stacked.png" />
     <meta name="twitter:card" content="summary" />`;
-html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript><h1>TezHelp: on-demand laundry by your neighbours</h1><p>${DESC}</p><p>Enter your pincode on the home page to see if a Laundry Pro works in your area. Please turn on JavaScript to use the app.</p><p><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a></p></noscript>`);
+html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript><h1>TezHelp: the smart way to do laundry</h1><p>${DESC}</p><p>Enter your pincode on the home page to see if a Laundry Pro works in your area. Please turn on JavaScript to use the app.</p><p><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a></p></noscript>`);
 html = html.replace(/<title>[^<]*<\/title>/, `<title>${TITLE}</title>`);
 html = html.replace(/<link rel="icon" href="\/favicon.ico"\s*\/>/, "");
 html = html.replace("</head>", `${tags}\n  </head>`);
