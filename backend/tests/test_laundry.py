@@ -19,7 +19,8 @@ import ld_orders as O
 import ld_pro as P
 
 ADMIN = {"id": "a1", "name": "Admin", "role": "admin"}
-CFG = C.DEFAULT_CONFIG
+import copy
+CFG = {**copy.deepcopy(C.DEFAULT_CONFIG), "gst": {"pct": 0, "gstin": "", "sac": "9997"}, "trust_fee": {"amount": 0}}      # most rules are checked without tax; the GST tests switch it on
 # Friday 11 Dec 2026, 18:00 IST
 NOW = datetime(2026, 12, 11, 18, 0, tzinfo=C.IST)
 
@@ -44,6 +45,7 @@ async def setup():
     core._hits.clear()
     run_at(NOW)
     await d.users.insert_one({"id": "a1", "role": "admin", "status": "active", "name": "Admin"})
+    await d.ld_config.insert_one({"id": "global", "gst": {"pct": 0, "gstin": "", "sac": "9997"}, "trust_fee": {"amount": 0}})
     return d
 
 
@@ -945,5 +947,89 @@ def test_policy_pages_draft_publish_history_and_public_pages():
         with pytest.raises(HTTPException):
             await PL.delete_page("terms", ADMIN)
         await PL.delete_page("cancellation-policy", ADMIN)
+    import asyncio
+    asyncio.run(go())
+
+
+def test_gst_is_added_on_orders_not_on_recharges():
+    async def go():
+        d = await setup()
+        await AD.put_cfg(AD.ConfigIn(gst={"pct": 18, "gstin": "", "sac": "9997"}), ADMIN)
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(gst={"pct": 40}), ADMIN)
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(gst={"pct": 18, "gstin": "NOTAGSTIN"}), ADMIN)
+        cfg = await C.get_config()
+        # the quote: price x kg, less coupon, then 18% on what is left
+        q = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")
+        assert q["subtotal"] == 34500 and q["discount"] == 10000 and q["taxable"] == 24500 and q["gst"] == 4410 and q["gst_pct"] == 18 and q["payable"] == 28910
+        assert C.quote(cfg, "wash_fold", "next_day", 5000)["gst"] == 6210
+        # a recharge carries no GST: Rs 500 in is Rs 500 in the wallet
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        await fund(cust, 100000)
+        assert await C.wallet_balance(cust["id"]) == 100000
+        o = await book(cust, kg=5000, wallet=0)
+        assert o["quote"]["payable"] == 40710 and await C.wallet_balance(cust["id"]) == 100000 - 40710
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 4000, "photo": "/s"})):
+            await P.do_step(raw, pro, s, **kw)
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        f = cur["final"]
+        assert (f["subtotal"], f["gst"], f["payable"]) == (27600, 4968, 32568)               # GST follows the real weight
+        assert cur["paid"] == 32568 and cur["refunded"] == 40710 - 32568                   # the difference, tax included, goes back to the wallet
+        await P.do_step(raw, pro, "out")
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        # the books: sales exclude GST, GST sits with the government, everything still balances
+        assert abs(await C.balance("gst_payable")) == 4968
+        tb = await C.trial_balance()
+        assert tb["balanced"]
+        t = (await R.revenue(30, ADMIN))["totals"]
+        assert t["billed"] == 27600 and t["gst_collected"] == 4968 and t["money_received"] == 100000
+        # the invoice shows the GST line
+        inv = O.invoice_pdf(await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0}), {"name": "Asha"}, {"gstin": "", "sac": "9997"})
+        assert inv[:4] == b"%PDF"
+        # prices page tells the app the GST rate
+        assert (await O.prices())["gst_pct"] == 18
+    import asyncio
+    asyncio.run(go())
+
+
+def test_trust_and_safety_fee_per_completed_order():
+    async def go():
+        d = await setup()
+        await AD.put_cfg(AD.ConfigIn(gst={"pct": 18, "gstin": "", "sac": "9997"}, trust_fee={"amount": 2900}), ADMIN)
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(trust_fee={"amount": 60000}), ADMIN)
+        cfg = await C.get_config()
+        # the fee is added after the coupon (a coupon never discounts it), then GST applies to price plus fee
+        q = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")
+        assert q["fee"] == 2900 and q["taxable"] == 34500 - 10000 + 2900 and q["gst"] == 4932 and q["payable"] == 32332
+        assert (await O.prices())["trust_fee"] == 2900
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book(cust, kg=5000)
+        paid = o["quote"]["payable"]
+        assert paid == 34500 + 2900 + 6732
+        # cancelled before pickup: the fee comes back with everything else
+        before = await C.wallet_balance(cust["id"])
+        await O.cancel(o["id"], cust)
+        assert await C.wallet_balance(cust["id"]) == before + paid
+        # completed: the fee is TezHelp's, the Pro's pay does not change, GST covers it, and the books balance
+        o = await book(cust, kg=5000, wallet=0)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 6000, "photo": "/s"})):
+            await P.do_step(raw, pro, s, **kw)
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["final"]["fee"] == 2900 and cur["final"]["payable"] == (41400 + 2900) + 7974        # heavier load: fee unchanged, GST on 44300
+        await O.pay_due(o["id"], cust)
+        await P.do_step(raw, pro, "out")
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        assert (await C.trial_balance())["balanced"] and abs(await C.balance("fee_revenue")) == 2900
+        t = (await R.revenue(30, ADMIN))["totals"]
+        assert t["trust_fees"] == 2900 and t["billed"] == 41400 and t["tezhelp_net"] == t["tezhelp_commission"] + 2900 - t["discounts"] - t["credits_given"] - t["refunds"] - t["claims"]
+        assert cur["pro_earning"] == C.pro_earning(cfg, "wash_fold", "next_day", 6000)
     import asyncio
     asyncio.run(go())

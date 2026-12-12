@@ -58,3 +58,13 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Text is a small Markdown (headings, paragraphs, bullets, tables, bold, italic, links); raw HTML is escaped and unsafe links dropped. Built-in defaults are `backend/policy_defaults/*.md`.
 - The public pages stay static HTML for search engines and no-JavaScript visitors (`scripts/build_legal.py` regenerates `legal/*.html` from the defaults) and each page fetches the published version from `GET /api/laundry/policies/{key}` and swaps it in, so edits go live without a rebuild. Extra pages are at `/api/laundry/policies/{key}/page`.
 - Sign-ups record the published versions agreed to (for example `T1-P1-R2`). Publishing does not yet ask existing users to agree again.
+
+## GST and Trust & Safety Fee
+
+- GST is added on top of the order (exclusive), default 18%, set in admin under Prices & offers, Taxes & fees. It is worked out on: per-kg price after any coupon, plus the Trust & Safety Fee. Wallet recharges never carry GST. Tips are not taxed.
+- The Trust & Safety Fee is a flat amount per order (default 0, max Rs 500), paid at booking, refunded in full if the order is cancelled. It is all TezHelp revenue (ledger `fee_revenue`); the GST on it goes to `gst_payable`. Coupons do not discount it.
+- GST is recomputed on the real weight at weighing, so any over or under payment settles through the wallet as before.
+- Invoices show the GSTIN and SAC (9997) when set, "Taxable value", "GST @ N%" and the fee line.
+- Revenue report: "Sales billed" is before GST; GST collected is shown separately as owed to the government and is not TezHelp revenue. Net = commission + fees - discounts - credits - refunds - claims.
+- Not built: credit notes. Admin manual refunds and claims do not reverse GST automatically.
+- Policy defaults carry a `rev`. Pages the admin never edited are brought up to the new built-in text automatically; edited pages are left alone, so the admin must add the GST and fee wording to those by hand.

@@ -75,14 +75,14 @@ function Setup({ onDone, name }: { onDone: () => void; name?: string }) {
   );
 }
 
-function ServiceCard({ id, on, onPress, price, sub }: { id: string; on: boolean; onPress: () => void; price: number; sub: string }) {
+function ServiceCard({ id, on, onPress, price, sub, gstPct }: { id: string; on: boolean; onPress: () => void; price: number; sub: string; gstPct?: number }) {
   const { colors } = useTheme();
   return (
     <Card testID={`service-${id}`} onPress={onPress} style={{ flex: 1, minWidth: 150, gap: 6, borderColor: on ? colors.brandPrimary : colors.border, borderWidth: on ? 2 : 1, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary }}>
       <Icon name={id === "wash_iron" ? "shirt" : "washing-machine"} size={28} color={colors.brandPrimary} />
       <T v="h3">{SERVICE[id]}</T>
       <T color={colors.muted}>{sub}</T>
-      <T weight="extrabold" style={{ fontSize: 18 }}>{rupees(price)}<T color={colors.muted}> /kg</T></T>
+      <T weight="extrabold" style={{ fontSize: 18 }}>{rupees(price)}<T color={colors.muted}> /kg</T>{gstPct ? <T v="caption" color={colors.muted}> + GST</T> : null}</T>
     </Card>
   );
 }
@@ -161,8 +161,11 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
             <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
             <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
             {quote.discount ? <Row2 k={`${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
+            {quote.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(quote.fee)} /> : null}
+            {quote.gst ? <Row2 k={`${t("GST")} (${quote.gst_pct}%)`} v={rupees(quote.gst)} /> : null}
             <View style={{ height: 1, backgroundColor: colors.border }} />
-            <Row2 k={t("Estimate")} v={rupees(quote.payable)} bold />
+            <Row2 k={t("Estimated total")} v={rupees(quote.payable)} bold />
+            {quote.fee ? <T v="caption" color={colors.muted}>{t("The Trust & Safety Fee helps cover identity verification, safety screening, fraud prevention and order protection. It is refunded if you cancel.")}</T> : null}
             <Row2 k={t("Wallet balance")} v={rupees(quote.wallet)} />
             {quote.shortfall > 0 ? <Row2 k={t("To add now")} v={rupees(quote.shortfall)} bold /> : null}
             <T v="caption" color={colors.muted}>{t("We weigh your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery.")}</T>
@@ -202,8 +205,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         <Icon name="rotate-ccw" size={18} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary}>{t("Same as last time")}</T>
       </Pressable>
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-        <ServiceCard id="wash_fold" on={service === "wash_fold"} onPress={() => setService("wash_fold")} price={pr?.wash_fold[speed].customer ?? 0} sub={t("Washed, dried, folded")} />
-        <ServiceCard id="wash_iron" on={service === "wash_iron"} onPress={() => setService("wash_iron")} price={pr?.wash_iron[speed].customer ?? 0} sub={t("Washed, dried, ironed")} />
+        <ServiceCard id="wash_fold" on={service === "wash_fold"} onPress={() => setService("wash_fold")} price={pr?.wash_fold[speed].customer ?? 0} sub={t("Washed, dried, folded")} gstPct={prices.data?.gst_pct} />
+        <ServiceCard id="wash_iron" on={service === "wash_iron"} onPress={() => setService("wash_iron")} price={pr?.wash_iron[speed].customer ?? 0} sub={t("Washed, dried, ironed")} gstPct={prices.data?.gst_pct} />
       </View>
       <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
         {(["next_day", "express"] as const).map((s) => (
@@ -234,6 +237,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       </View>
       <Card tone="sage" style={{ gap: 6 }}>
         <Row2 k={t("Estimated price")} v={quote ? rupees(quote.payable) : "…"} bold />
+        {quote && (quote.gst || quote.fee) ? <T v="caption" color={colors.muted}>{quote.gst ? t("Includes {pct}% GST", { pct: quote.gst_pct }) : ""}{quote.gst && quote.fee ? " · " : ""}{quote.fee ? t("and a {fee} Trust & Safety Fee", { fee: rupees(quote.fee) }) : ""}</T> : null}
         <T v="caption" color={colors.muted}>{t("No leather, shoes, carpets or dry-clean-only clothes.")}</T>
       </Card>
       {err ? <T color={colors.error}>{err}</T> : null}

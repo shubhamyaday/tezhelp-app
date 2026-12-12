@@ -10,9 +10,9 @@ If you would rather have unspent wallet money back in your bank account, email u
 
 | Situation | What you get |
 |---|---|
-| You cancel before pickup | Everything you paid for the order, back in your wallet. A coupon you used is released. |
+| You cancel before pickup | Everything you paid for the order, including GST and the Trust & Safety Fee, back in your wallet. A coupon you used is released. |
 | We cancel, or no Laundry Pro can take your order | Full refund of what you paid. |
-| Your clothes weigh less than you booked | You pay for the real weight. The difference goes to your wallet as soon as the clothes are weighed. |
+| Your clothes weigh less than you booked | You pay for the real weight. The difference, including the GST on it, goes to your wallet as soon as the clothes are weighed. |
 | Your clothes weigh more than you booked | No refund applies. You pay the extra before delivery. |
 | Next-day order delivered late | A ₹50 credit in your wallet. |
 | Express order delivered late | The express extra is refunded to your wallet. |

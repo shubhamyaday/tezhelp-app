@@ -53,6 +53,11 @@ SERVICE_LABEL = {"wash_fold": "Wash + Fold", "wash_iron": "Wash + Iron"}
 DEFAULT_CONFIG = {
     "id": "global",
     "city": "Gurugram",
+    # GST is added on top of the price, on the amount after any coupon. TezHelp collects it for the government (ledger account gst_payable) and it is not TezHelp revenue.
+    "gst": {"pct": 18, "gstin": "", "sac": "9997"},
+    # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
+    # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
+    "trust_fee": {"amount": 0},
     # paise per kg of dry weight
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
@@ -125,6 +130,11 @@ def kg_price(cfg: dict, service: str, speed: str) -> dict:
         return e
     except KeyError:
         raise HTTPException(400, "That service is not available")
+
+
+def gst_of(taxable: int, pct: float) -> int:
+    """GST in paise on a taxable amount in paise, rounded to the nearest paisa."""
+    return int(taxable * float(pct) / 100 + 0.5)
 
 
 def amount_for(grams: int, rate: int) -> int:
@@ -215,8 +225,12 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
         if not c:
             raise HTTPException(400, "That code is not valid")
         discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
-    payable = subtotal - discount
-    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied, "payable": payable}
+    fee = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
+    taxable = subtotal - discount + fee
+    gst_pct = float((cfg.get("gst") or {}).get("pct", 0))
+    gst = gst_of(taxable, gst_pct)
+    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
+            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst": gst, "payable": taxable + gst}
 
 
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:

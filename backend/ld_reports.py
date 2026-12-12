@@ -51,11 +51,15 @@ async def revenue_totals(start, end) -> dict:
         q["at"] = {"$gte": iso(start), "$lt": iso(end)}
     billed = pro = disc = 0
     credits = refunds = claims = tips = 0
-    cash = 0
+    cash = gst = fees = 0
     orders = set()
     async for e in db.ld_ledger.find(q, {"_id": 0}):
         k, a, d, c = e["kind"], e["account"], e["debit"], e["credit"]
-        if k == "delivery":
+        if a == "gst_payable":
+            gst += c - d
+        elif a == "fee_revenue":
+            fees += c - d
+        elif k == "delivery":
             if a == "revenue":
                 billed += c
                 pro += d
@@ -74,9 +78,9 @@ async def revenue_totals(start, end) -> dict:
         elif k == "topup" and a == "gateway":
             cash += d
     commission = billed - pro
-    net = commission - disc - credits - refunds - claims
+    net = commission + fees - disc - credits - refunds - claims
     return {"orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
-            "claims": claims, "tezhelp_net": net, "money_received": cash, "tips": tips,
+            "claims": claims, "tezhelp_net": net, "money_received": cash, "gst_collected": gst, "trust_fees": fees, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
 

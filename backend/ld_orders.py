@@ -70,7 +70,7 @@ async def waitlist(body: WaitIn, request: Request):
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
-    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"],
+    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "trust_fee": cfg["trust_fee"]["amount"],
             "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
@@ -409,7 +409,7 @@ async def problem(oid: str, body: ProblemIn, user: dict = Depends(customer_only)
 
 
 # ---------------------------------------------------------------- invoice
-def invoice_pdf(o: dict, cust: dict) -> bytes:
+def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     from fpdf import FPDF
     q = o.get("final") or o["quote"]
     pdf = FPDF()
@@ -417,19 +417,27 @@ def invoice_pdf(o: dict, cust: dict) -> bytes:
     pdf.set_font("Helvetica", "B", 18)
     pdf.cell(0, 10, "TezHelp - Tax invoice", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 11)
-    for line in (f"Order {o['no']}", f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
+    gst = gst or {}
+    head = [f"Order {o['no']}"] + ([f"TezHelp Hospitality, GSTIN: {gst['gstin']}"] if gst.get("gstin") else []) + ([f"Service code (SAC): {gst['sac']}"] if gst.get("sac") and o.get("final", o["quote"]).get("gst") else [])
+    for line in (*head, f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
     rows = [(f"{SERVICE_LABEL[o['service']]} ({o['speed'].replace('_', '-')}) {q['billable_grams'] / 1000:g} kg x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
     if q.get("discount"):
         rows.append((f"Discount {q.get('coupon', '')}", -q["discount"]))
+    if q.get("fee"):
+        rows.append(("Trust & Safety Fee", q["fee"]))
+    shown = [(label, amt, True) for label, amt in rows]
+    if q.get("gst"):
+        shown.append(("Taxable value (before GST)", q.get("taxable", q["subtotal"] - q.get("discount", 0)), False))     # a sub-total: not added again
+        shown.append((f"GST @ {q['gst_pct']:g}%", q["gst"], True))
     if o.get("tip"):
-        rows.append(("Tip to your Laundry Pro", o["tip"]))
-    for label, amt in rows:
+        shown.append(("Tip to your Laundry Pro (not taxed)", o["tip"], True))
+    for label, amt, _ in shown:
         pdf.cell(130, 7, label)
         pdf.cell(0, 7, f"Rs {amt / 100:.2f}", new_x="LMARGIN", new_y="NEXT", align="R")
     pdf.set_font("Helvetica", "B", 12)
-    total = sum(a for _, a in rows)
+    total = sum(a for _, a, add in shown if add)
     pdf.cell(130, 9, "Total paid")
     pdf.cell(0, 9, f"Rs {total / 100:.2f}", new_x="LMARGIN", new_y="NEXT", align="R")
     return bytes(pdf.output())
@@ -440,4 +448,4 @@ async def invoice(oid: str, user: dict = Depends(customer_only)):
     o = await _mine(oid, user)
     if o["status"] not in ("delivered", "closed", "claim_open"):
         raise HTTPException(409, "The invoice is ready after delivery")
-    return Response(invoice_pdf(o, user), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{o["no"]}.pdf"'})
+    return Response(invoice_pdf(o, user, (await get_config()).get("gst")), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{o["no"]}.pdf"'})

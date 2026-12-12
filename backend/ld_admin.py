@@ -378,6 +378,8 @@ class ConfigIn(BaseModel):
     cutoff: Optional[dict] = None
     offer_minutes: Optional[dict] = None
     default_capacity_grams: Optional[int] = None
+    gst: Optional[dict] = None
+    trust_fee: Optional[dict] = None
 
 
 def _clean_coupon(c: dict, seen: set) -> dict:
@@ -441,12 +443,29 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
                     raise HTTPException(400, "Each price needs a customer rate, and a TezHelp share between 0% and 90%")
                 clean.setdefault(sv, {})[sp] = {"customer": cust, "commission_pct": pct}
         sets["prices"] = clean
+    if "gst" in sets:
+        g = sets["gst"]
+        pct = float(g.get("pct", 0))
+        gstin = str(g.get("gstin", "")).strip().upper()
+        if not 0 <= pct <= 28:
+            raise HTTPException(400, "GST must be between 0% and 28%")
+        if gstin and not re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", gstin):
+            raise HTTPException(400, "That GSTIN does not look right. It has 15 letters and numbers, like 09ABCDE1234F1Z5")
+        sets["gst"] = {"pct": pct, "gstin": gstin, "sac": re.sub(r"\D", "", str(g.get("sac", "9997")))[:8] or "9997"}
+    if "trust_fee" in sets:
+        amt = int(sets["trust_fee"].get("amount", 0))
+        if not 0 <= amt <= 50000:
+            raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
+        sets["trust_fee"] = {"amount": amt}
     if "coupons" in sets:
         seen: set = set()
         sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]
     flat = {}
     for k, v in sets.items():
-        if k == "prices":
+        if k in ("gst", "trust_fee"):
+            for gk, gv in v.items():
+                flat[f"{k}.{gk}"] = gv
+        elif k == "prices":
             for sv, d in v.items():
                 for sp, e in d.items():
                     flat[f"prices.{sv}.{sp}"] = e

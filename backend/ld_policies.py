@@ -28,6 +28,7 @@ admin_policy_router = APIRouter(prefix="/api/laundry/admin/policies")
 COMPANY = "TezHelp Hospitality"
 CORE = {"terms": ("Terms of Service", "2026-12-11"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-12")}
 LETTER = {"terms": "T", "privacy": "P", "refund": "R"}
+DEFAULT_REV = 2          # bump when the built-in text changes; pages the admin has never edited are brought up to date
 MAX_BODY = 60000
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 
@@ -127,11 +128,18 @@ async def _get(key: str) -> Optional[dict]:
         title, eff = CORE[key]
         body = default_body(key)
         d = {"key": key, "core": True, "title": title, "published_title": title, "published": body, "draft": body, "draft_title": title, "version": 1, "effective": eff, "published_at": eff + "T00:00:00+00:00",
-             "published_by": "TezHelp", "draft_updated_at": None, "draft_by": "", "history": []}
+             "published_by": "TezHelp", "draft_updated_at": None, "draft_by": "", "history": [], "rev": DEFAULT_REV}
         try:
             await db.ld_policies.insert_one(dict(d))
         except Exception:
             d = await db.ld_policies.find_one({"key": key}, {"_id": 0}) or d
+    elif d and d.get("core") and d.get("rev", 1) < DEFAULT_REV:
+        if d["version"] == 1 and d["draft"] == d["published"]:          # never edited by the admin: bring it up to the new built-in text
+            body = default_body(key)
+            d = {**d, "published": body, "draft": body, "rev": DEFAULT_REV, "effective": ist(now()).date().isoformat(), "published_at": iso(now())}
+            await db.ld_policies.update_one({"key": key}, {"$set": {"published": body, "draft": body, "rev": DEFAULT_REV, "effective": d["effective"], "published_at": d["published_at"]}})
+        else:                                                          # edited by the admin: leave their text alone
+            await db.ld_policies.update_one({"key": key}, {"$set": {"rev": DEFAULT_REV}})
     return d
 
 

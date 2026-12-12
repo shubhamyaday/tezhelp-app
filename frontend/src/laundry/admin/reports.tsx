@@ -178,9 +178,10 @@ export function RevenueSection({ tick }: { tick: number }) {
 
       <Card style={{ gap: 0 }} testID="rev-waterfall">
         <T v="h3" style={{ marginBottom: 6 }}>From sales to TezHelp's net revenue</T>
-        <Line label="Sales billed to customers" value={rupees(t.billed)} bold />
+        <Line label="Sales billed to customers (before GST)" value={rupees(t.billed)} bold />
         <Line indent label="Paid to Pros for the work" value={`− ${rupees(t.pro_share)}`} tone={colors.success} note="What Pros earned on delivered orders" />
         <Line label="TezHelp's share of sales" value={rupees(t.tezhelp_commission)} bold tone={colors.brandPrimary} />
+        <Line indent label="Plus Trust & Safety Fees" value={`+ ${rupees(t.trust_fees)}`} tone={colors.success} note="Flat fee per completed order, all TezHelp's" />
         <Line indent label="Coupon discounts" value={`− ${rupees(t.discounts)}`} tone={COST} />
         <Line indent label="Credits given (late, referral, goodwill)" value={`− ${rupees(t.credits_given)}`} tone={COST} />
         <Line indent label="Refunds" value={`− ${rupees(t.refunds)}`} tone={COST} />
@@ -191,6 +192,7 @@ export function RevenueSection({ tick }: { tick: number }) {
       <Grid>
         <Kpi label="Money received (Razorpay)" value={rupees(t.money_received)} sub="Wallet top-ups paid online" />
         <Kpi label="Held in customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub="Owed back to customers: topped up, not spent" />
+        <Kpi label="GST collected" value={rupees(t.gst_collected)} tone={COST} sub="Owed to the government, not TezHelp revenue" />
         <Kpi label="Tips" value={rupees(t.tips)} tone={colors.success} sub="100% goes to Pros, not TezHelp revenue" />
         <Kpi label="Owed to Pros right now" value={rupees(data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
       </Grid>

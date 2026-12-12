@@ -241,7 +241,11 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             disc = min(coupon_discount(cpn, q["subtotal"]), base.get("discount", 0) if cpn.get("budget") else q["subtotal"])
         if base.get("coupon"):
             await C._db().ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"discount": disc}})
-        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "payable": q["subtotal"] - disc, "est_grams": grams}
+        fee = base.get("fee", 0)                                 # the Trust & Safety Fee the customer saw at booking does not change with weight
+        taxable = q["subtotal"] - disc + fee
+        gst_pct = base.get("gst_pct", q["gst_pct"])             # the GST rate the customer saw when booking
+        gst = gst_of(taxable, gst_pct)
+        final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst": gst, "payable": taxable + gst, "est_grams": grams}
         sets["final"] = final
         sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
@@ -304,6 +308,10 @@ async def finish_delivery(o: dict, pro: dict, at):
     waived = max(0, q["payable"] - paid)          # an extra the customer never paid, waived by TezHelp: it is TezHelp's cost
     # what the customer paid for this order becomes TezHelp's sales; the Pro's share is set aside for her
     ents = [(f"order_paid:{o['id']}", paid, 0), ("marketing", q.get("discount", 0) + waived, 0), ("revenue", 0, q["subtotal"]), ("revenue", cost, 0), (f"pro_payable:{pid}", 0, cost)]
+    if q.get("fee"):
+        ents.append(("fee_revenue", 0, q["fee"]))                          # Trust & Safety Fee: all TezHelp's
+    if q.get("gst"):
+        ents.append(("gst_payable", 0, q["gst"]))                      # GST collected for the government: not TezHelp's money
     await C.post("delivery", o["id"], ents)
     late = parse(o["deliver_by"]) < at
     note = ""
@@ -315,9 +323,10 @@ async def finish_delivery(o: dict, pro: dict, at):
         else:
             nd = kg_price(cfg, o["service"], "next_day")["customer"]
             prem = max(0, amount_for(o["billable_grams"], q["rate"] - nd))
+            prem_gst = gst_of(prem, q.get("gst_pct", 0))
             if prem:
-                await C.post("late_refund", o["id"], [("revenue", prem, 0), (f"cust_credit:{cid}", 0, prem)])
-            note = f"Late: express premium Rs {prem // 100} refunded"
+                await C.post("late_refund", o["id"], [("revenue", prem, 0), ("gst_payable", prem_gst, 0), (f"cust_credit:{cid}", 0, prem + prem_gst)] if prem_gst else [("revenue", prem, 0), (f"cust_credit:{cid}", 0, prem)])
+            note = f"Late: express premium Rs {(prem + prem_gst) / 100:g} refunded"
         await notify(cid, "booking_update", "Sorry we were late", note, f"/orders/{o['id']}")
         await C.event(o["id"], "late", {"role": "system"}, note)
     await db.ld_pros.update_one({"id": pid}, {"$inc": {"total_n": 1, "on_time_n": 0 if late else 1}})
