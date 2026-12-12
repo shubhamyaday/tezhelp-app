@@ -38,6 +38,14 @@ class SignupIn(BaseModel):
     accept_terms: bool = False
 
 
+async def _legal_version() -> str:
+    try:
+        from ld_policies import legal_version
+    except ModuleNotFoundError:
+        from backend.ld_policies import legal_version
+    return await legal_version()
+
+
 KYC_DOCS = ("aadhaar_front", "aadhaar_back", "pan_front")
 
 
@@ -56,7 +64,7 @@ async def create_pro(body: SignupIn, docs: dict) -> dict:
     mobile = normalize_mobile(body.mobile)
     if await db.users.find_one({"mobile": mobile}):
         raise HTTPException(409, "This mobile number already has an account. Sign in instead.")
-    u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": C.LEGAL_VERSION}
+    u = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": None, "role": "pro", "status": "active", "pin_hash": hash_pin(body.pin), "session_version": 0, "source": "pro_signup", "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": await _legal_version()}
     await db.users.insert_one(dict(u))
     p = {"id": uid(), "user_id": u["id"], "name": u["name"], "mobile": mobile, "pincode": pin, "flat": body.flat.strip(), "address": body.address.strip(), "landmark": body.landmark.strip(), "lat": lat, "lng": lng,
          "upi": body.upi.strip(), "kyc": {**{k: docs[k] for k in KYC_DOCS}, "status": "submitted", "at": iso(now())}, "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New",

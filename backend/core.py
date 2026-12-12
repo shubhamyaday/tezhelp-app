@@ -131,9 +131,6 @@ async def admin_user(user: dict = Depends(current_user)) -> dict:
 _hits: dict[str, list[float]] = defaultdict(list)
 
 
-LEGAL_VERSION = "2026-12-12"      # bump when the Terms, Privacy Policy or Refund Policy change in a way people must agree to again
-
-
 def need_agreement(accepted: bool) -> None:
     if not accepted:
         raise HTTPException(400, "Please agree to the Terms of Service, Privacy Policy and Refund Policy to continue")

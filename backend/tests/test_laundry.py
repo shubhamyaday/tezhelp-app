@@ -888,6 +888,62 @@ def test_signup_needs_agreement_and_records_it():
         pro = await make_pro(d)
         for uid_ in (cust["id"], pro["user_id"]):
             u = await d.users.find_one({"id": uid_}, {"_id": 0})
-            assert u["terms_version"] == core.LEGAL_VERSION and u["terms_accepted_at"]
+            assert u["terms_version"] == "T1-P1-R1" and u["terms_accepted_at"]
+    import asyncio
+    asyncio.run(go())
+
+
+import ld_policies as PL
+
+
+def test_policy_pages_draft_publish_history_and_public_pages():
+    async def go():
+        d = await setup()
+        # the three core pages start published, from the built-in text
+        names = [p["key"] for p in await PL.admin_list(ADMIN)]
+        assert names[:3] == ["terms", "privacy", "refund"]
+        pub = await PL.read_public("refund")
+        body = __import__("json").loads(pub.body)
+        assert body["version"] == 1 and "<h1>Refund Policy</h1>" in body["html"] and "<table>" in body["html"] and "Effective 12 December 2026" in body["html"]
+        # editing a draft changes nothing public until it is published
+        r = await PL.save_draft("refund", PL.DraftIn(title="Refund Policy", body="## 1. Changed\n\nWe refund **fast**.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"), ADMIN)
+        assert r["has_changes"] and r["version"] == 1
+        assert "Changed" not in __import__("json").loads((await PL.read_public("refund")).body)["html"]
+        pv = await PL.preview(PL.PreviewIn(title="Refund Policy", body="Hi <script>alert(1)</script> [bad](javascript:x) [ok](https://tezhelp.com)"), ADMIN)
+        assert "<script>" not in pv["html"] and "javascript:" not in pv["html"] and 'href="https://tezhelp.com"' in pv["html"]
+        # publish: version up, the old text goes to history, the public page and full web page change
+        r = await PL.publish("refund", PL.PublishIn(note="Faster refunds", effective="2027-01-05"), ADMIN)
+        assert r["version"] == 2 and not r["has_changes"] and r["effective"] == "2027-01-05"
+        pub = __import__("json").loads((await PL.read_public("refund")).body)
+        assert "<strong>fast</strong>" in pub["html"] and "<li>two</li>" in pub["html"] and "Effective 5 January 2027" in pub["html"]
+        web = (await PL.page_public("refund")).body.decode()
+        assert "<!DOCTYPE html>" in web and "We refund" in web and 'href="/terms.html"' in web
+        with pytest.raises(HTTPException) as e:
+            await PL.publish("refund", PL.PublishIn(), ADMIN)
+        assert e.value.status_code == 400
+        # history, restore into the draft, discard
+        full = await PL.admin_read("refund", ADMIN)
+        assert [h["version"] for h in full["history"]] == [1]
+        r = await PL.restore("refund", PL.RestoreIn(version=1), ADMIN)
+        assert r["has_changes"] and "Where your refund goes" in (await PL.admin_read("refund", ADMIN))["draft"]
+        r = await PL.discard("refund", ADMIN)
+        assert not r["has_changes"]
+        # new sign-ups record which versions they agreed to
+        cust = await make_customer(d)
+        assert (await d.users.find_one({"id": cust["id"]}))["terms_version"] == "T1-P1-R2"
+        # extra pages: unpublished ones are not public, and core pages cannot be deleted
+        n = await PL.create_page(PL.NewPageIn(key="cancellation-policy", title="Cancellation Policy"), ADMIN)
+        assert n["version"] == 0 and n["has_changes"]
+        with pytest.raises(HTTPException) as e:
+            await PL.read_public("cancellation-policy")
+        assert e.value.status_code == 404
+        await PL.publish("cancellation-policy", PL.PublishIn(), ADMIN)
+        assert (await PL.read_public("cancellation-policy")).status_code == 200
+        for bad in ("Bad Key", "x"):
+            with pytest.raises(HTTPException):
+                await PL.create_page(PL.NewPageIn(key=bad, title="Whatever"), ADMIN)
+        with pytest.raises(HTTPException):
+            await PL.delete_page("terms", ADMIN)
+        await PL.delete_page("cancellation-policy", ADMIN)
     import asyncio
     asyncio.run(go())

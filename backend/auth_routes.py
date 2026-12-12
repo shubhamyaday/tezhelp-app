@@ -110,9 +110,13 @@ async def register(body: RegisterIn, request: Request):
         email = google["email"]
     if await db.users.find_one({"mobile": mobile}) or (email and await db.users.find_one({"email": email})):
         raise HTTPException(409, "ACCOUNT_EXISTS")
+    try:
+        from ld_policies import legal_version
+    except ModuleNotFoundError:
+        from backend.ld_policies import legal_version
     user = {"id": uid(), "name": body.name.strip(), "mobile": mobile, "email": email, "pin_hash": hash_pin(body.pin),
             "role": "customer", "status": "active", "source": "google" if google else "app", "google_linked": bool(google),
-            "email_verified": bool(google), "notif_prefs": {}, "session_version": 0, "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": LEGAL_VERSION}
+            "email_verified": bool(google), "notif_prefs": {}, "session_version": 0, "created_at": now_iso(), "terms_accepted_at": now_iso(), "terms_version": await legal_version()}
     try:
         await db.users.insert_one(user)
     except DuplicateKeyError:
