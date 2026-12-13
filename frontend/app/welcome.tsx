@@ -1,62 +1,55 @@
 import { LEGAL_LABEL, legalUrl } from "@/src/laundry/links";
 import React from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Linking, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/src/i18n";
 import { Logo, rupees, usePoll } from "@/src/laundry/kit";
-import { FaqSection, PincodeCheck, ProsSection, Testimonials, Wrap as Section } from "@/src/laundry/landing/sections";
-import { APP_STORE_URL, PLAY_STORE_URL } from "@/src/laundry/links";
-import { radius, space, useTheme } from "@/src/theme";
-import { Button, Card, Icon, T } from "@/src/ui";
+import { FaqSection, Head, PincodeCheck, ProsSection, Testimonials, useRule, Wrap as Section } from "@/src/laundry/landing/sections";
+import { space, useTheme } from "@/src/theme";
+import { Button, T } from "@/src/ui";
+
 import { useWide } from "@/src/useWide";
 
 const STEPS: [string, string, string][] = [
-  ["calendar-check", "Book in a minute", "Choose wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet."],
-  ["shopping-bag", "A Laundry Pro collects", "A verified Laundry Pro from your area picks up your bag at the time you choose, free of charge."],
-  ["scale", "Weighed on camera", "Your Laundry Pro weighs your dry clothes on a scale and sends you the photo. You are charged for the real weight only."],
-  ["truck", "Back at your door", "Clean, folded clothes by 8 pm the next day. Need it sooner? Express is back the same day."],
+  ["01", "Book", "Pick wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet."],
+  ["02", "Pickup", "A Laundry Pro from your area collects the bag at the time you chose. Pickup is free."],
+  ["03", "Weighing", "They weigh your dry clothes on a scale and send you the photo. You pay for the real weight."],
+  ["04", "Delivery", "Clean, folded clothes by 8\u00A0pm the next day. Express orders come back the same day."],
 ];
-const WHY: [string, string, string][] = [
-  ["heart-handshake", "A Laundry Pro you can see", "You know who has your clothes: their name, rating and level. Rate every order."],
-  ["wallet", "Pay by the kilo", "No subscriptions and no hidden charges. Pickup and delivery are free."],
-  ["shield-check", "If something goes wrong", "Tell us within 48 hours. We wash again for free, or pay for damage up to ₹2,000."],
-  ["clock", "On time, or we pay", "Late next-day orders get ₹50 credit. Late express orders get the express extra back."],
+const COMMIT: [string, string][] = [
+  ["You can see who has your clothes", "The name, rating and level of your Laundry Pro are on the order. You rate every order."],
+  ["No subscription", "You pay by the kilo. Pickup and delivery are free."],
+  ["A problem with your order", "Tell us within 48 hours. We wash it again for free, or pay for damage up to ₹2,000."],
+  ["A late delivery", "Next-day orders that arrive late get ₹50 credit. Late express orders get the express extra back."],
 ];
-function StoreButton({ label, icon, url }: { label: string; icon: any; url: string }) {
+
+/** The price list, drawn as a ruled table. The numbers come from the same prices the app charges. */
+function PriceTable() {
   const { colors } = useTheme();
   const { t } = useT();
-  const live = !!url;
+  const rule = useRule();
+  const prices = usePoll<any>("/laundry/prices", [], 600);
+  const p = prices.data?.prices;
+  const rows: [string, any][] = p ? [["Wash + Fold", p.wash_fold], ["Wash + Iron", p.wash_iron]] : [];
+  const cell = { width: 92, textAlign: "right" as const };
   return (
-    <Pressable testID={`store-${label.toLowerCase().replace(/\s/g, "-")}`} disabled={!live} onPress={() => Linking.openURL(url)}
-      style={{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 60, paddingHorizontal: space.lg, borderRadius: radius.md, backgroundColor: live ? colors.surfaceInverse : colors.surfaceSecondary, borderWidth: 1, borderColor: live ? colors.surfaceInverse : colors.border, opacity: live ? 1 : 0.9 }}>
-      <Icon name={icon} size={26} color={live ? "#fff" : colors.muted} />
-      <View>
-        <T v="caption" color={live ? "#E8D5EC" : colors.muted}>{live ? t("Download on") : t("Coming soon")}</T>
-        <T weight="bold" color={live ? "#fff" : colors.muted}>{label}</T>
+    <View testID="price-table" style={{ borderTopWidth: 2, borderTopColor: colors.onSurface }}>
+      <View style={{ flexDirection: "row", paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: rule }}>
+        <T v="caption" weight="bold" color={colors.muted} style={{ flex: 1, letterSpacing: 1.2, textTransform: "uppercase" }}>{t("Price per kg")}</T>
+        <T v="caption" weight="bold" color={colors.muted} style={cell}>{t("Next day")}</T>
+        <T v="caption" weight="bold" color={colors.muted} style={cell}>{t("Same day")}</T>
       </View>
-    </Pressable>
-  );
-}
-
-const TRACK: [string, string][] = [["shopping-bag", "Picked up from your door"], ["scale", "Weighed on camera"], ["sparkles", "Washed, dried and folded"], ["truck", "Back by 8 pm next day"]];
-
-/** A picture of the order journey that sits beside the headline on a wide screen. */
-function HeroPanel() {
-  const { colors } = useTheme();
-  const { t } = useT();
-  return (
-    <View testID="hero-panel" style={{ flex: 1, minWidth: 340, backgroundColor: colors.brandTertiary, borderRadius: radius.xl, padding: space.xl, gap: space.lg }}>
-      <T v="caption" weight="bold" color={colors.brandPrimary}>{t("YOUR ORDER, STEP BY STEP")}</T>
-      {TRACK.map(([icon, label], n) => (
-        <View key={label} style={{ flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: "#fff", borderRadius: radius.lg, padding: space.md }}>
-          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: n === 3 ? colors.success : colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name={icon as any} size={22} color="#fff" /></View>
-          <T weight="semibold" style={{ flex: 1 }}>{t(label)}</T>
-          <Icon name="check" size={18} color={colors.success} />
+      {rows.map(([name, r]) => (
+        <View key={name} style={{ flexDirection: "row", alignItems: "baseline", paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
+          <T weight="bold" style={{ flex: 1, fontSize: 17 }}>{t(name)}</T>
+          <T weight="extrabold" style={{ ...cell, fontSize: 22 }}>{rupees(r.next_day.customer)}</T>
+          <T weight="extrabold" style={{ ...cell, fontSize: 22 }}>{rupees(r.express.customer)}</T>
         </View>
       ))}
-      <T color={colors.muted}>{t("Free pickup and delivery. You pay only for the weight on the scale.")}</T>
+      {!p ? <View style={{ height: 120 }} /> : null}
+      <T v="caption" color={colors.muted} style={{ paddingTop: space.md, lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum 4 kg. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
     </View>
   );
 }
@@ -67,116 +60,89 @@ export default function Welcome() {
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const wide = useWide(960);
-  const prices = usePoll<any>("/laundry/prices", [], 600);
+  const wide = useWide(900);
+  const rule = useRule();
   const startOrder = () => router.push({ pathname: "/auth/login", params: { next: "/home" } });
-  const p = prices.data?.prices;
-  const rows: [string, any, any][] = p ? [["Wash + Fold", p.wash_fold.next_day, p.wash_fold.express], ["Wash + Iron", p.wash_iron.next_day, p.wash_iron.express]] : [];
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ paddingBottom: insets.bottom }}>
       {/* top bar */}
-      <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center" }}>
-        <Logo size={40} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          {wide ? <T testID="nav-pro" weight="semibold" color={colors.brandPrimary} onPress={() => router.push("/auth/pro")}>{t("Become a Laundry Pro")}</T> : null}
-          <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+      <View style={{ borderBottomWidth: 1, borderBottomColor: rule }}>
+        <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center" }}>
+          <Logo size={40} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.xl }}>
+            {wide ? <T testID="nav-pro" weight="semibold" onPress={() => router.push("/auth/pro")}>{t("Become a Laundry Pro")}</T> : null}
+            <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+          </View>
         </View>
       </View>
 
       {/* hero */}
-      <Section>
-       <View style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch", gap: space.xxl }}>
-        <View style={{ gap: space.lg, flex: wide ? 1.15 : undefined, maxWidth: wide ? undefined : 640 }}>
-          <T v="caption" weight="bold" color={colors.brandPrimary}>{t("ON-DEMAND LAUNDRY")}</T>
-          <T style={{ fontSize: wide ? 56 : 40, lineHeight: wide ? 64 : 46 }} weight="extrabold">{t("The smart way to do laundry.")}</T>
-          <T color={colors.muted} style={{ fontSize: 18, lineHeight: 27 }}>{t("Book a verified Laundry Pro near you. They collect your clothes, wash and fold or iron them, and bring them back. Free pickup and delivery, and you pay only by the kilo.")}</T>
-          <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-            <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
-            <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+      <Section first>
+        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl, alignItems: wide ? "flex-start" : "stretch" }}>
+          <View style={{ flex: wide ? 1.25 : undefined, gap: space.xl }}>
+            <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.4, textTransform: "uppercase" }}>{t("Laundry pickup and delivery · Gurugram")}</T>
+            <T weight="extrabold" style={{ fontSize: wide ? 58 : 42, lineHeight: wide ? 62 : 46, letterSpacing: wide ? -2.2 : -1.5 }}>{t("Your laundry, back by 8\u00A0pm the next day.")}</T>
+            <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("Book a pickup and a verified person from your area collects your clothes, washes them, folds or irons them and brings them back. Pickup and delivery are free. You pay by the kilo, on the weight shown on a scale.")}</T>
+            <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+              <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
+              <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+            </View>
           </View>
-          <PincodeCheck onOrder={startOrder} />
-          <T v="caption" color={colors.muted}>{t("Back by 8 pm next day · Express same day · Free pickup and delivery")}</T>
+          <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}><PriceTable /><PincodeCheck onOrder={startOrder} /></View>
         </View>
-        {wide ? <HeroPanel /> : null}
-       </View>
       </Section>
 
       {/* how it works */}
-      <Section tone="alt">
-        <T v="h1" style={{ fontSize: 28 }}>{t("How it works")}</T>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
-          {STEPS.map(([i, h, b], n) => (
-            <Card key={h} style={{ flexGrow: 1, flexBasis: 220, gap: space.sm }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name={i as any} size={20} color={colors.brandPrimary} /></View>
-                <T v="caption" weight="bold" color={colors.muted}>{n + 1}</T>
-              </View>
-              <T v="h3">{t(h)}</T>
-              <T color={colors.muted}>{t(b)}</T>
-            </Card>
-          ))}
-        </View>
-      </Section>
-
-      <ProsSection />
-
-      {/* prices */}
       <Section>
-        <View style={{ gap: 6 }}>
-          <T v="h1" style={{ fontSize: 28 }}>{t("Simple prices, by the kilo")}</T>
-          <T color={colors.muted}>{t("Dry weight, rounded up to the next half kilo. Minimum 4 kg.")}</T>
-        </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
-          {rows.map(([name, nd, ex]) => (
-            <Card key={name} style={{ flexGrow: 1, flexBasis: 260, gap: space.md }}>
-              <T v="h2">{name}</T>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T>{t("Next-day")}</T><T weight="extrabold" color={colors.brandPrimary}>{rupees(nd.customer)} / kg</T></View>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T>{t("Express (same day)")}</T><T weight="extrabold" color={colors.brandPrimary}>{rupees(ex.customer)} / kg</T></View>
-            </Card>
-          ))}
-        </View>
-        <T color={colors.success} weight="bold">{t("New here? Use code FIRSTWASH for ₹100 off your first order.")}</T>
-      </Section>
-
-      {/* why */}
-      <Section tone="alt">
-        <T v="h1" style={{ fontSize: 28 }}>{t("Why people pick TezHelp")}</T>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
-          {WHY.map(([i, h, b]) => (
-            <View key={h} style={{ flexGrow: 1, flexBasis: 220, gap: space.sm }}>
-              <Icon name={i as any} size={28} color={colors.brandPrimary} />
-              <T v="h3">{t(h)}</T>
+        <Head n="02" label="How it works" title="Four steps, from your door and back." />
+        <View style={{ flexDirection: wide ? "row" : "column", borderTopWidth: 1, borderTopColor: rule }}>
+          {STEPS.map(([n, h, b], i) => (
+            <View key={n} style={{ flex: 1, gap: space.sm, paddingVertical: space.xl, paddingRight: space.xl, paddingLeft: wide && i > 0 ? space.xl : 0, borderLeftWidth: wide && i > 0 ? 1 : 0, borderLeftColor: rule, borderBottomWidth: wide ? 0 : 1, borderBottomColor: rule }}>
+              <T weight="extrabold" color={colors.muted} style={{ fontSize: 15, letterSpacing: 1 }}>{n}</T>
+              <T v="h3" style={{ fontSize: 20 }}>{t(h)}</T>
               <T color={colors.muted}>{t(b)}</T>
             </View>
           ))}
         </View>
       </Section>
 
-      <Testimonials />
-
-      {/* app */}
-      <Section tone="alt">
-        <View style={{ gap: 6 }}>
-          <T v="h1" style={{ fontSize: 28 }}>{t("Get the app")}</T>
-          <T color={colors.muted}>{t("The mobile apps are on their way. Until then, you can book from this website.")}</T>
-        </View>
-        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-          <StoreButton label="App Store" icon="apple" url={APP_STORE_URL} />
-          <StoreButton label="Google Play" icon="smartphone" url={PLAY_STORE_URL} />
-        </View>
-      </Section>
-
-      <FaqSection />
+      {/* commitments */}
       <Section>
-        <Button testID="start-order-2" title={t("Start your order")} onPress={startOrder} style={{ alignSelf: "flex-start", minWidth: 200 }} />
+        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
+          <View style={{ flex: wide ? 1 : undefined }}><Head n="03" label="Our terms" title="What we commit to." /></View>
+          <View style={{ flex: wide ? 1.6 : undefined, borderTopWidth: 1, borderTopColor: rule }}>
+            {COMMIT.map(([h, b]) => (
+              <View key={h} style={{ flexDirection: wide ? "row" : "column", gap: space.sm, paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
+                <T weight="bold" style={{ width: wide ? 240 : undefined }}>{t(h)}</T>
+                <T color={colors.muted} style={{ flex: 1 }}>{t(b)}</T>
+              </View>
+            ))}
+          </View>
+        </View>
       </Section>
 
-      <View style={{ padding: space.xl, alignItems: "center", gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
-        <Logo size={30} />
-        <T v="caption" color={colors.muted}>{t("TezHelp · On-demand laundry · Gurugram")}</T>
-        <View style={{ flexDirection: "row", gap: space.lg, flexWrap: "wrap", justifyContent: "center" }}>
-          {(["privacy", "terms", "refund"] as const).map((k) => <T key={k} v="caption" weight="bold" color={colors.brandPrimary} testID={`footer-${k}`} onPress={() => Linking.openURL(legalUrl(k))}>{t(LEGAL_LABEL[k])}</T>)}
+      <ProsSection />
+      <Testimonials />
+      <FaqSection />
+
+      <Section>
+        <View style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "flex-start", justifyContent: "space-between", gap: space.xl }}>
+          <T weight="extrabold" style={{ fontSize: wide ? 40 : 30, lineHeight: wide ? 46 : 36, letterSpacing: -1, maxWidth: 640 }}>{t("Check your pincode, then book a pickup.")}</T>
+          <Button testID="start-order-2" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 220 }} />
+        </View>
+      </Section>
+
+      {/* footer */}
+      <View style={{ borderTopWidth: 1, borderTopColor: rule }}>
+        <View style={{ maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center", padding: space.xl, flexDirection: wide ? "row" : "column", justifyContent: "space-between", alignItems: wide ? "center" : "flex-start", gap: space.lg }}>
+          <View style={{ gap: space.sm }}>
+            <Logo size={30} />
+            <T v="caption" color={colors.muted}>{t("TezHelp · Laundry pickup and delivery · Gurugram")}</T>
+          </View>
+          <View style={{ flexDirection: "row", gap: space.xl, flexWrap: "wrap" }}>
+            {(["privacy", "terms", "refund"] as const).map((k) => <T key={k} v="caption" weight="bold" testID={`footer-${k}`} onPress={() => Linking.openURL(legalUrl(k))}>{t(LEGAL_LABEL[k])}</T>)}
+          </View>
         </View>
       </View>
     </ScrollView>
