@@ -32,7 +32,7 @@ const SIGNUP: [string, string][] = [
   ["01", "Create your account with your mobile number and a 4-digit PIN."],
   ["02", "Add your details, your address and a map pin, and your UPI ID."],
   ["03", "Take photos of your Aadhaar and PAN. Only TezHelp admins can open them, and each time they do it is logged."],
-  ["04", "TezHelp checks the photos by hand and approves your account. You get a notification."],
+  ["04", "TezHelp checks your photos by hand. Approval usually happens within 24 hours, and you get a notification."],
   ["05", "Go online in the app when you want orders. Go offline or set a holiday when you do not."],
 ];
 const POINTS: [string, string, string][] = [
@@ -40,12 +40,13 @@ const POINTS: [string, string, string][] = [
   ["A 3-star rating", "−50", "down"], ["Delivered late", "−20", "down"], ["Dropping an accepted order", "−40", "down"], ["A claim upheld against you", "−150", "down"],
 ];
 const FAQ: [string, string][] = [
+  ["Does it cost anything to join?", "No. Joining is free."],
   ["Do I need experience?", "No. You need to wash, dry and fold carefully and be on time. Customers rate every order, and the rating stays on your profile."],
+  ["How long does approval take?", "Usually within 24 hours of sending your details. You get a notification in the app when your account is approved."],
   ["Can I do this part time?", "Yes. You choose when you are online, and you can set a holiday. Orders you accept have a delivery time, so only accept what you can finish."],
-  ["How many orders will I get?", "We cannot promise a number. Orders depend on how many customers live in your pincode. The calculator above is an example, not a guarantee."],
   ["Who sets the price?", "TezHelp sets the customer price and your rate per kg. The rates on this page are the current ones and are already after TezHelp's share. A change applies to new orders only."],
   ["When do I get paid?", "Your earnings are added to your balance in the app when an order is delivered. You can withdraw to your UPI ID from ₹200, up to twice a day."],
-  ["What if a customer reports a problem?", "Customers have 48 hours after delivery to report one. A claim that is upheld lowers your points, so check pockets, labels and care notes."],
+  ["What if a customer reports a problem?", "Customers have 48 hours after delivery to report one. If a claim is upheld, TezHelp pays the customer, not you. It does lower your points, so check pockets, labels and care notes."],
   ["Are my ID photos safe?", "They are stored privately. The public link to them does not work, and only a TezHelp admin can open them. Each time one is opened it is recorded."],
   ["What can I not wash?", "Leather, shoes, carpets and dry-clean-only clothes."],
 ];
@@ -87,7 +88,7 @@ export default function ProsPage() {
           <View style={{ flex: wide ? 1.25 : undefined, gap: space.xl }}>
             <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.4, textTransform: "uppercase" }}>{t("Become a Laundry Pro")}</T>
             <T weight="extrabold" style={{ fontSize: wide ? 58 : 40, lineHeight: wide ? 62 : 44, letterSpacing: wide ? -2.2 : -1.5 }}>{t("Wash clothes for people in your area and get paid per kilo.")}</T>
-            <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("TezHelp sends you orders from your own pincode and takes the payment. You pick up, weigh, wash, fold or iron, and deliver. Read how it works here, then apply when you are sure.")}</T>
+            <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("TezHelp sends you orders from your own pincode and takes the payment. You pick up, weigh, wash, fold or iron, and deliver. Joining is free. Read how it works here, then apply when you are sure.")}</T>
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="pros-hero-apply" title={t("Apply now")} onPress={apply} style={{ minWidth: 200 }} />
               <Button testID="pros-hero-login" variant="outline" title={t("I already applied")} onPress={() => router.push("/auth/login")} />
