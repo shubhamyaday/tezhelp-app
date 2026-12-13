@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, usePathname, useRouter } from "expo-router";
+import { trackPage } from "@/src/analytics";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -68,6 +69,7 @@ function PushHandlers() {
 function WebFrame({ children }: { children: React.ReactNode }) {
   const wide = useWide(700);
   const path = usePathname();
+  useEffect(() => { trackPage(path); }, [path]);
   if (!wide) return <>{children}</>;
   if (path === "/admin" || path === "/admin/" || path === "/offices" || path === "/welcome" || path === "/pros") return <>{children}</>;     // the landing page is a full website on a desktop
   const admin = path.startsWith("/admin");
