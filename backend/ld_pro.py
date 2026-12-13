@@ -1,4 +1,5 @@
 """Laundry Pro side: sign-up, online switch, offers, the 7-step job, earnings and withdraw. Prefix /api/laundry/pro."""
+import re
 from datetime import timedelta
 from typing import Optional
 
@@ -386,51 +387,44 @@ async def earnings(p: dict = Depends(active_pro)):
             week += amt
         rows.append({"at": e["at"], "kind": e["kind"], "amount": amt, "ref": e["ref"]})
     cfg = await get_config()
-    return {"balance": await C.balance(f"pro_payable:{p['id']}"), "today": today, "week": week, "rows": rows[:50], "min_withdraw": cfg["payout"]["min_withdraw"]}
+    bal, held = await C.balance(f"pro_payable:{p['id']}"), await requested_total(p["id"])
+    payouts = [r async for r in db.ld_payouts.find({"pro_id": p["id"]}, {"_id": 0}).sort("requested_at", -1).limit(10)]
+    return {"balance": bal, "requested": held, "available": bal - held, "today": today, "week": week, "rows": rows[:50], "min_withdraw": cfg["payout"]["min_withdraw"], "payouts": payouts}
+
+
+UPI_RE = re.compile(r"^[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,31}$")
+
+
+async def requested_total(pro_id: str) -> int:
+    """Money the Pro has already asked to be paid and TezHelp has not paid yet."""
+    return sum([r["amount"] async for r in C._db().ld_payouts.find({"pro_id": pro_id, "status": "requested"}, {"_id": 0, "amount": 1})])
 
 
 class WithdrawIn(BaseModel):
     amount: int = Field(ge=100)
 
 
-async def payout(p: dict, amount: int, kind: str = "withdraw") -> dict:
-    res = await gateway().payout(p["id"], amount)
-    if not res["ok"]:
-        raise HTTPException(502, "Payout failed. Try again later.")
-    await C.post(kind, p["id"], [(f"pro_payable:{p['id']}", amount, 0), ("gateway", 0, amount)])
-    await notify(p["user_id"], "booking_update", "Money sent", f"Rs {amount // 100} sent to your UPI.", "/pro")
-    return res
-
-
 @pro_router.post("/withdraw")
 async def withdraw(body: WithdrawIn, p: dict = Depends(active_pro)):
+    """Asks TezHelp to pay money to the Pro's UPI ID. TezHelp pays by hand and marks the request paid; the balance only drops then."""
     cfg = await get_config()
-    bal = await C.balance(f"pro_payable:{p['id']}")
-    if not p.get("upi"):
+    upi = (p.get("upi") or "").strip()
+    if not upi:
         raise HTTPException(400, "Add your UPI ID first")
+    if not UPI_RE.match(upi):
+        raise HTTPException(400, "Your UPI ID does not look right. Check it in Me.")
     if body.amount < cfg["payout"]["min_withdraw"]:
-        raise HTTPException(400, f"Minimum withdraw is Rs {cfg['payout']['min_withdraw'] // 100}")
-    if body.amount > bal:
-        raise HTTPException(400, "That is more than your balance")
-    today = ist(now()).date().isoformat()
-    n = await C._db().ld_ledger.count_documents({"account": f"pro_payable:{p['id']}", "kind": "withdraw", "at": {"$gte": iso(at_ist(ist(now()).date(), "00:00"))}})
-    if n >= cfg["payout"]["withdraws_per_day"] * 1:
-        raise HTTPException(429, "You can withdraw up to 2 times a day")
-    await payout(p, body.amount)
-    return {"ok": True, "balance": await C.balance(f"pro_payable:{p['id']}")}
-
-
-async def payout_batch() -> dict:
-    """The 9pm daily payout: every Pro with a balance gets all of it."""
+        raise HTTPException(400, f"Minimum payout is Rs {cfg['payout']['min_withdraw'] // 100}")
+    bal = await C.balance(f"pro_payable:{p['id']}")
+    held = await requested_total(p["id"])
+    if body.amount > bal - held:
+        raise HTTPException(400, "That is more than your available balance")
     db = C._db()
-    n = tot = 0
-    async for p in db.ld_pros.find({"status": "active"}, {"_id": 0}):
-        bal = await C.balance(f"pro_payable:{p['id']}")
-        if bal > 0 and p.get("upi"):
-            await payout(p, bal, "payout")
-            n += 1
-            tot += bal
-    return {"paid": n, "total": tot}
+    n = await db.ld_payouts.count_documents({"pro_id": p["id"], "requested_at": {"$gte": iso(at_ist(ist(now()).date(), "00:00"))}, "status": {"$ne": "rejected"}})
+    if n >= cfg["payout"]["withdraws_per_day"]:
+        raise HTTPException(429, f"You can ask for a payout up to {cfg['payout']['withdraws_per_day']} times a day")
+    await db.ld_payouts.insert_one({"id": uid(), "pro_id": p["id"], "amount": body.amount, "upi": upi, "status": "requested", "requested_at": iso(now())})
+    return {"ok": True, "balance": bal, "requested": held + body.amount, "available": bal - held - body.amount}
 
 
 class ProfileIn(BaseModel):

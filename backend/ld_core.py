@@ -378,18 +378,6 @@ async def wallet_add(cid: str, amount: int, kind: str, ref: str, from_account: s
         await post(kind, ref, [(from_account, amount, 0), (f"cust_credit:{cid}", 0, amount)])
 
 
-class MockGateway:
-    """Payouts to Pros are still recorded only (no bank transfer is made from here)."""
-    async def payout(self, pro_id: str, amount: int) -> dict:
-        ref = f"mock_{secrets.token_hex(5)}"
-        await _db().ld_payments.insert_one({"id": uid(), "order_id": pro_id, "kind": "payout", "amount": amount, "ref": ref, "ok": True, "at": iso(now())})
-        return {"ok": True, "ref": ref}
-
-
-def gateway() -> MockGateway:
-    return MockGateway()
-
-
 async def next_order_no() -> str:
     n = (await _db().counters.find_one_and_update({"id": "ld_order"}, {"$inc": {"n": 1}}, upsert=True, return_document=True))["n"]
     return f"TZ-{100000 + n}"

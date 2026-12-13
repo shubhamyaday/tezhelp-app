@@ -6,12 +6,12 @@ Built from the "Tezhelp platform build spec (final)" on the existing stack.
 - **Stack:** FastAPI + MongoDB + Expo (React Native / web), not NestJS + Postgres + Next.js. Same rules, same state machine, same ledger; only the tooling differs.
 - **Login:** mobile + 4-digit PIN for everyone. No OTP, no DigiLocker. The 4-digit delivery code is still used at the door (customer code instead of a door photo).
 - **Realtime:** the apps poll every 5-10 seconds instead of holding a WebSocket open.
-- **Payments:** a mock gateway (hold, capture, release, refund, payout) that always succeeds. `MockGateway` in `ld_core.py` has the four calls a Razorpay adapter needs. The double-entry ledger is real and balanced.
+- **Payments:** wallet top-ups go through Razorpay (`ld_pay.py`). Pro payouts are manual (see Manual Pro payouts). The double-entry ledger is real and balanced.
 - **Pro unlocks:** ironing unlocks at 200 points (Trusted), express at 600 (Star), or when ops switch them on in the Pros page.
 - **Roles:** one admin role for now. The spec's Coordinator / Support / Finance split is not built. Every admin action is audit-logged.
 
 ## Not built yet (from the spec)
-WhatsApp booking and notifications, masked calling (the apps show one TezHelp support number), ID check and training quiz and trial job for new Pros, payout provider, GST-grade invoices, referral edge cases (fraud checks), monthly points decay, push for the native apps (browser notifications only), full Hindi (key Pro and customer screens are translated), reports page, Lead Pro handling.
+WhatsApp booking and notifications, masked calling (the apps show one TezHelp support number), ID check and training quiz and trial job for new Pros, automatic payout provider (payouts are manual), GST-grade invoices, referral edge cases (fraud checks), monthly points decay, push for the native apps (browser notifications only), full Hindi (key Pro and customer screens are translated), reports page, Lead Pro handling.
 
 ## Money rules in code
 Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `ld_config` (defaults in `DEFAULT_CONFIG`). Money is integer paise, weight integer grams, time UTC in the database and IST on screen.
@@ -81,3 +81,10 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 
 ### GST simplified to a flat 18% (for now)
 - Default is 18% on both bases (Pro's share and TezHelp's share plus fee), so GST is 18% of price after coupon plus the fee, as in the first version. The split machinery stays; the 5% service rate is just an admin setting (Prices & offers) that can be set back to 5 when the CA confirms the marketplace treatment.
+
+
+## Manual Pro payouts
+- A Pro asks for a payout in the app (minimum Rs 200, up to twice a day, UPI ID must look valid, amount cannot exceed balance minus open requests). Asking moves no money; the request is stored in `ld_payouts`.
+- Admin, Money screen, "Pro payouts": requests to pay (name, mobile, UPI ID, amount), balances owed to every Pro, and recent payments. The admin pays by UPI outside the app, then presses **Mark paid** (optional UPI reference). Only then does the ledger post `pro_payable` debit / `gateway` credit, the Pro's balance drop, and the Pro get a notification. A second click is refused.
+- **Reject** closes a request with an optional reason shown to the Pro. **Mark paid** on an owed balance (no request) records a payment of any amount up to the balance.
+- Nothing is sent automatically. The mock gateway and the "run daily payout" batch were removed. No payout timeline is promised to Pros.

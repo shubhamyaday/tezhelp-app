@@ -198,8 +198,11 @@ def test_full_order_loop():
         assert (await d.ld_customers.find_one({"user_id": cust["id"]}))["favourite_pro"] == pro["id"]
         assert (await C.trial_balance())["balanced"]
         # withdraw
+        full = C.amount_for(5500, 3500) + 5000
+        await d.ld_pros.update_one({"id": pro["id"]}, {"$set": {"upi": "meera@okaxis"}})
+        pro = await d.ld_pros.find_one({"id": pro["id"]}, {"_id": 0})
         out = await P.withdraw(P.WithdrawIn(amount=20000), pro)
-        assert out["balance"] == C.amount_for(5500, 3500) + 5000 - 20000
+        assert out["ok"] and out["available"] == full - 20000 and await C.balance(f"pro_payable:{pro['id']}") == full   # a request moves no money
     import asyncio
     asyncio.run(go())
 
@@ -1047,3 +1050,61 @@ def test_default_gst_is_a_flat_18_percent():
     assert q["subtotal"] == 34500 and q["gst"] == 6210 and q["payable"] == 40710
     q = C.quote({**C.DEFAULT_CONFIG, "trust_fee": {"amount": 1000}}, "wash_fold", "next_day", 5000)
     assert q["gst"] == 6390 and q["payable"] == 34500 + 1000 + 6390
+
+
+def test_pro_payouts_are_paid_by_hand_and_marked_done():
+    async def go():
+        d = await setup()
+        pro = await make_pro(d)
+        ADMIN = {"id": "adm1", "name": "Admin", "role": "admin"}
+        await C.post("delivery", "seed", [("revenue", 100000, 0), (f"pro_payable:{pro['id']}", 0, 100000)])        # the Pro is owed Rs 1,000
+
+        with pytest.raises(HTTPException) as e:                                                                     # no UPI ID yet
+            await P.withdraw(P.WithdrawIn(amount=30000), pro)
+        assert e.value.status_code == 400
+        await d.ld_pros.update_one({"id": pro["id"]}, {"$set": {"upi": "not a upi"}})
+        pro = await d.ld_pros.find_one({"id": pro["id"]}, {"_id": 0})
+        with pytest.raises(HTTPException):
+            await P.withdraw(P.WithdrawIn(amount=30000), pro)
+        await d.ld_pros.update_one({"id": pro["id"]}, {"$set": {"upi": "sunita@okhdfc"}})
+        pro = await d.ld_pros.find_one({"id": pro["id"]}, {"_id": 0})
+        with pytest.raises(HTTPException):                                                                          # below the minimum
+            await P.withdraw(P.WithdrawIn(amount=5000), pro)
+        with pytest.raises(HTTPException):                                                                          # more than the balance
+            await P.withdraw(P.WithdrawIn(amount=150000), pro)
+
+        r1 = await P.withdraw(P.WithdrawIn(amount=60000), pro)
+        assert r1["available"] == 40000
+        with pytest.raises(HTTPException):                                                                          # the 60,000 is already asked for
+            await P.withdraw(P.WithdrawIn(amount=50000), pro)
+        assert await C.balance(f"pro_payable:{pro['id']}") == 100000                                               # asking moves no money
+
+        out = await AD.payouts(ADMIN)
+        assert len(out["requests"]) == 1 and out["to_pay_total"] == 60000
+        req = out["requests"][0]
+        assert req["upi"] == "sunita@okhdfc" and req["name"] == "Sunita" and req["amount"] == 60000
+        assert out["owed"][0]["balance"] == 100000 and out["owed"][0]["requested"] == 60000
+
+        await AD.payout_paid(req["id"], AD.PaidIn(reference="UTR123"), ADMIN)                                      # you paid it: mark it done
+        assert await C.balance(f"pro_payable:{pro['id']}") == 40000
+        with pytest.raises(HTTPException) as e:                                                                     # a second click does nothing
+            await AD.payout_paid(req["id"], AD.PaidIn(), ADMIN)
+        assert e.value.status_code == 409
+        assert await C.balance(f"pro_payable:{pro['id']}") == 40000
+        out = await AD.payouts(ADMIN)
+        assert not out["requests"] and out["paid"][0]["reference"] == "UTR123"
+        e = await P.earnings(pro)
+        assert e["balance"] == 40000 and e["payouts"][0]["status"] == "paid"
+
+        r2 = await P.withdraw(P.WithdrawIn(amount=30000), pro)                                                      # rejected: nothing changes
+        again = (await AD.payouts(ADMIN))["requests"][0]
+        await AD.payout_reject(again["id"], AD.RejectIn(reason="UPI ID not found"), ADMIN)
+        assert await C.balance(f"pro_payable:{pro['id']}") == 40000 and (await P.earnings(pro))["available"] == 40000
+
+        with pytest.raises(HTTPException):                                                                          # cannot pay more than is owed
+            await AD.pay_balance(AD.PayBalanceIn(pro_id=pro["id"], amount=90000), ADMIN)
+        await AD.pay_balance(AD.PayBalanceIn(pro_id=pro["id"], amount=40000, reference="UTR9"), ADMIN)            # paid without a request
+        assert await C.balance(f"pro_payable:{pro['id']}") == 0
+        assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())

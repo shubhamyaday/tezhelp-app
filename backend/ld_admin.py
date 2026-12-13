@@ -13,7 +13,7 @@ try:
     from backend import ld_core as C
     from backend import ld_dispatch as D
     from backend.ld_orders import cancel_order, clear_due, order_view, _clean
-    from backend.ld_pro import payout_batch
+    from backend.ld_pro import UPI_RE
     from backend.partners import admin_only
     from backend.uploads import get_object, StorageError
 except ModuleNotFoundError:
@@ -21,7 +21,7 @@ except ModuleNotFoundError:
     import ld_core as C
     import ld_dispatch as D
     from ld_orders import cancel_order, clear_due, order_view, _clean
-    from ld_pro import payout_batch
+    from ld_pro import UPI_RE
     from partners import admin_only
     from uploads import get_object, StorageError
 
@@ -357,11 +357,99 @@ async def money(admin: dict = Depends(admin_only)):
     return {"trial": await C.trial_balance(), "accounts": accts, "recent": recent}
 
 
-@admin_router.post("/payout-batch")
-async def run_payout(admin: dict = Depends(admin_only)):
-    out = await payout_batch()
-    await audit(admin, "payout_batch", "ld_payout", "", out)
-    return out
+# ---------------------------------------------------------------- Pro payouts (paid by hand)
+async def _pro_names(ids):
+    return {p["id"]: p async for p in C._db().ld_pros.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "name": 1, "mobile": 1, "upi": 1, "user_id": 1})}
+
+
+@admin_router.get("/payouts")
+async def payouts(admin: dict = Depends(admin_only)):
+    """Who to pay and how much. `requests` are what Pros asked for; `owed` is every Pro's full balance, for paying without a request."""
+    db = C._db()
+    reqs = [r async for r in db.ld_payouts.find({"status": "requested"}, {"_id": 0}).sort("requested_at", 1)]
+    paid = [r async for r in db.ld_payouts.find({"status": "paid"}, {"_id": 0}).sort("paid_at", -1).limit(50)]
+    pros = await _pro_names({r["pro_id"] for r in reqs + paid})
+    owed, held = [], {}
+    for r in reqs:
+        held[r["pro_id"]] = held.get(r["pro_id"], 0) + r["amount"]
+    async for p in db.ld_pros.find({"status": "active"}, {"_id": 0, "id": 1, "name": 1, "mobile": 1, "upi": 1}):
+        bal = await C.balance(f"pro_payable:{p['id']}")
+        if bal > 0:
+            owed.append({"pro_id": p["id"], "name": p["name"], "mobile": p.get("mobile", ""), "upi": p.get("upi", ""), "balance": bal, "requested": held.get(p["id"], 0)})
+    view = lambda r: {**r, "name": pros.get(r["pro_id"], {}).get("name", ""), "mobile": pros.get(r["pro_id"], {}).get("mobile", "")}
+    return {"requests": [view(r) for r in reqs], "owed": sorted(owed, key=lambda o: -o["balance"]), "paid": [view(r) for r in paid],
+            "to_pay_total": sum(r["amount"] for r in reqs), "owed_total": sum(o["balance"] for o in owed)}
+
+
+class PaidIn(BaseModel):
+    reference: str = Field(default="", max_length=80)       # the UPI reference or UTR, for your records
+
+
+async def _settle(doc: dict, admin: dict, reference: str):
+    """Takes the money off the Pro's balance. The ledger entry is written once; a second click does nothing."""
+    db = C._db()
+    got = await db.ld_payouts.find_one_and_update({"id": doc["id"], "status": {"$in": ["requested", "new"]}}, {"$set": {"status": "paying"}})
+    if not got:
+        raise HTTPException(409, "That payout is already done")
+    bal = await C.balance(f"pro_payable:{doc['pro_id']}")
+    if doc["amount"] > bal:
+        await db.ld_payouts.update_one({"id": doc["id"]}, {"$set": {"status": got["status"]}})
+        raise HTTPException(400, f"The Pro's balance is now Rs {bal / 100:g}, less than this payout")
+    await C.post("payout", doc["id"], [(f"pro_payable:{doc['pro_id']}", doc["amount"], 0), ("gateway", 0, doc["amount"])])
+    await db.ld_payouts.update_one({"id": doc["id"]}, {"$set": {"status": "paid", "paid_at": iso(now()), "paid_by": admin.get("name") or admin.get("id"), "reference": reference.strip()}})
+    p = await db.ld_pros.find_one({"id": doc["pro_id"]}, {"_id": 0, "user_id": 1})
+    if p:
+        await notify(p["user_id"], "booking_update", "Payout sent", f"Rs {doc['amount'] // 100} was sent to your UPI ID {doc.get('upi', '')}.", "/pro", must_see=True)
+    await audit(admin, "payout_paid", "ld_payout", doc["id"], {"pro": doc["pro_id"], "amount": doc["amount"], "reference": reference})
+
+
+@admin_router.post("/payouts/{pid}/paid")
+async def payout_paid(pid: str, body: PaidIn, admin: dict = Depends(admin_only)):
+    doc = await C._db().ld_payouts.find_one({"id": pid}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Payout not found")
+    await _settle(doc, admin, body.reference)
+    return {"ok": True}
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(default="", max_length=200)
+
+
+@admin_router.post("/payouts/{pid}/reject")
+async def payout_reject(pid: str, body: RejectIn, admin: dict = Depends(admin_only)):
+    db = C._db()
+    doc = await db.ld_payouts.find_one_and_update({"id": pid, "status": "requested"}, {"$set": {"status": "rejected", "rejected_at": iso(now()), "reason": body.reason.strip()}})
+    if not doc:
+        raise HTTPException(409, "That payout is already done")
+    p = await db.ld_pros.find_one({"id": doc["pro_id"]}, {"_id": 0, "user_id": 1})
+    if p:
+        await notify(p["user_id"], "booking_update", "Payout not sent", body.reason.strip() or "TezHelp could not send this payout. Please check your UPI ID and ask again.", "/pro", must_see=True)
+    await audit(admin, "payout_rejected", "ld_payout", pid, {"reason": body.reason})
+    return {"ok": True}
+
+
+class PayBalanceIn(BaseModel):
+    pro_id: str
+    amount: int = Field(ge=100)
+    reference: str = Field(default="", max_length=80)
+
+
+@admin_router.post("/payouts/pay-balance")
+async def pay_balance(body: PayBalanceIn, admin: dict = Depends(admin_only)):
+    """You paid a Pro without a request (for example the whole balance). Records it and takes it off their balance."""
+    db = C._db()
+    p = await db.ld_pros.find_one({"id": body.pro_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Pro not found")
+    doc = {"id": uid(), "pro_id": p["id"], "amount": body.amount, "upi": p.get("upi", ""), "status": "new", "requested_at": iso(now()), "manual": True}
+    await db.ld_payouts.insert_one(dict(doc))
+    try:
+        await _settle(doc, admin, body.reference)
+    except HTTPException:
+        await db.ld_payouts.delete_one({"id": doc["id"]})
+        raise
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- prices and settings

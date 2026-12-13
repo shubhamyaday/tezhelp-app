@@ -271,13 +271,72 @@ export function ClaimsSection({ tick }: { tick: number }) {
 }
 
 // ---------------------------------------------------------------- A8 money
+/** Who to pay and how much. You pay the Pro by UPI yourself, then press "Mark paid" so the ledger and the Pro's balance catch up. */
+function PayoutsCard({ tick, onChange }: { tick: number; onChange: () => void }) {
+  const { colors } = useTheme();
+  const { data, reload } = usePoll<any>("/laundry/admin/payouts", [tick], 20);
+  const [ref, setRef] = useState<Record<string, string>>({});
+  const [amt, setAmt] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  if (!data) return <Loading />;
+  const done = () => { reload(); onChange(); };
+  const act = async (key: string, fn: () => Promise<any>, ok: string) => {
+    setBusy(key);
+    try { await fn(); toast(ok); done(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
+  };
+  const who = (r: any) => `${r.name} · ${r.mobile}`;
+  return (
+    <Card testID="payouts-card" style={{ gap: space.md }}>
+      <T v="h2">Pro payouts</T>
+      <T color={colors.muted}>Pay each Pro by UPI from your own bank or UPI app, then press Mark paid. The amount comes off their balance only when you do.</T>
+      <View style={{ flexDirection: "row", gap: space.xl, flexWrap: "wrap" }}>
+        <View><T v="caption" color={colors.muted}>Asked to be paid</T><T v="h1" testID="payouts-to-pay">{rupees(data.to_pay_total)}</T></View>
+        <View><T v="caption" color={colors.muted}>Owed to all Pros</T><T v="h1">{rupees(data.owed_total)}</T></View>
+      </View>
+
+      <T weight="bold">Requests to pay</T>
+      {data.requests.length ? data.requests.map((r: any) => (
+        <View key={r.id} testID="payout-request" style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" }}>
+            <View style={{ flex: 1, minWidth: 220 }}><T weight="bold">{who(r)}</T><T selectable color={colors.muted}>UPI ID: {r.upi}</T><T v="caption" color={colors.muted}>Asked {istTime(r.requested_at)}</T></View>
+            <T weight="extrabold" style={{ fontSize: 22 }}>{rupees(r.amount)}</T>
+          </View>
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <View style={{ flex: 1, minWidth: 180 }}><Input placeholder="UPI reference (optional)" value={ref[r.id] || ""} onChangeText={(v) => setRef({ ...ref, [r.id]: v })} /></View>
+            <Button testID="payout-paid" small title="Mark paid" loading={busy === r.id} onPress={() => act(r.id, () => post(`/payouts/${r.id}/paid`, { reference: ref[r.id] || "" }), "Marked paid")} />
+            <Button small variant="outline" title="Reject" onPress={() => act(r.id, () => post(`/payouts/${r.id}/reject`, { reason: ref[r.id] || "" }), "Rejected")} />
+          </View>
+        </View>
+      )) : <T color={colors.muted}>Nobody is waiting to be paid.</T>}
+
+      <T weight="bold">Balances owed</T>
+      {data.owed.length ? data.owed.map((o: any) => (
+        <View key={o.pro_id} style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" }}>
+            <View style={{ flex: 1, minWidth: 220 }}><T weight="bold">{who(o)}</T><T selectable color={colors.muted}>{o.upi ? `UPI ID: ${o.upi}` : "No UPI ID saved"}</T></View>
+            <T weight="bold">{rupees(o.balance)}</T>
+          </View>
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <View style={{ width: 130 }}><Input keyboardType="numeric" placeholder={`Rs ${o.balance / 100}`} value={amt[o.pro_id] || ""} onChangeText={(v) => setAmt({ ...amt, [o.pro_id]: v })} /></View>
+            <View style={{ flex: 1, minWidth: 160 }}><Input placeholder="UPI reference (optional)" value={ref["b" + o.pro_id] || ""} onChangeText={(v) => setRef({ ...ref, ["b" + o.pro_id]: v })} /></View>
+            <Button small variant="secondary" title="Mark paid" loading={busy === "b" + o.pro_id} onPress={() => act("b" + o.pro_id, () => post("/payouts/pay-balance", { pro_id: o.pro_id, amount: amt[o.pro_id] ? rs(amt[o.pro_id]) : o.balance, reference: ref["b" + o.pro_id] || "" }), "Marked paid")} />
+          </View>
+        </View>
+      )) : <T color={colors.muted}>No Pro has a balance.</T>}
+
+      {data.paid.length ? <T weight="bold">Paid recently</T> : null}
+      {data.paid.map((r: any) => <T key={r.id} v="caption" color={colors.muted}>{istTime(r.paid_at)} · {who(r)} · {rupees(r.amount)}{r.reference ? ` · ${r.reference}` : ""}</T>)}
+    </Card>
+  );
+}
+
 export function MoneySection({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const { data, reload } = usePoll<any>("/laundry/admin/money", [tick], 20);
   if (!data) return <Loading />;
-  const run = async () => { try { const r = await post("/payout-batch"); toast(`Paid ${r.paid} Pros, ${rupees(r.total)}`); reload(); } catch (e: any) { toast(e.message, "error"); } };
   return (
     <View style={{ gap: space.md }}>
+      <PayoutsCard tick={tick} onChange={reload} />
       <Card tone={data.trial.balanced ? "sage" : undefined} style={{ gap: 4 }}>
         <T weight="bold" color={data.trial.balanced ? colors.success : colors.error}>{data.trial.balanced ? "Ledger balanced" : "LEDGER OUT OF BALANCE"}</T>
         <T color={colors.muted}>Debits {rupees(data.trial.debit)} · Credits {rupees(data.trial.credit)}</T>
@@ -285,8 +344,7 @@ export function MoneySection({ tick }: { tick: number }) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
         {Object.entries(data.accounts).map(([a, v]: any) => <Stat key={a} label={a.replace(/_/g, " ")} value={rupees(v)} />)}
       </View>
-      <T v="caption" color={colors.muted}>Each account shows credits minus debits. Gateway is negative because it is cash received; pro payable is what TezHelp owes Pros.</T>
-      <Button testID="run-payout" title="Run daily payout now" onPress={run} />
+      <T v="caption" color={colors.muted}>Each account shows credits minus debits. Gateway is cash in (negative) and cash paid out to Pros (positive); pro payable is what TezHelp owes Pros.</T>
       <T v="h2">Recent entries</T>
       {data.recent.map((e: any) => <T key={e.id} v="caption">{istTime(e.at)} · {e.kind} · {e.account} · {e.debit ? `Dr ${rupees(e.debit)}` : `Cr ${rupees(e.credit)}`}</T>)}
     </View>

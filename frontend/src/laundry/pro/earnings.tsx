@@ -22,27 +22,39 @@ export function EarningsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => v
   if (!data) return <Loading />;
   const withdraw = async (a: number) => {
     setBusy(true);
-    try { await api("/laundry/pro/withdraw", { body: { amount: a } }); toast(t("Money sent to your UPI")); setAmt(""); reload(); reloadMe(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { await api("/laundry/pro/withdraw", { body: { amount: a } }); toast(t("Payout requested")); setAmt(""); reload(); reloadMe(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
   return (
     <View style={{ gap: space.lg }}>
       <Card tone="brand" style={{ gap: 4 }}>
         <T style={BIG} color="#FFD9E3">{t("Available to withdraw")}</T>
-        <T testID="balance" weight="extrabold" color="#fff" style={{ fontSize: 40, lineHeight: 48 }}>{rupees(data.balance)}</T>
-        <T color="#FFD9E3" style={BIG}>{t("Paid to your UPI every day at 9 pm")}</T>
+        <T testID="balance" weight="extrabold" color="#fff" style={{ fontSize: 40, lineHeight: 48 }}>{rupees(data.available)}</T>
+        {data.requested ? <T color="#FFD9E3" style={BIG}>{t("{amount} is waiting to be paid to your UPI ID", { amount: rupees(data.requested) })}</T> : <T color="#FFD9E3" style={BIG}>{t("TezHelp pays your requests to your UPI ID")}</T>}
       </Card>
       <View style={{ flexDirection: "row", gap: space.md }}>
         <Card style={{ flex: 1 }}><T color={colors.muted}>{t("Today")}</T><T v="h1" color={colors.success}>{rupees(data.today)}</T></Card>
         <Card style={{ flex: 1 }}><T color={colors.muted}>{t("This week")}</T><T v="h1" color={colors.success}>{rupees(data.week)}</T></Card>
       </View>
       <Card style={{ gap: space.md }}>
-        <T v="h3" style={{ fontSize: 19 }}>{t("Withdraw now")}</T>
-        {data.balance >= data.min_withdraw ? (
+        <T v="h3" style={{ fontSize: 19 }}>{t("Ask for a payout")}</T>
+        {data.available >= data.min_withdraw ? (
           <>
-            <Button testID="withdraw-all" title={`${t("Withdraw")} ${rupees(data.balance)}`} loading={busy} onPress={() => withdraw(data.balance)} style={{ minHeight: 60 }} />
+            <Button testID="withdraw-all" title={`${t("Ask for")} ${rupees(data.available)}`} loading={busy} onPress={() => withdraw(data.available)} style={{ minHeight: 60 }} />
+            <T color={colors.muted}>{t("TezHelp sends the money to your UPI ID and marks it paid here.")}</T>
           </>
         ) : <T style={BIG} color={colors.muted}>{t("You can withdraw once you have {amount}.", { amount: rupees(data.min_withdraw) })}</T>}
       </Card>
+      {data.payouts?.length ? (
+        <Card style={{ gap: space.sm }}>
+          <T v="h3" style={{ fontSize: 19 }}>{t("Your payouts")}</T>
+          {data.payouts.map((p: any) => (
+            <View key={p.id} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
+              <T color={colors.muted}>{istTime(p.paid_at || p.requested_at)} · {p.status === "paid" ? t("Paid") : p.status === "rejected" ? t("Not sent") : t("Waiting")}</T>
+              <T weight="bold">{rupees(p.amount)}</T>
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <T v="h2" style={{ fontSize: 22 }}>{t("Done jobs")}</T>
       {hist.data?.map((j) => (
         <Card key={j.id} style={{ gap: 4 }}>
