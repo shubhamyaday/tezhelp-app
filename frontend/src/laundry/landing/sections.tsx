@@ -59,7 +59,7 @@ export function ProsSection() {
     <Wrap tone="plum">
       <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl }}>
         <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}>
-          <Head dark n="04" label="Laundry Pros" title="Your clothes go to someone from your area." sub="A Laundry Pro is a local person who washes, folds or irons, and delivers." />
+          <Head dark n="05" label="Laundry Pros" title="Your clothes go to someone from your area." sub="A Laundry Pro is a local person who washes, folds or irons, and delivers." />
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap", alignItems: "center" }}>
             <Button testID="pros-apply" variant="light" title={t("See how it works for Pros")} onPress={() => router.push("/pros")} />
             <T color="#FFFFFFCC">{t("You choose your hours and you are paid per kilo.")}</T>
@@ -138,7 +138,7 @@ export function FaqSection() {
     <Wrap>
       <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
         <View style={{ flex: wide ? 1 : undefined }}>
-          <Head n="05" label="Questions" title="Before you book" sub="Not here? Call us from the Help section in the app." />
+          <Head n="06" label="Questions" title="Before you book" sub="Not here? Call us from the Help section in the app." />
         </View>
         <View style={{ flex: wide ? 1.6 : undefined, gap: space.lg }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.xl, rowGap: space.sm }}>

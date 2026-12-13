@@ -9,6 +9,7 @@ import { Logo, rupees, usePoll } from "@/src/laundry/kit";
 import { FaqSection, Head, PincodeCheck, ProsSection, Testimonials, useRule, Wrap as Section } from "@/src/laundry/landing/sections";
 import { space, useTheme } from "@/src/theme";
 import { Button, T } from "@/src/ui";
+import { HairlineFigure } from "@/src/laundry/landing/HairlineFigure";
 
 import { useWide } from "@/src/useWide";
 
@@ -79,7 +80,7 @@ export default function Welcome() {
 
       {/* hero */}
       <Section first>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl, alignItems: wide ? "flex-start" : "stretch" }}>
+        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl, alignItems: wide ? "center" : "stretch" }}>
           <View style={{ flex: wide ? 1.25 : undefined, gap: space.xl }}>
             <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.4, textTransform: "uppercase" }}>{t("Laundry pickup and delivery · Gurugram")}</T>
             <T weight="extrabold" style={{ fontSize: wide ? 58 : 42, lineHeight: wide ? 62 : 46, letterSpacing: wide ? -2.2 : -1.5 }}>{t("Your laundry, back by 8\u00A0pm the next day.")}</T>
@@ -88,14 +89,23 @@ export default function Welcome() {
               <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
               <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
             </View>
+            <PincodeCheck onOrder={startOrder} />
           </View>
-          <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}><PriceTable /><PincodeCheck onOrder={startOrder} /></View>
+          {wide ? <View style={{ flex: 1 }}><HairlineFigure figure="basket" label={t("A wire laundry basket that tilts toward your pointer")} /></View> : null}
+        </View>
+      </Section>
+
+      {/* prices */}
+      <Section>
+        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
+          <View style={{ flex: wide ? 1 : undefined }}><Head n="02" label="Prices" title="You pay by the kilo." sub="Pickup and delivery are free." /></View>
+          <View style={{ flex: wide ? 1.3 : undefined }}><PriceTable /></View>
         </View>
       </Section>
 
       {/* how it works */}
       <Section>
-        <Head n="02" label="How it works" title="Four steps, from your door and back." />
+        <Head n="03" label="How it works" title="Four steps, from your door and back." />
         <View style={{ flexDirection: wide ? "row" : "column", borderTopWidth: 1, borderTopColor: rule }}>
           {STEPS.map(([n, h, b], i) => (
             <View key={n} style={{ flex: 1, gap: space.sm, paddingVertical: space.xl, paddingRight: space.xl, paddingLeft: wide && i > 0 ? space.xl : 0, borderLeftWidth: wide && i > 0 ? 1 : 0, borderLeftColor: rule, borderBottomWidth: wide ? 0 : 1, borderBottomColor: rule }}>
@@ -110,7 +120,7 @@ export default function Welcome() {
       {/* commitments */}
       <Section>
         <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
-          <View style={{ flex: wide ? 1 : undefined }}><Head n="03" label="Our terms" title="What we commit to." /></View>
+          <View style={{ flex: wide ? 1 : undefined }}><Head n="04" label="Our terms" title="What we commit to." /></View>
           <View style={{ flex: wide ? 1.6 : undefined, borderTopWidth: 1, borderTopColor: rule }}>
             {COMMIT.map(([h, b]) => (
               <View key={h} style={{ flexDirection: wide ? "row" : "column", gap: space.sm, paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
