@@ -61,8 +61,8 @@ export function ProsSection() {
         <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}>
           <Head dark n="04" label="Laundry Pros" title="Your clothes go to someone from your area." sub="A Laundry Pro is a local person who washes, folds or irons, and delivers." />
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap", alignItems: "center" }}>
-            <Button testID="pros-apply" variant="light" title={t("Become a Laundry Pro")} onPress={() => router.push("/auth/pro")} />
-            <T color="#FFFFFFCC">{t("You choose your hours. Payouts go to your UPI every day.")}</T>
+            <Button testID="pros-apply" variant="light" title={t("See how it works for Pros")} onPress={() => router.push("/pros")} />
+            <T color="#FFFFFFCC">{t("You choose your hours and you are paid per kilo.")}</T>
           </View>
         </View>
         <View style={{ flex: wide ? 1 : undefined, borderTopWidth: 1, borderTopColor: "#FFFFFF33" }}>

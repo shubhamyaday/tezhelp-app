@@ -71,7 +71,7 @@ export default function Welcome() {
         <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center" }}>
           <Logo size={40} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.xl }}>
-            {wide ? <T testID="nav-pro" weight="semibold" onPress={() => router.push("/auth/pro")}>{t("Become a Laundry Pro")}</T> : null}
+            {wide ? <T testID="nav-pro" weight="semibold" onPress={() => router.push("/pros")}>{t("Become a Laundry Pro")}</T> : null}
             <Button testID="nav-login" small variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
           </View>
         </View>
