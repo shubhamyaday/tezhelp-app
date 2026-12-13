@@ -5,37 +5,12 @@ import { useRouter } from "expo-router";
 import { useT } from "@/src/i18n";
 import { useWide } from "@/src/useWide";
 import { FAQS, PROS, QUOTES } from "@/src/laundry/landing/content";
-import { radius, space, useTheme } from "@/src/theme";
+import { space, useTheme } from "@/src/theme";
 import { api } from "@/src/api";
 import { Button, Card, Icon, Input, T } from "@/src/ui";
 
-/** One hairline colour for the whole page: the ink colour at low strength, so rules read as drawn lines, not borders. */
-export const useRule = () => { const { colors } = useTheme(); return colors.onSurface + "2E"; };
-
-export function Wrap({ children, tone, first }: { children: React.ReactNode; tone?: "plum"; first?: boolean }) {
-  const { colors } = useTheme();
-  const rule = useRule();
-  const dark = tone === "plum";
-  return (
-    <View style={{ backgroundColor: dark ? colors.surfaceInverse : "transparent", paddingVertical: space.xxl * 1.5, paddingHorizontal: space.xl, borderTopWidth: first ? 0 : 1, borderTopColor: dark ? "#FFFFFF33" : rule }}>
-      <View style={{ maxWidth: 1160, width: "100%", alignSelf: "center", gap: space.xxl }}>{children}</View>
-    </View>
-  );
-}
-
-/** Section label (small caps, numbered) over a heading. */
-export function Head({ n, label, title, sub, dark }: { n: string; label: string; title: string; sub?: string; dark?: boolean }) {
-  const { colors } = useTheme();
-  const { t } = useT();
-  const wide = useWide(900);
-  return (
-    <View style={{ gap: space.md, maxWidth: 760 }}>
-      <T v="caption" weight="bold" color={dark ? "#FFFFFFA6" : colors.muted} style={{ letterSpacing: 1.4, textTransform: "uppercase" }}>{n}  {t(label)}</T>
-      <T weight="extrabold" color={dark ? "#fff" : colors.onSurface} style={{ fontSize: wide ? 40 : 30, lineHeight: wide ? 46 : 36, letterSpacing: -1 }}>{t(title)}</T>
-      {sub ? <T color={dark ? "#FFFFFFCC" : colors.muted} style={{ fontSize: 17, lineHeight: 26 }}>{t(sub)}</T> : null}
-    </View>
-  );
-}
+export { Band as Wrap, Head, useRule } from "@/src/laundry/landing/template";
+import { Accordion, Band as Wrap, FactRow, Head, Panel } from "@/src/laundry/landing/template";
 
 const Initial = ({ name, size = 56, bg, fg }: { name: string; size?: number; bg: string; fg: string }) => (
   <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
@@ -43,21 +18,20 @@ const Initial = ({ name, size = 56, bg, fg }: { name: string; size?: number; bg:
   </View>
 );
 
-const PRO_FACTS: [string, string][] = [
-  ["ID-verified", "Every Laundry Pro uploads ID and is approved by TezHelp before the first order."],
-  ["From your area", "Each one takes orders only in their own pincode."],
-  ["Rated by you", "You rate every order, and the rating stays on their profile."],
+const PRO_FACTS: [string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
+  ["badge-check", "ID-verified", "Every Laundry Pro uploads ID and is approved by TezHelp before the first order.", "aqua"],
+  ["map-pin", "From your area", "Each one takes orders only in their own pincode.", "sun"],
+  ["star", "Rated by you", "You rate every order, and the rating stays on their profile.", "lilac"],
 ];
 
 /** Who does the washing, stated plainly. Real profiles and quotes can be added to content.ts later; invented ones are not shown. */
 export function ProsSection() {
-  const { colors } = useTheme();
   const { t } = useT();
   const router = useRouter();
   const wide = useWide(900);
   return (
     <Wrap tone="plum">
-      <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl }}>
+      <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl, alignItems: wide ? "center" : "stretch" }}>
         <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}>
           <Head dark n="05" label="Laundry Pros" title="Your clothes go to someone from your area." sub="A Laundry Pro is a local person who washes, folds or irons, and delivers." />
           <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap", alignItems: "center" }}>
@@ -65,13 +39,10 @@ export function ProsSection() {
             <T color="#FFFFFFCC">{t("You choose your hours and you are paid per kilo.")}</T>
           </View>
         </View>
-        <View style={{ flex: wide ? 1 : undefined, borderTopWidth: 1, borderTopColor: "#FFFFFF33" }}>
-          {PRO_FACTS.map(([h, b]) => (
-            <View key={h} style={{ flexDirection: wide ? "row" : "column", gap: space.sm, paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: "#FFFFFF33" }}>
-              <T weight="bold" color="#fff" style={{ width: wide ? 150 : undefined }}>{t(h)}</T>
-              <T color="#FFFFFFCC" style={{ flex: 1 }}>{t(b)}</T>
-            </View>
-          ))}
+        <View style={{ flex: wide ? 1 : undefined }}>
+          <Panel tone="dark" style={{ gap: space.xl }}>
+            {PRO_FACTS.map(([icon, h, b, a]) => <FactRow key={h} dark icon={icon} accent={a} title={h} body={b} />)}
+          </Panel>
         </View>
       </View>
     </Wrap>
@@ -132,35 +103,23 @@ export function FaqSection() {
   const groups = Array.from(new Set(FAQS.map((f) => f.group)));
   const [group, setGroup] = useState(groups[0]);
   const [open, setOpen] = useState<string>("");
-  const rule = useRule();
   const wide = useWide(900);
   return (
-    <Wrap>
+    <Wrap tone="blush">
       <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
         <View style={{ flex: wide ? 1 : undefined }}>
           <Head n="06" label="Questions" title="Before you book" sub="Not here? Call us from the Help section in the app." />
         </View>
         <View style={{ flex: wide ? 1.6 : undefined, gap: space.lg }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.xl, rowGap: space.sm }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
             {groups.map((g) => (
-              <Pressable key={g} testID={`faq-group-${g}`} onPress={() => { setGroup(g); setOpen(""); }} style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: group === g ? colors.onSurface : "transparent" }}>
-                <T weight={group === g ? "bold" : "medium"} color={group === g ? colors.onSurface : colors.muted}>{t(g)}</T>
+              <Pressable key={g} testID={`faq-group-${g}`} onPress={() => { setGroup(g); setOpen(""); }} style={{ paddingVertical: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: group === g ? colors.brandPrimary : colors.card, borderWidth: 1, borderColor: group === g ? colors.brandPrimary : colors.border }}>
+                <T v="small" weight="bold" color={group === g ? "#fff" : colors.onSurface}>{t(g)}</T>
               </Pressable>
             ))}
           </View>
-          <View style={{ borderTopWidth: 1, borderTopColor: rule }}>
-            {FAQS.filter((f) => f.group === group).map((f) => {
-              const on = open === f.q;
-              return (
-                <View key={f.q} testID="faq-item" style={{ borderBottomWidth: 1, borderBottomColor: rule }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: on }} onPress={() => setOpen(on ? "" : f.q)} style={{ minHeight: 60, paddingVertical: space.md, flexDirection: "row", alignItems: "center", gap: space.md }}>
-                    <T weight="bold" style={{ flex: 1 }}>{t(f.q)}</T>
-                    <Icon name={on ? "minus" : "plus"} size={18} color={colors.onSurface} />
-                  </Pressable>
-                  {on ? <View style={{ paddingBottom: space.lg }}><T color={colors.muted}>{t(f.a)}</T></View> : null}
-                </View>
-              );
-            })}
+          <View style={{ gap: space.sm }}>
+            {FAQS.filter((f) => f.group === group).map((f) => <Accordion key={f.q} testID="faq-item" q={f.q} a={f.a} open={open === f.q} onToggle={() => setOpen(open === f.q ? "" : f.q)} />)}
           </View>
         </View>
       </View>
@@ -172,7 +131,6 @@ export function FaqSection() {
 /** "Do you serve my area?" Anyone can check a pincode without signing in, and join the waitlist if nobody works there yet. */
 export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
   const { colors } = useTheme();
-  const rule = useRule();
   const { t } = useT();
   const [pin, setPin] = useState("");
   const [mobile, setMobile] = useState("");
@@ -193,8 +151,8 @@ export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
     catch (e: any) { setErr(e.message || "Could not add you. Please try again."); } finally { setBusy(false); }
   };
   return (
-    <View testID="pincode-check" style={{ gap: space.md, maxWidth: 560, borderWidth: 1, borderColor: rule, padding: space.lg, borderRadius: radius.sm }}>
-      <T weight="bold">{t("Do we serve your area?")}</T>
+    <Panel testID="pincode-check" style={{ gap: space.md, maxWidth: 560, padding: space.lg }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="map-pin" size={18} color={colors.brandPrimary} /><T weight="bold">{t("Do we serve your area?")}</T></View>
       <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
         <View style={{ flex: 1 }}>
           <Input value={pin} onChangeText={(v) => { setPin(v.replace(/\D/g, "").slice(0, 6)); setState("idle"); setErr(""); }} keyboardType="number-pad" placeholder={t("Enter your pincode")} onSubmitEditing={() => pin.length === 6 && check()} testID="landing-pincode" />
@@ -217,6 +175,6 @@ export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
       ) : null}
       {state === "joined" ? <T weight="bold" color={colors.success} testID="landing-joined">{t("You are on the list for {pin}. We will message you.", { pin: checked })}</T> : null}
       {err ? <T v="small" color={colors.error}>{err}</T> : null}
-    </View>
+    </Panel>
   );
 }

@@ -1,15 +1,22 @@
-import { LEGAL_LABEL, legalUrl } from "@/src/laundry/links";
 import React, { useState } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/src/i18n";
-import { Logo, Stepper, rupees, usePoll } from "@/src/laundry/kit";
-import { Head, Wrap as Section, useRule } from "@/src/laundry/landing/sections";
-import { space, useTheme } from "@/src/theme";
-import { Button, Icon, T } from "@/src/ui";
+import { Stepper, rupees, usePoll } from "@/src/laundry/kit";
+import { Accordion, Band, Chip, CtaBand, FactRow, FeatureCard, Head, IconBadge, NavBar, Panel, SiteFooter, gradient } from "@/src/laundry/landing/template";
+import { elevation, palette, radius, space, type, useTheme } from "@/src/theme";
+import { Button, T } from "@/src/ui";
 import { useWide } from "@/src/useWide";
+
+type A = "brand" | "aqua" | "sun" | "lilac";
+const DAY_ICON: [string, A][] = [["bell", "brand"], ["lock-open", "aqua"], ["truck", "sun"], ["scale", "lilac"], ["washing-machine", "aqua"], ["package-check", "brand"], ["wallet", "sun"]];
+const NEED_ICON: [string, A][] = [["smartphone", "brand"], ["washing-machine", "aqua"], ["scale", "sun"], ["id-card", "lilac"], ["indian-rupee", "aqua"], ["map-pin", "brand"]];
+const LEVELS: [string, string, string, string, A][] = [
+  ["New", "From 0 points", "Wash + Fold, next day", "shield", "aqua"],
+  ["Trusted", "From 200 points", "Adds Wash + Iron", "badge-check", "sun"],
+  ["Star", "From 600 points", "Adds Express, the same-day service", "star", "brand"],
+];
 
 const DAY: [string, string][] = [
   ["An offer arrives", "You see the pincode and distance, not the address. Next-day offers stay open for 15 minutes and express offers for 5, so accept only what you can do."],
@@ -55,71 +62,79 @@ const FAQ: [string, string][] = [
 export default function ProsPage() {
   const { colors } = useTheme();
   const { t } = useT();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const wide = useWide(900);
-  const rule = useRule();
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const [kg, setKg] = useState(20);
   const [days, setDays] = useState(5);
   const [open, setOpen] = useState("");
   const p = prices.data?.prices;
   const apply = () => router.push("/auth/pro");
-  const rows: [string, any][] = p ? [["Wash + Fold", p.wash_fold], ["Wash + Iron", p.wash_iron]] : [];
+  const rows: [string, string, any][] = p ? [["Wash + Fold", "shirt", p.wash_fold], ["Wash + Iron", "sparkles", p.wash_iron]] : [];
   const rate = p ? p.wash_fold.next_day.pro : 0;
-  const cell = { width: 92, textAlign: "right" as const };
-  const big = (n: number) => ({ fontSize: wide ? n : n * 0.72, lineHeight: wide ? n + 6 : (n + 6) * 0.72, letterSpacing: -1 });
+  const i = wide ? 1 : 0;
+  const two = { flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl } as const;
+  const grid = { flexDirection: "row", flexWrap: "wrap", gap: space.lg } as const;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.surface }} contentContainerStyle={{ paddingBottom: insets.bottom }}>
-      <View style={{ borderBottomWidth: 1, borderBottomColor: rule }}>
-        <View style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.xl, paddingBottom: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center" }}>
-          <Pressable onPress={() => router.push("/welcome")} accessibilityRole="link"><Logo size={40} /></Pressable>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.xl }}>
-            {wide ? <T weight="semibold" testID="pros-nav-customers" onPress={() => router.push("/welcome")}>{t("For customers")}</T> : null}
-            <Button testID="pros-nav-apply" small title={t("Apply now")} onPress={apply} />
-          </View>
-        </View>
-      </View>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.surface }}>
+      <NavBar
+        links={[{ label: "For customers", testID: "pros-nav-customers", onPress: () => router.push("/welcome") }]}
+        action={{ label: "Apply now", testID: "pros-nav-apply", onPress: apply, solid: true }}
+      />
 
       {/* hero */}
-      <Section first>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xxl, alignItems: wide ? "flex-start" : "stretch" }}>
+      <Band first pad={1.5} decor={<View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden" }}>
+        <View style={{ position: "absolute", width: 480, height: 480, borderRadius: 240, right: -100, top: -160, backgroundColor: colors.sunMid, opacity: 0.7 }} />
+        <View style={{ position: "absolute", width: 320, height: 320, borderRadius: 160, left: -120, bottom: -150, backgroundColor: colors.aquaMid, opacity: 0.7 }} />
+      </View>} style={{ ...gradient(180, palette.aqua[50], palette.cream[100]) }}>
+        <View style={{ ...two, alignItems: wide ? "center" : "stretch" }}>
           <View style={{ flex: wide ? 1.25 : undefined, gap: space.xl }}>
-            <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.4, textTransform: "uppercase" }}>{t("Become a Laundry Pro")}</T>
-            <T weight="extrabold" style={{ fontSize: wide ? 58 : 40, lineHeight: wide ? 62 : 44, letterSpacing: wide ? -2.2 : -1.5 }}>{t("Wash clothes for people in your area and get paid per kilo.")}</T>
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              <Chip icon="badge-check" label={t("Joining is free")} accent="aqua" />
+              <Chip icon="indian-rupee" label={t("Paid per kilo")} accent="sun" />
+            </View>
+            <T weight="extrabold" style={{ fontSize: type.hero.size[i] - 4, lineHeight: type.hero.line[i] - 4, letterSpacing: type.hero.track[i] }}>
+              {t("Wash clothes for people in your area and get")} <T weight="extrabold" color={colors.aquaInk} style={{ fontSize: type.hero.size[i] - 4, lineHeight: type.hero.line[i] - 4, letterSpacing: type.hero.track[i] }}>{t("paid per kilo.")}</T>
+            </T>
             <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("TezHelp sends you orders from your own pincode and takes the payment. You pick up, weigh, wash, fold or iron, and deliver. Joining is free. Read how it works here, then apply when you are sure.")}</T>
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="pros-hero-apply" title={t("Apply now")} onPress={apply} style={{ minWidth: 200 }} />
               <Button testID="pros-hero-login" variant="outline" title={t("I already applied")} onPress={() => router.push("/auth/login")} />
             </View>
           </View>
-          <View testID="pro-rates" style={{ flex: wide ? 1 : undefined, borderTopWidth: 2, borderTopColor: colors.onSurface }}>
-            <View style={{ flexDirection: "row", paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: rule }}>
-              <T v="caption" weight="bold" color={colors.muted} style={{ flex: 1, letterSpacing: 1.2, textTransform: "uppercase" }}>{t("You earn per kg")}</T>
-              <T v="caption" weight="bold" color={colors.muted} style={cell}>{t("Next day")}</T>
-              <T v="caption" weight="bold" color={colors.muted} style={cell}>{t("Same day")}</T>
-            </View>
-            {rows.map(([name, r]) => (
-              <View key={name} style={{ flexDirection: "row", alignItems: "baseline", paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
-                <T weight="bold" style={{ flex: 1, fontSize: 17 }}>{t(name)}</T>
-                <T weight="extrabold" style={{ ...cell, fontSize: 22 }}>{rupees(r.next_day.pro)}</T>
-                <T weight="extrabold" style={{ ...cell, fontSize: 22 }}>{rupees(r.express.pro)}</T>
-              </View>
-            ))}
-            {!p ? <View style={{ height: 120 }} /> : null}
-            <T v="caption" color={colors.muted} style={{ paddingTop: space.md, lineHeight: 18 }}>{t("These are today's rates, after TezHelp's share. Tips are on top and all yours. Wash + Iron opens at the Trusted level and Express at the Star level.")}</T>
+          <View testID="pro-rates" style={{ flex: wide ? 1 : undefined }}>
+            <Panel style={{ gap: space.lg }}>
+              <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.2, textTransform: "uppercase" }}>{t("You earn per kg")}</T>
+              {rows.map(([name, icon, r]) => (
+                <View key={name} style={{ gap: space.sm }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}><IconBadge icon={icon} accent={name === "Wash + Fold" ? "aqua" : "brand"} size={36} /><T v="h3">{t(name)}</T></View>
+                  <View style={{ flexDirection: "row", gap: space.md }}>
+                    <View style={{ flex: 1, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md }}>
+                      <T v="caption" weight="bold" color={colors.muted} style={{ textTransform: "uppercase", letterSpacing: 1 }}>{t("Next day")}</T>
+                      <T weight="extrabold" style={{ fontSize: 28, lineHeight: 34, letterSpacing: -0.8 }}>{rupees(r.next_day.pro)}</T>
+                    </View>
+                    <View style={{ flex: 1, backgroundColor: colors.sunSoft, borderRadius: radius.md, padding: space.md }}>
+                      <T v="caption" weight="bold" color={colors.sunInk} style={{ textTransform: "uppercase", letterSpacing: 1 }}>{t("Same day")}</T>
+                      <T weight="extrabold" style={{ fontSize: 28, lineHeight: 34, letterSpacing: -0.8 }}>{rupees(r.express.pro)}</T>
+                    </View>
+                  </View>
+                </View>
+              ))}
+              {!p ? <View style={{ height: 160 }} /> : null}
+              <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("These are today's rates, after TezHelp's share. Tips are on top and all yours. Wash + Iron opens at the Trusted level and Express at the Star level.")}</T>
+            </Panel>
           </View>
         </View>
-      </Section>
+      </Band>
 
       {/* earnings example */}
-      <Section>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
+      <Band tone="sun">
+        <View style={{ ...two, alignItems: wide ? "center" : "stretch" }}>
           <View style={{ flex: wide ? 1 : undefined }}>
-            <Head n="02" label="Earnings" title="Work out what a week could look like." sub="Pick how many kilos you could wash on a working day and how many days you would work." />
+            <Head accent="sun" label="Earnings" title="Work out what a week could look like." sub="Pick how many kilos you could wash on a working day and how many days you would work." />
           </View>
-          <View testID="earn-calc" style={{ flex: wide ? 1.2 : undefined, gap: space.xl, borderTopWidth: 1, borderTopColor: rule, paddingTop: space.xl }}>
+          <Panel testID="earn-calc" style={{ flex: wide ? 1.2 : undefined, gap: space.xl }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.md }}>
               <T weight="bold">{t("Kilos on a working day")}</T>
               <Stepper value={kg} onChange={setKg} min={5} max={60} step={5} unit="kg" />
@@ -128,124 +143,86 @@ export default function ProsPage() {
               <T weight="bold">{t("Working days a week")}</T>
               <Stepper value={days} onChange={setDays} min={1} max={7} step={1} unit={t("days")} />
             </View>
-            <View style={{ borderTopWidth: 1, borderTopColor: rule, paddingTop: space.lg, gap: 4 }}>
-              <T color={colors.muted}>{t("Wash + Fold, next day, at {rate} per kg", { rate: rupees(rate) })}</T>
-              <T testID="earn-week" weight="extrabold" style={big(44)}>{p ? rupees(rate * kg * days) : "…"} <T color={colors.muted} style={{ fontSize: 17 }}>{t("a week")}</T></T>
-              <T v="caption" color={colors.muted}>{t("That is {kg} kg × {days} days × {rate}. It is an example, not a promise: how many orders you get depends on the customers in your pincode.", { kg, days, rate: rupees(rate) })}</T>
+            <View style={{ backgroundColor: colors.brandPrimary, ...gradient(135, palette.raspberry[500], palette.raspberry[700]), borderRadius: radius.lg, padding: space.xl, gap: 4 }}>
+              <T color="#FFFFFFD9">{t("Wash + Fold, next day, at {rate} per kg", { rate: rupees(rate) })}</T>
+              <T testID="earn-week" weight="extrabold" color="#fff" style={{ fontSize: wide ? 48 : 36, lineHeight: wide ? 54 : 42, letterSpacing: -1 }}>{p ? rupees(rate * kg * days) : "…"} <T color="#FFFFFFD9" style={{ fontSize: 17 }}>{t("a week")}</T></T>
             </View>
-          </View>
+            <T v="caption" color={colors.muted}>{t("That is {kg} kg × {days} days × {rate}. It is an example, not a promise: how many orders you get depends on the customers in your pincode.", { kg, days, rate: rupees(rate) })}</T>
+          </Panel>
         </View>
-      </Section>
+      </Band>
 
       {/* a day on the job */}
-      <Section>
-        <Head n="03" label="The work" title="What one order looks like." />
-        <View style={{ borderTopWidth: 1, borderTopColor: rule }}>
-          {DAY.map(([h, b], i) => (
-            <View key={h} style={{ flexDirection: wide ? "row" : "column", gap: space.sm, paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
-              <T weight="extrabold" color={colors.muted} style={{ width: 48, letterSpacing: 1 }}>{String(i + 1).padStart(2, "0")}</T>
-              <T weight="bold" style={{ width: wide ? 320 : undefined }}>{t(h)}</T>
-              <T color={colors.muted} style={{ flex: 1 }}>{t(b)}</T>
-            </View>
-          ))}
+      <Band tone="base">
+        <Head label="The work" title="What one order looks like." />
+        <View style={grid}>
+          {DAY.map(([h, b], n) => <FeatureCard key={h} step={String(n + 1).padStart(2, "0")} icon={DAY_ICON[n][0]} accent={DAY_ICON[n][1]} title={h} body={b} style={{ flexBasis: wide ? "30%" : "100%", flexGrow: 1 }} />)}
         </View>
-      </Section>
+      </Band>
 
       {/* what you need */}
-      <Section>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
-          <View style={{ flex: wide ? 1 : undefined }}><Head n="04" label="Before you apply" title="What you need to have." /></View>
-          <View style={{ flex: wide ? 1.6 : undefined, borderTopWidth: 1, borderTopColor: rule }}>
-            {NEED.map(([h, b]) => (
-              <View key={h} style={{ flexDirection: wide ? "row" : "column", gap: space.sm, paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: rule }}>
-                <T weight="bold" style={{ width: wide ? 240 : undefined }}>{t(h)}</T>
-                <T color={colors.muted} style={{ flex: 1 }}>{t(b)}</T>
-              </View>
-            ))}
-          </View>
-        </View>
-      </Section>
+      <Band tone="aqua">
+        <Head accent="aqua" label="Before you apply" title="What you need to have." />
+        <Panel style={{ ...grid, padding: space.xl, gap: space.xl }}>
+          {NEED.map(([h, b], n) => <View key={h} style={{ flexBasis: wide ? "46%" : "100%", flexGrow: 1 }}><FactRow icon={NEED_ICON[n][0]} accent={NEED_ICON[n][1]} title={h} body={b} /></View>)}
+        </Panel>
+      </Band>
 
       {/* sign-up steps */}
-      <Section tone="plum">
-        <Head dark n="05" label="Getting started" title="From sign-up to your first order." />
-        <View style={{ flexDirection: wide ? "row" : "column", borderTopWidth: 1, borderTopColor: "#FFFFFF33" }}>
-          {SIGNUP.map(([n, b], i) => (
-            <View key={n} style={{ flex: 1, gap: space.sm, paddingVertical: space.xl, paddingRight: space.lg, paddingLeft: wide && i > 0 ? space.lg : 0, borderLeftWidth: wide && i > 0 ? 1 : 0, borderLeftColor: "#FFFFFF33", borderBottomWidth: wide ? 0 : 1, borderBottomColor: "#FFFFFF33" }}>
-              <T weight="extrabold" color="#FFFFFFA6" style={{ fontSize: 15, letterSpacing: 1 }}>{n}</T>
+      <Band tone="plum">
+        <Head dark label="Getting started" title="From sign-up to your first order." />
+        <View style={{ flexDirection: wide ? "row" : "column", gap: space.md }}>
+          {SIGNUP.map(([n, b]) => (
+            <Panel key={n} tone="dark" style={{ flex: 1, gap: space.sm, padding: space.lg }}>
+              <T weight="extrabold" color={colors.sunMid} style={{ fontSize: 30, lineHeight: 34 }}>{n}</T>
               <T color="#fff">{t(b)}</T>
-            </View>
+            </Panel>
           ))}
         </View>
         <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap", alignItems: "center" }}>
           <Button testID="pros-apply-2" variant="light" title={t("Apply now")} onPress={apply} />
           <T color="#FFFFFFCC">{t("Have your Aadhaar and PAN ready to photograph.")}</T>
         </View>
-      </Section>
+      </Band>
 
       {/* levels and points */}
-      <Section>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
-          <View style={{ flex: wide ? 1 : undefined, gap: space.xl }}>
-            <Head n="06" label="Levels" title="Good work opens more orders." sub="You earn points on every order. Points set your level, and your level decides which services you can take." />
-            <View style={{ borderTopWidth: 1, borderTopColor: rule }}>
-              {[["New", "From 0 points", "Wash + Fold, next day"], ["Trusted", "From 200 points", "Adds Wash + Iron"], ["Star", "From 600 points", "Adds Express, the same-day service"]].map(([l, pts, w]) => (
-                <View key={l} style={{ flexDirection: "row", gap: space.md, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: rule }}>
-                  <T weight="bold" style={{ width: 80 }}>{t(l)}</T><T color={colors.muted} style={{ width: 130 }}>{t(pts)}</T><T style={{ flex: 1 }}>{t(w)}</T>
-                </View>
-              ))}
-            </View>
-          </View>
-          <View testID="points-table" style={{ flex: wide ? 1 : undefined, borderTopWidth: 2, borderTopColor: colors.onSurface }}>
-            <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.2, textTransform: "uppercase", paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: rule }}>{t("Points")}</T>
-            {POINTS.map(([h, v, d]) => (
-              <View key={h} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: rule }}>
-                <T>{t(h)}</T>
-                <T weight="extrabold" color={d === "up" ? colors.success : colors.error}>{v}</T>
-              </View>
+      <Band tone="lilac">
+        <Head accent="lilac" label="Levels" title="Good work opens more orders." sub="You earn points on every order. Points set your level, and your level decides which services you can take." />
+        <View style={two}>
+          <View style={{ flex: wide ? 1 : undefined, gap: space.md }}>
+            {LEVELS.map(([l, pts, w, icon, a]) => (
+              <Panel key={l} style={{ flexDirection: "row", alignItems: "center", gap: space.lg, padding: space.lg }}>
+                <IconBadge icon={icon} accent={a} />
+                <View style={{ flex: 1 }}><T v="h3">{t(l)} <T color={colors.muted} style={{ fontSize: 14 }}>· {t(pts)}</T></T><T color={colors.muted}>{t(w)}</T></View>
+              </Panel>
             ))}
           </View>
+          <Panel testID="points-table" style={{ flex: wide ? 1 : undefined, gap: 0, padding: space.lg }}>
+            <T v="caption" weight="bold" color={colors.muted} style={{ letterSpacing: 1.2, textTransform: "uppercase", paddingBottom: space.sm }}>{t("Points")}</T>
+            {POINTS.map(([h, v, d]) => (
+              <View key={h} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: space.md, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <T>{t(h)}</T>
+                <View style={{ backgroundColor: d === "up" ? colors.aquaSoft : colors.errorSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4 }}><T weight="extrabold" color={d === "up" ? colors.aquaInk : colors.error}>{v}</T></View>
+              </View>
+            ))}
+          </Panel>
         </View>
-      </Section>
+      </Band>
 
       {/* faq */}
-      <Section>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl }}>
+      <Band tone="blush">
+        <View style={two}>
           <View style={{ flex: wide ? 1 : undefined }}>
-            <Head n="07" label="Questions" title="Before you decide." sub={`${t("Not here? Call TezHelp support on")} ${prices.data?.support_phone || ""}.`} />
+            <Head label="Questions" title="Before you decide." sub={`${t("Not here? Call TezHelp support on")} ${prices.data?.support_phone || ""}.`} />
           </View>
-          <View style={{ flex: wide ? 1.6 : undefined, borderTopWidth: 1, borderTopColor: rule }}>
-            {FAQ.map(([q, a]) => {
-              const on = open === q;
-              return (
-                <View key={q} testID="pro-faq-item" style={{ borderBottomWidth: 1, borderBottomColor: rule }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: on }} onPress={() => setOpen(on ? "" : q)} style={{ minHeight: 60, paddingVertical: space.md, flexDirection: "row", alignItems: "center", gap: space.md }}>
-                    <T weight="bold" style={{ flex: 1 }}>{t(q)}</T>
-                    <Icon name={on ? "minus" : "plus"} size={18} color={colors.onSurface} />
-                  </Pressable>
-                  {on ? <View style={{ paddingBottom: space.lg }}><T color={colors.muted}>{t(a)}</T></View> : null}
-                </View>
-              );
-            })}
+          <View style={{ flex: wide ? 1.6 : undefined, gap: space.sm }}>
+            {FAQ.map(([q, a]) => <Accordion key={q} testID="pro-faq-item" q={q} a={a} open={open === q} onToggle={() => setOpen(open === q ? "" : q)} />)}
           </View>
         </View>
-      </Section>
+      </Band>
 
-      <Section>
-        <View style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "flex-start", justifyContent: "space-between", gap: space.xl }}>
-          <T weight="extrabold" style={{ fontSize: wide ? 40 : 30, lineHeight: wide ? 46 : 36, letterSpacing: -1, maxWidth: 640 }}>{t("Ready to apply?")}</T>
-          <Button testID="pros-apply-3" title={t("Apply now")} onPress={apply} style={{ minWidth: 220 }} />
-        </View>
-      </Section>
-
-      <View style={{ borderTopWidth: 1, borderTopColor: rule }}>
-        <View style={{ maxWidth: 1160 + 2 * space.xl, width: "100%", alignSelf: "center", padding: space.xl, flexDirection: wide ? "row" : "column", justifyContent: "space-between", alignItems: wide ? "center" : "flex-start", gap: space.lg }}>
-          <View style={{ gap: space.sm }}><Logo size={30} /><T v="caption" color={colors.muted}>{t("TezHelp · Laundry pickup and delivery · Gurugram")}</T></View>
-          <View style={{ flexDirection: "row", gap: space.xl, flexWrap: "wrap" }}>
-            {(["privacy", "terms", "refund"] as const).map((k) => <T key={k} v="caption" weight="bold" onPress={() => Linking.openURL(legalUrl(k))}>{t(LEGAL_LABEL[k])}</T>)}
-          </View>
-        </View>
-      </View>
+      <CtaBand title="Ready to apply?" sub="Joining is free. Have your Aadhaar and PAN ready." button="Apply now" buttonTestID="pros-apply-3" onPress={apply} />
+      <SiteFooter />
     </ScrollView>
   );
 }

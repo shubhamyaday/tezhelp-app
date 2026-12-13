@@ -19,7 +19,7 @@ import { Image, ImageStyle } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { mascot, MascotPose } from "@/src/mascot";
-import { font, makeStyles, radius, space, useTheme } from "@/src/theme";
+import { elevation, font, makeStyles, radius, space, useTheme } from "@/src/theme";
 
 export const Icon = Lucide;
 
@@ -69,6 +69,7 @@ export function Button({
           alignItems: "center", justifyContent: "center", flexDirection: "row", gap: space.sm,
           borderWidth: variant === "outline" ? 1.5 : 0, borderColor: colors.brandPrimary,
           opacity: off ? 0.5 : pressed ? 0.85 : 1, transform: [{ scale: pressed && !off ? 0.98 : 1 }],
+          ...(variant === "primary" && !off ? elevation.sm : null),
         },
         style,
       ]}
@@ -80,7 +81,7 @@ export function Button({
 }
 
 const useCard = makeStyles((c) => ({
-  card: { backgroundColor: c.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: c.border, padding: space.lg },
+  card: { backgroundColor: c.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: c.border, padding: space.lg, ...elevation.sm },
   sage: { backgroundColor: c.surfaceTertiary, borderColor: c.surfaceTertiary },
   brand: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary },
 }));
