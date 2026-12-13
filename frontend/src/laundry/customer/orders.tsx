@@ -104,14 +104,20 @@ export function OrderDetail({ id }: { id: string }) {
       {o.status === "cancelled" ? <Card tone="sage"><T>{t("This order was cancelled. What you paid is back in your wallet.")}</T></Card> : (
         <Card style={{ gap: 0 }}>
           {STEPS.map(([k, label], i) => {
-            const done = i <= idx;
+            const done = i < idx || (i === idx && idx === STEPS.length - 1), now = i === idx && !done;
+            const dot = done ? colors.aqua : now ? colors.brandPrimary : colors.border;
             return (
-              <View key={k} style={{ flexDirection: "row", gap: space.md, minHeight: 36, alignItems: "flex-start" }}>
-                <View style={{ alignItems: "center", width: 22 }}>
-                  <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: done ? colors.brandPrimary : colors.border, alignItems: "center", justifyContent: "center" }}>{done ? <Icon name="check" size={12} color="#fff" /> : null}</View>
-                  {i < STEPS.length - 1 ? <View style={{ width: 2, flex: 1, backgroundColor: i < idx ? colors.brandPrimary : colors.border }} /> : null}
+              <View key={k} style={{ flexDirection: "row", gap: space.md, minHeight: 44, alignItems: "stretch" }}>
+                <View style={{ alignItems: "center", width: 28 }}>
+                  <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: now ? colors.blushMid : "transparent", alignItems: "center", justifyContent: "center" }}>
+                    <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: dot, alignItems: "center", justifyContent: "center" }}>{done ? <Icon name="check" size={12} color="#fff" /> : null}</View>
+                  </View>
+                  {i < STEPS.length - 1 ? <View style={{ width: 3, flex: 1, borderRadius: 2, backgroundColor: i < idx ? colors.aqua : colors.border }} /> : null}
                 </View>
-                <T weight={i === idx ? "bold" : "regular"} color={done ? colors.onSurface : colors.muted}>{t(label)}</T>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingTop: 3, alignSelf: "flex-start" }}>
+                  <T weight={now ? "extrabold" : done ? "semibold" : "regular"} color={done || now ? colors.onSurface : colors.muted}>{t(label)}</T>
+                  {now ? <View style={{ backgroundColor: colors.brandPrimary, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}><T v="caption" weight="bold" color="#fff">{t("Now")}</T></View> : null}
+                </View>
               </View>
             );
           })}
