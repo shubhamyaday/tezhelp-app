@@ -44,10 +44,10 @@ export function WalletTab({ tick }: { tick: number }) {
   const amountOk = amount >= data.min && amount <= data.max;
   return (
     <View style={{ gap: space.lg }}>
-      <Card tone="sage" style={{ gap: 4 }}>
-        <T v="label" color={colors.muted}>{t("WALLET BALANCE")}</T>
-        <T v="h1" color={colors.success} testID="wallet-balance">{rupees(data.balance)}</T>
-        <T color={colors.muted}>{t("Orders, extra payments and tips are paid from your wallet. If your clothes weigh less than you booked, the difference comes back here.")}</T>
+      <Card tone="brand" style={{ gap: 4 }}>
+        <T v="label" color="#FFFFFFCC">{t("WALLET BALANCE")}</T>
+        <T weight="extrabold" color="#fff" testID="wallet-balance" style={{ fontSize: 38, lineHeight: 46, letterSpacing: -0.8 }}>{rupees(data.balance)}</T>
+        <T color="#FFFFFFD9">{t("Orders, extra payments and tips are paid from your wallet. If your clothes weigh less than you booked, the difference comes back here.")}</T>
       </Card>
 
       <View style={{ gap: space.sm }}>

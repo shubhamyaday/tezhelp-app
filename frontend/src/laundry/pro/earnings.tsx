@@ -32,8 +32,8 @@ export function EarningsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => v
         {data.requested ? <T color="#FFD9E3" style={BIG}>{t("{amount} is waiting to be paid to your UPI ID", { amount: rupees(data.requested) })}</T> : <T color="#FFD9E3" style={BIG}>{t("TezHelp pays your requests to your UPI ID")}</T>}
       </Card>
       <View style={{ flexDirection: "row", gap: space.md }}>
-        <Card style={{ flex: 1 }}><T color={colors.muted}>{t("Today")}</T><T v="h1" color={colors.success}>{rupees(data.today)}</T></Card>
-        <Card style={{ flex: 1 }}><T color={colors.muted}>{t("This week")}</T><T v="h1" color={colors.success}>{rupees(data.week)}</T></Card>
+        <Card style={{ flex: 1, backgroundColor: colors.aquaSoft, borderColor: colors.aquaMid }}><T color={colors.aquaInk}>{t("Today")}</T><T v="h1" color={colors.aquaInk}>{rupees(data.today)}</T></Card>
+        <Card style={{ flex: 1, backgroundColor: colors.sunSoft, borderColor: colors.sunMid }}><T color={colors.sunInk}>{t("This week")}</T><T v="h1" color={colors.sunInk}>{rupees(data.week)}</T></Card>
       </View>
       <Card style={{ gap: space.md }}>
         <T v="h3" style={{ fontSize: 19 }}>{t("Ask for a payout")}</T>

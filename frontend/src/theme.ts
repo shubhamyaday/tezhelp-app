@@ -103,6 +103,10 @@ const shadowOf = (y: number, blur: number, a: number, elev: number) =>
   });
 export const elevation = { none: {}, sm: shadowOf(2, 8, 0.06, 1), md: shadowOf(8, 24, 0.09, 3), lg: shadowOf(20, 48, 0.14, 8) };
 
+/** A CSS gradient on the web; nothing elsewhere (callers also set a flat backgroundColor). */
+export const gradient = (angle: number, ...stops: string[]): any =>
+  Platform.OS === "web" ? { backgroundImage: `linear-gradient(${angle}deg, ${stops.join(", ")})` } : {};
+
 /** Type scale for page headings. Sizes are [mobile, desktop]. */
 export const type = {
   hero: { size: [40, 60], line: [44, 62], track: [-1.4, -2.2] },

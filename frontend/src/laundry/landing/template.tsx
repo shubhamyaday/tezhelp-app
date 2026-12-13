@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "@/src/i18n";
 import { Logo } from "@/src/laundry/kit";
 import { LEGAL_LABEL, legalUrl } from "@/src/laundry/links";
-import { elevation, palette, radius, space, type, useTheme } from "@/src/theme";
+import { elevation, gradient, palette, radius, space, type, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Icon, T } from "@/src/ui";
 
@@ -33,9 +33,7 @@ export const MAX_W = 1160;
 /** Hairline colour: the ink at low strength, for the few places that still use a rule. */
 export const useRule = () => { const { colors } = useTheme(); return colors.onSurface + "1F"; };
 
-/** A CSS gradient on the web; a flat colour elsewhere (the public pages are web-first). */
-export const gradient = (angle: number, ...stops: string[]): ViewStyle =>
-  (Platform.OS === "web" ? { backgroundImage: `linear-gradient(${angle}deg, ${stops.join(", ")})` } : {}) as ViewStyle;
+export { gradient };
 
 /** Colours for each accent: a tinted background, a stronger tint, the main colour and readable ink. */
 export function useAccent(a: Accent) {

@@ -289,14 +289,14 @@ function PayoutsCard({ tick, onChange }: { tick: number; onChange: () => void })
     <Card testID="payouts-card" style={{ gap: space.md }}>
       <T v="h2">Pro payouts</T>
       <T color={colors.muted}>Pay each Pro by UPI from your own bank or UPI app, then press Mark paid. The amount comes off their balance only when you do.</T>
-      <View style={{ flexDirection: "row", gap: space.xl, flexWrap: "wrap" }}>
-        <View><T v="caption" color={colors.muted}>Asked to be paid</T><T v="h1" testID="payouts-to-pay">{rupees(data.to_pay_total)}</T></View>
-        <View><T v="caption" color={colors.muted}>Owed to all Pros</T><T v="h1">{rupees(data.owed_total)}</T></View>
+      <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+        <View style={{ flex: 1, minWidth: 180, backgroundColor: colors.sunSoft, borderRadius: radius.lg, padding: space.lg }}><T v="caption" weight="bold" color={colors.sunInk}>Asked to be paid</T><T v="h1" color={colors.sunInk} testID="payouts-to-pay">{rupees(data.to_pay_total)}</T></View>
+        <View style={{ flex: 1, minWidth: 180, backgroundColor: colors.aquaSoft, borderRadius: radius.lg, padding: space.lg }}><T v="caption" weight="bold" color={colors.aquaInk}>Owed to all Pros</T><T v="h1" color={colors.aquaInk}>{rupees(data.owed_total)}</T></View>
       </View>
 
-      <T weight="bold">Requests to pay</T>
+      <T v="h3">Requests to pay</T>
       {data.requests.length ? data.requests.map((r: any) => (
-        <View key={r.id} testID="payout-request" style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md }}>
+        <View key={r.id} testID="payout-request" style={{ gap: space.sm, backgroundColor: colors.sunSoft, borderRadius: radius.lg, padding: space.lg }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" }}>
             <View style={{ flex: 1, minWidth: 220 }}><T weight="bold">{who(r)}</T><T selectable color={colors.muted}>UPI ID: {r.upi}</T><T v="caption" color={colors.muted}>Asked {istTime(r.requested_at)}</T></View>
             <T weight="extrabold" style={{ fontSize: 22 }}>{rupees(r.amount)}</T>
@@ -309,9 +309,9 @@ function PayoutsCard({ tick, onChange }: { tick: number; onChange: () => void })
         </View>
       )) : <T color={colors.muted}>Nobody is waiting to be paid.</T>}
 
-      <T weight="bold">Balances owed</T>
+      <T v="h3">Balances owed</T>
       {data.owed.length ? data.owed.map((o: any) => (
-        <View key={o.pro_id} style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md }}>
+        <View key={o.pro_id} style={{ gap: space.sm, backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" }}>
             <View style={{ flex: 1, minWidth: 220 }}><T weight="bold">{who(o)}</T><T selectable color={colors.muted}>{o.upi ? `UPI ID: ${o.upi}` : "No UPI ID saved"}</T></View>
             <T weight="bold">{rupees(o.balance)}</T>
@@ -324,7 +324,7 @@ function PayoutsCard({ tick, onChange }: { tick: number; onChange: () => void })
         </View>
       )) : <T color={colors.muted}>No Pro has a balance.</T>}
 
-      {data.paid.length ? <T weight="bold">Paid recently</T> : null}
+      {data.paid.length ? <T v="h3">Paid recently</T> : null}
       {data.paid.map((r: any) => <T key={r.id} v="caption" color={colors.muted}>{istTime(r.paid_at)} · {who(r)} · {rupees(r.amount)}{r.reference ? ` · ${r.reference}` : ""}</T>)}
     </Card>
   );

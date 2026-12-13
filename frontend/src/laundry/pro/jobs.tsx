@@ -36,7 +36,7 @@ export function JobsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void;
   };
   return (
     <View style={{ gap: space.lg }}>
-      <Pressable testID="online-switch" onPress={toggle} style={{ minHeight: 72, borderRadius: 18, padding: space.lg, flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: me.online ? "#2F7D5B" : colors.surfaceTertiary }}>
+      <Pressable testID="online-switch" onPress={toggle} style={{ minHeight: 72, borderRadius: 18, padding: space.lg, flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: me.online ? "#16847A" : colors.surfaceTertiary }}>
         <Icon name="power" size={30} color={me.online ? "#fff" : colors.muted} />
         <View style={{ flex: 1 }}>
           <T weight="extrabold" style={{ fontSize: 20, lineHeight: 26 }} color={me.online ? "#fff" : colors.onSurface}>{me.online ? t("You are online") : t("You are offline")}</T>
@@ -46,7 +46,7 @@ export function JobsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => void;
 
       {offers.data?.length ? <T v="h2" style={{ fontSize: 22 }}>{t("New job")}</T> : null}
       {offers.data?.map((o) => (
-        <Card key={o.id} testID={`offer-${o.id}`} style={{ gap: space.md, borderColor: colors.brandPrimary, borderWidth: 2 }}>
+        <Card key={o.id} testID={`offer-${o.id}`} style={{ gap: space.md, borderColor: colors.brandPrimary, borderWidth: 2, backgroundColor: colors.blushSoft }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <T weight="extrabold" color={colors.success} style={{ fontSize: 26, lineHeight: 32 }}>{t("You earn")} {rupees(o.earning)}</T>
             <Countdown seconds={o.seconds_left} />
