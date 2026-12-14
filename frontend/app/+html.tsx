@@ -21,6 +21,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="icon" href="/brand/favicon.ico" sizes="any" />
         <link rel="apple-touch-icon" href="/brand/tezhelp-app-icon-apple-touch-180.png" />
         <meta name="theme-color" content="#C2335C" />
+        <meta name="facebook-domain-verification" content="08hgiagttnntrvcuqz28tyt3lnfbmy" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="description" content="The smart way to do laundry. Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express." />
         <meta property="og:site_name" content="TezHelp" />
