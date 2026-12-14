@@ -14,7 +14,7 @@
  * Staff screens (/admin) are never tracked, so your own team does not pollute the numbers.
  */
 import { initializeApp, getApps } from "firebase/app";
-import { getAnalytics, isSupported, logEvent, type Analytics } from "firebase/analytics";
+import { initializeAnalytics, isSupported, logEvent, type Analytics } from "firebase/analytics";
 
 const config = {
   apiKey: "AIzaSyDhMgOhzMcwzF2wCQHc9OPtakxz5IA_Nzo",
@@ -39,7 +39,7 @@ const staff = () => typeof window !== "undefined" && /^\/admin/.test(window.loca
 const ready: Promise<Analytics | null> = (async () => {
   try {
     if (typeof window === "undefined" || !(await isSupported())) return null;   // blocked by the browser or an ad blocker
-    return getAnalytics(getApps()[0] || initializeApp(config));
+    return initializeAnalytics(getApps()[0] || initializeApp(config), { config: { send_page_view: false } });   // page views are sent by trackPage on every route, so the automatic first one is turned off
   } catch { return null; }
 })();
 
