@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { OptionGrid, istTime, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
@@ -15,6 +16,7 @@ export async function addMoney(amount: number, purpose = "topup"): Promise<numbe
   try {
     const proof = await openCheckout(o);
     const r = await api("/laundry/wallet/verify", { body: proof });
+    track("add_payment_info", { value: Math.round(paise / 100), currency: "INR", payment_type: purpose });
     return r.balance;
   } catch (e: any) {
     if (e.message === "CANCELLED") return null;

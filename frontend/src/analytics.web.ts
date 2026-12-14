@@ -1,7 +1,17 @@
 /**
- * Firebase Analytics for the website (project tezhelp-care). The web config below is public by design:
- * it only says which Firebase project to send events to. Access is controlled in the Firebase console.
- * Single-page apps do not reload on navigation, so every route change is sent as a page_view by hand.
+ * Website analytics and ad tracking. One call, `track(event, params)`, goes to Google Analytics (Firebase, project tezhelp-care)
+ * and to the Meta Pixel. Both IDs below are public: they only say which account receives the events.
+ *
+ * Events, in the order a customer meets them (GA4 name -> Meta standard event):
+ *   page_view         every route change              -> PageView
+ *   find_location     pincode checked on the landing  -> FindLocation        {pincode, serviceable}
+ *   generate_lead     joined the waitlist             -> Lead                {pincode}
+ *   sign_up           customer account created        -> CompleteRegistration
+ *   begin_checkout    reached the "Almost done" step  -> InitiateCheckout    {value}
+ *   add_payment_info  wallet money added              -> AddPaymentInfo      {value}
+ *   purchase          an order is booked              -> Purchase            {value, transaction_id}   <- the conversion to optimise ads for
+ *   pro_application   a Laundry Pro applied           -> SubmitApplication
+ * Staff screens (/admin) are never tracked, so your own team does not pollute the numbers.
  */
 import { initializeApp, getApps } from "firebase/app";
 import { getAnalytics, isSupported, logEvent, type Analytics } from "firebase/analytics";
@@ -16,15 +26,55 @@ const config = {
   measurementId: "G-43K5QBV5KG",
 };
 
-let analytics: Analytics | null = null;
+/** Meta (Facebook and Instagram) Pixel ID from Events Manager. Empty = Meta tracking stays off. */
+export const META_PIXEL_ID = (process.env.EXPO_PUBLIC_META_PIXEL_ID || "").trim();
+
+const META_EVENT: Record<string, string> = {
+  find_location: "FindLocation", generate_lead: "Lead", sign_up: "CompleteRegistration", begin_checkout: "InitiateCheckout",
+  add_payment_info: "AddPaymentInfo", purchase: "Purchase", pro_application: "SubmitApplication",
+};
+
+const staff = () => typeof window !== "undefined" && /^\/admin/.test(window.location.pathname);
+
 const ready: Promise<Analytics | null> = (async () => {
   try {
     if (typeof window === "undefined" || !(await isSupported())) return null;   // blocked by the browser or an ad blocker
-    const app = getApps()[0] || initializeApp(config);
-    analytics = getAnalytics(app);
-    return analytics;
+    return getAnalytics(getApps()[0] || initializeApp(config));
   } catch { return null; }
 })();
 
-export const track = (event: string, params?: Record<string, any>) => { ready.then((a) => { if (a) logEvent(a, event as any, params); }).catch(() => {}); };
-export const trackPage = (path: string) => track("page_view", { page_path: path, page_location: typeof window !== "undefined" ? window.location.href : path, page_title: typeof document !== "undefined" ? document.title : "" });
+function loadPixel() {
+  const w = window as any;
+  if (!META_PIXEL_ID || w.fbq) return;
+  const n: any = (w.fbq = function (...a: any[]) { n.callMethod ? n.callMethod(...a) : n.queue.push(a); });
+  if (!w._fbq) w._fbq = n;
+  n.push = n; n.loaded = true; n.version = "2.0"; n.queue = [];
+  const s = document.createElement("script");
+  s.async = true; s.src = "https://connect.facebook.net/en_US/fbevents.js";
+  document.head.appendChild(s);
+  w.fbq("init", META_PIXEL_ID);
+}
+if (typeof window !== "undefined") { try { loadPixel(); } catch {} }
+
+const fb = (kind: "track" | "trackCustom", name: string, params?: Record<string, any>, eventID?: string) => {
+  try { const w = window as any; if (META_PIXEL_ID && w.fbq) w.fbq(kind, name, params || {}, eventID ? { eventID } : undefined); } catch {}
+};
+
+export const track = (event: string, params?: Record<string, any>) => {
+  if (staff()) return;
+  ready.then((a) => { if (a) logEvent(a, event as any, params); }).catch(() => {});
+  const meta = META_EVENT[event];
+  if (meta) {
+    const p: Record<string, any> = { ...(params || {}) };
+    if (typeof p.value === "number") p.currency = p.currency || "INR";
+    const id = p.transaction_id ? String(p.transaction_id) : undefined;
+    delete p.transaction_id;
+    fb("track", meta, p, id);          // the order id doubles as Meta's event ID, so a later server-side copy is not counted twice
+  }
+};
+
+export const trackPage = (path: string) => {
+  if (staff()) return;
+  track("page_view", { page_path: path, page_location: window.location.href, page_title: document.title });
+  fb("track", "PageView");
+};

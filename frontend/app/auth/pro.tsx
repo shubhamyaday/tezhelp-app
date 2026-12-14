@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BACKEND_URL } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
 import { AgreeBox, Logo } from "@/src/laundry/kit";
@@ -72,6 +73,7 @@ export default function ProSignup() {
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.");
       await signIn(body.token);
+      track("pro_application");
       router.replace("/pro");
     } catch (e: any) { setError(e.message); } finally { setLoading(false); }
   };

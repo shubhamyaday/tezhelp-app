@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
@@ -30,6 +31,7 @@ export default function Register() {
     try {
       const r = await api("/auth/register", { body: { name: name.trim(), mobile, pin, confirm_pin: pin, accept_terms: agree }, auth: false });
       await signIn(r.token);
+      track("sign_up", { method: "mobile" });
       router.replace("/home");
     } catch (e: any) {
       setError(e.message === "ACCOUNT_EXISTS" ? t("This mobile number already has an account. Please sign in instead.") : e.message);

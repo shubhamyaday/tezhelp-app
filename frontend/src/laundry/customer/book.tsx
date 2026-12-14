@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { api } from "@/src/api";
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { addMoney } from "@/src/laundry/wallet";
 import { OptionGrid, Row2, SERVICE, SPEED, Stepper, TAX_EXPLAINER, TaxRow, kgText, rupees, usePoll } from "@/src/laundry/kit";
@@ -30,7 +31,7 @@ function Setup({ onDone, name }: { onDone: () => void; name?: string }) {
   };
   const join = async () => {
     setBusy(true);
-    try { await api("/laundry/waitlist", { body: { pincode: pin } }); setState("joined"); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { await api("/laundry/waitlist", { body: { pincode: pin } }); setState("joined"); track("generate_lead", { pincode: pin }); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
   const save = async () => {
     setBusy(true);
@@ -142,6 +143,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         await me.reload();
       }
       const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code } });
+      track("purchase", { transaction_id: o.id, value: Math.round((o.paid ?? o.quote?.payable ?? quote?.payable ?? 0) / 100), currency: "INR", items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });
       toast(t("Booked! Finding your Laundry Pro."));
       setStep("pick"); setCode(""); setNotes("");
       router.push(`/orders/${o.id}` as any);
@@ -241,7 +243,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         <T v="caption" color={colors.muted}>{t("No leather, shoes, carpets or dry-clean-only clothes.")}</T>
       </Card>
       {err ? <T color={colors.error}>{err}</T> : null}
-      <Button testID="book-continue" title={t("Continue")} disabled={!slot || !quote} onPress={() => setStep("pay")} />
+      <Button testID="book-continue" title={t("Continue")} disabled={!slot || !quote} onPress={() => { track("begin_checkout", { value: Math.round((quote?.payable ?? 0) / 100), currency: "INR" }); setStep("pay"); }} />
     </View>
   );
 }

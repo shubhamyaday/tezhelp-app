@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { useWide } from "@/src/useWide";
 import { FAQS, PROS, QUOTES } from "@/src/laundry/landing/content";
@@ -142,12 +143,12 @@ export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
     setErr(""); setBusy(true);
     try {
       const r = await api(`/laundry/availability?pincode=${pin}`, { auth: false });
-      setChecked(pin); setState(r.serviceable ? "yes" : "no");
+      setChecked(pin); setState(r.serviceable ? "yes" : "no"); track("find_location", { pincode: pin, serviceable: !!r.serviceable });
     } catch (e: any) { setErr(e.message || "Could not check right now. Please try again."); } finally { setBusy(false); }
   };
   const join = async () => {
     setErr(""); setBusy(true);
-    try { await api("/laundry/waitlist", { auth: false, body: { pincode: checked, mobile } }); setState("joined"); }
+    try { await api("/laundry/waitlist", { auth: false, body: { pincode: checked, mobile } }); setState("joined"); track("generate_lead", { pincode: checked }); }
     catch (e: any) { setErr(e.message || "Could not add you. Please try again."); } finally { setBusy(false); }
   };
   return (
