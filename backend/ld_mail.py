@@ -1,14 +1,16 @@
 """Email alerts to the TezHelp team: a new booking, a new Laundry Pro registration.
 
-Plain SMTP from the Python standard library, so there is nothing to install and no mail service to sign up for. It works with any mailbox that offers SMTP (Gmail, Zoho, Google Workspace,
-Brevo, Amazon SES...). The login is set on the server only, in backend/.env, never in the code or in chat:
+Two ways to send, set on the server only (backend/.env), never in the code or in chat:
 
-  SMTP_HOST=smtp.gmail.com          SMTP_PORT=587  (465 also works)
-  SMTP_USER=you@gmail.com           SMTP_PASSWORD=<a Gmail "app password", not the normal password>
-  SMTP_FROM=TezHelp <you@gmail.com>   (optional, defaults to SMTP_USER)
+1. Resend over HTTPS (use this on DigitalOcean, which blocks the SMTP ports):
+     RESEND_API_KEY=re_...            from resend.com > API Keys
+     RESEND_FROM=TezHelp <onboarding@resend.dev>    (optional; this default can only mail the address the Resend account was made with. Verify tezhelp.com in Resend to send from your own address and to others)
+2. Plain SMTP (any mailbox that allows it: Gmail, Zoho, Brevo, SES...):
+     SMTP_HOST, SMTP_PORT (587 or 465), SMTP_USER, SMTP_PASSWORD, SMTP_FROM (optional)
+
   NOTIFY_EMAIL=shubh28107@gmail.com   (optional, defaults to this address; several can be separated by commas)
 
-Without SMTP_HOST, SMTP_USER and SMTP_PASSWORD nothing is sent and a line is logged. A failure to send never stops a booking or a sign-up: it is sent in the background and any error is only logged.
+Resend is used when RESEND_API_KEY is set, otherwise SMTP. With neither set, nothing is sent and a line is logged. A failure to send never stops a booking or a sign-up: it is sent in the background and any error is only logged.
 """
 import asyncio
 import logging
@@ -27,7 +29,16 @@ def recipients() -> list:
 
 
 def configured() -> bool:
-    return bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD"))
+    return bool(os.environ.get("RESEND_API_KEY") or (os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD")))
+
+
+async def _send_resend(subject: str, body: str, to: list) -> None:
+    import httpx
+    async with httpx.AsyncClient(timeout=20) as cl:
+        r = await cl.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"},
+                          json={"from": os.environ.get("RESEND_FROM") or "TezHelp <onboarding@resend.dev>", "to": to, "subject": subject, "text": body})
+        if r.status_code >= 300:
+            raise RuntimeError(f"Resend said {r.status_code}: {r.text[:300]}")
 
 
 def _send_now(subject: str, body: str, to: list) -> None:
@@ -51,10 +62,13 @@ def _send_now(subject: str, body: str, to: list) -> None:
 async def send(subject: str, body: str, to: list | None = None) -> bool:
     to = to or recipients()
     if not configured():
-        log.info("email not sent (SMTP is not set up on this server): %s", subject)
+        log.info("email not sent (no RESEND_API_KEY or SMTP settings on this server): %s", subject)
         return False
     try:
-        await asyncio.to_thread(_send_now, subject, body, to)
+        if os.environ.get("RESEND_API_KEY"):
+            await _send_resend(subject, body, to)
+        else:
+            await asyncio.to_thread(_send_now, subject, body, to)
         return True
     except Exception as e:           # a mail problem must never break the booking or sign-up
         log.warning("email failed (%s): %s", subject, e)

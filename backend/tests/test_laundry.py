@@ -1174,6 +1174,7 @@ def test_team_gets_an_email_for_a_booking_and_a_pro_registration(monkeypatch):
     monkeypatch.setenv("NOTIFY_EMAIL", "a@x.com, b@x.com")
     assert M.recipients() == ["a@x.com", "b@x.com"]
     monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
     assert M.configured() is False
 
     async def go():
