@@ -27,7 +27,7 @@ const config = {
 };
 
 /** Meta (Facebook and Instagram) Pixel ID from Events Manager. Empty = Meta tracking stays off. */
-export const META_PIXEL_ID = (process.env.EXPO_PUBLIC_META_PIXEL_ID || "").trim();
+export const META_PIXEL_ID = (process.env.EXPO_PUBLIC_META_PIXEL_ID || "2211759389692954").trim();
 
 const META_EVENT: Record<string, string> = {
   find_location: "FindLocation", generate_lead: "Lead", sign_up: "CompleteRegistration", begin_checkout: "InitiateCheckout",
