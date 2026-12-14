@@ -7,12 +7,12 @@ import { Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, T } from "@/src/ui";
 
-/** Any address the app does not know. The policy pages (with or without .html, or under /legal/) show their in-app copy instead of an error. */
+/** Any address the app does not know. The Terms and Refund pages (with or without .html, or under /legal/) show their in-app copy instead of an error. /privacy and /account are not pages: they show this message. The real Privacy Policy is /privacy.html. */
 export default function NotFound() {
   const { colors } = useTheme();
   const router = useRouter();
   const path = usePathname();
-  const m = /^\/(?:legal\/)?(privacy|terms|refund)(?:\.html)?\/?$/.exec(path || "");
+  const m = /^\/(?:legal\/)?(terms|refund)(?:\.html)?\/?$/.exec(path || "");
   if (m) return <LegalPage kind={m[1] as any} />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: space.xl, gap: space.lg }}>

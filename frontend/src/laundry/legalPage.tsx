@@ -9,7 +9,7 @@ import { Button, Card, Header, Loading, T } from "@/src/ui";
 
 const KEY: Record<Legal, string> = { privacy: "privacy_text", terms: "terms_text", refund: "refund_text" };
 
-/** In-app copy of a policy. It is what shows if someone lands on /privacy, /terms or /refund (without .html), so a policy link never ends in a dead page. */
+/** In-app copy of a policy. It is what shows if someone lands on /terms or /refund (without .html), so a policy link never ends in a dead page. */
 export function LegalPage({ kind }: { kind: Legal }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
