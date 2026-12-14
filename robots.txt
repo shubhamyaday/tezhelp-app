@@ -1,7 +1,9 @@
 User-agent: *
 Allow: /
 Disallow: /admin
-Disallow: /pro
+Disallow: /pro/
+Disallow: /pro$
 Disallow: /home
 Disallow: /orders
+Disallow: /auth
 Sitemap: https://app.tezhelp.com/sitemap.xml
