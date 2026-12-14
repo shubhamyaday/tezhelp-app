@@ -82,14 +82,16 @@ function WebFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     "PJS-Regular": require("../assets/fonts/PlusJakartaSans-Regular.ttf"),
     "PJS-Medium": require("../assets/fonts/PlusJakartaSans-Medium.ttf"),
     "PJS-SemiBold": require("../assets/fonts/PlusJakartaSans-SemiBold.ttf"),
     "PJS-Bold": require("../assets/fonts/PlusJakartaSans-Bold.ttf"),
     "PJS-ExtraBold": require("../assets/fonts/PlusJakartaSans-ExtraBold.ttf"),
   });
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
+  // The website never waits for the fonts. On a first visit over a slow connection the five font files can take longer than the font loader's 6 second limit, which left a blank page
+  // until the visitor reloaded. Now the page shows at once in the phone's own font and switches to Plus Jakarta Sans the moment it arrives. The phone apps still wait briefly.
+  if (Platform.OS !== "web" && !loaded && !fontError) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
   return (
       <GestureHandlerRootView style={styles.root}>
         <ErrorBoundary>
