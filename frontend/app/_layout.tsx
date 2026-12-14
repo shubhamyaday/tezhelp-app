@@ -72,7 +72,7 @@ function WebFrame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   useEffect(() => { setSeo(path); trackPage(path); }, [path]);
   if (!wide) return <>{children}</>;
-  if (path === "/admin" || path === "/admin/" || path === "/offices" || path === "/welcome" || path === "/pros") return <>{children}</>;     // the landing page is a full website on a desktop
+  if (path === "/admin" || path === "/admin/" || path === "/welcome" || path === "/pros") return <>{children}</>;     // the landing page is a full website on a desktop
   const admin = path.startsWith("/admin");
   return (
     <View style={{ flex: 1, backgroundColor: "#E9EEEA", alignItems: "center" }}>

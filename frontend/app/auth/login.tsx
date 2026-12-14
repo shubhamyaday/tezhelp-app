@@ -32,7 +32,7 @@ export default function Login() {
       else if (r.user.role === "pro") router.replace("/pro");
       else router.replace((safe || "/home") as any);
     } catch (e: any) {
-      setError(e.message === "ACTIVATION_REQUIRED" ? "Your account needs a new PIN. Tap Forgot PIN, or ask the TezHelp office to set one." : e.message);
+      setError(e.message === "ACTIVATION_REQUIRED" ? "Your account needs a new PIN. Tap Forgot PIN, or ask TezHelp support to set one." : e.message);
       setPin("");
     } finally {
       setLoading(false);

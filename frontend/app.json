@@ -55,7 +55,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "TezHelp uses your location once, when you check in at an office, to confirm you are at the site."
+          "locationWhenInUsePermission": "TezHelp uses your location once, to place the pin for your pickup address on the map."
         }
       ]
     ],

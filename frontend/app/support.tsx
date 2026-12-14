@@ -23,7 +23,7 @@ export default function Support() {
           {section !== "legal" ? (
             <Card style={{ gap: space.md }}>
               <T v="h2">We're here to help</T>
-              <T color={colors.muted}>Questions about a visit, payment or your membership? Reach the TezHelp team.</T>
+              <T color={colors.muted}>Questions about an order or a payment? Reach the TezHelp team.</T>
               {wa ? <Button testID="support-whatsapp-button" icon="message-circle" title="WhatsApp us" onPress={() => Linking.openURL(wa)} /> : null}
               {cfg.support_phone ? <Button testID="support-call-button" variant="outline" icon="phone" title={`Call ${cfg.support_phone}`} onPress={() => Linking.openURL(`tel:${cfg.support_phone}`)} /> : null}
               {cfg.support_email ? <Button testID="support-email-button" variant="secondary" icon="mail" title={cfg.support_email} onPress={() => Linking.openURL(`mailto:${cfg.support_email}`)} /> : null}
