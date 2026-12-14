@@ -64,7 +64,7 @@ DEFAULT_CONFIG = {
         "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
         "wash_iron": {"next_day": {"customer": 10900, "commission_pct": 40}, "express": {"customer": 14900, "commission_pct": 50}},
     },
-    "min_grams": 4000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
+    "min_grams": 5000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},

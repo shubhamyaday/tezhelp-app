@@ -12,10 +12,12 @@ try:
     from backend.ld_core import *  # noqa
     from backend import ld_core as C
     from backend import ld_dispatch as D
+    from backend import ld_mail as M
 except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
     import ld_dispatch as D
+    import ld_mail as M
 
 orders_router = APIRouter(prefix="/api/laundry")
 PHOTO_KEYS = ("bag", "stain", "scale", "door")
@@ -194,6 +196,9 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
     await db.ld_orders.insert_one(dict(o))
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": "customer", "actor_id": user["id"], "actor_name": user["name"], "note": "Order placed"})
     await notify(user["id"], "booking_confirmed", "Order booked", f"{o['no']}: pickup {slot['label']}.", f"/orders/{oid}")
+    M.fire(f"New booking {o['no']}: {body.est_grams / 1000:g} kg, Rs {q['payable'] // 100}",
+           f"A customer has booked a laundry pickup.\n\nOrder: {o['no']}\nCustomer: {user['name']} ({user['mobile']})\nService: {body.service.replace('_', ' ')}, {body.speed.replace('_', ' ')}\n"
+           f"Estimated weight: {body.est_grams / 1000:g} kg (billed from {q['billable_grams'] / 1000:g} kg)\nPaid: Rs {q['payable'] // 100}\nPickup: {slot['label']}\nArea: {p['pincode']}, {p['flat']}, {p['address']}\n\nOpen the admin dashboard: https://app.tezhelp.com/admin")
     await D.advance(oid)
     return await order_view(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
 

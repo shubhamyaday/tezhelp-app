@@ -94,3 +94,8 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - The Pro (Me tab) then chooses either a distance from her saved home pin (0 to the cap) or "any job in Gurugram". Gurugram means pincodes starting 122.
 - Dispatch offers a job to Pros in the order's pincode plus special Pros who reach it; scoring is unchanged, so nearer Pros still rank higher.
 - Customers: a pincode counts as served when a normal Pro or a special Pro reaches it. The landing pincode check has no map pin, so it says yes for any Gurugram pincode when a special Pro exists; the exact check runs when the customer pins the address (the usual "not serviceable" message if no Pro reaches that spot).
+
+
+## Minimum order and team email alerts
+- **Minimum order is 5 kg** (`min_grams` 5000 in `ld_core.DEFAULT_CONFIG`). Anything lighter is billed as 5 kg. The booking stepper starts at 5, and the terms, FAQ and landing copy say 5 kg. Terms policy revision bumped so the unedited default updates.
+- **Email alerts** (`backend/ld_mail.py`): a plain-SMTP email goes to `NOTIFY_EMAIL` (default shubh28107@gmail.com) on every new booking and every new Laundry Pro registration. It is sent in the background and never blocks or fails a booking or sign-up. Nothing is sent until `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are set in `backend/.env` on the server (a Gmail app password works). Secrets stay on the server.

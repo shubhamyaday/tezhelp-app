@@ -89,8 +89,8 @@ async def book(u, service="wash_fold", speed="next_day", kg=5000, code="", walle
 
 # ---------------------------------------------------------------- pure rules
 def test_prices_and_rounding():
-    q = C.quote(CFG, "wash_fold", "next_day", 3000)                 # under the 4 kg minimum
-    assert q["billable_grams"] == 4000 and q["subtotal"] == 4 * 6900
+    q = C.quote(CFG, "wash_fold", "next_day", 3000)                 # under the 5 kg minimum
+    assert q["billable_grams"] == 5000 and q["subtotal"] == 5 * 6900
     q = C.quote(CFG, "wash_iron", "express", 6200)                  # 6.2 kg -> 6.5 kg
     assert q["billable_grams"] == 6500 and q["subtotal"] == C.amount_for(6500, 14900)
     q = C.quote(CFG, "wash_fold", "next_day", 5000, first_order=True, code="firstwash")
@@ -548,7 +548,7 @@ def test_coupon_limits_tracking_and_release_on_cancel():
         await make_pro(d)
         await AD.put_cfg(AD.ConfigIn(coupons=[
             {"code": "TEN", "type": "percent", "percent": 10, "max_discount": 5000, "usage_limit": 2, "per_user_limit": 1, "active": True},
-            {"code": "BIG", "type": "flat", "amount": 5000, "budget": 7000, "min_order": 30000, "per_user_limit": 3, "active": True},
+            {"code": "BIG", "type": "flat", "amount": 5000, "budget": 7000, "min_order": 40000, "per_user_limit": 3, "active": True},
             {"code": "OLD", "type": "flat", "amount": 1000, "expires_at": "2026-12-01", "active": True},
             {"code": "SOON", "type": "flat", "amount": 1000, "starts_at": "2027-01-01", "active": True}]), ADMIN)
         c1, c2, c3 = await make_customer(d, "9811111111"), await make_customer(d, "9811111112"), await make_customer(d, "9811111113")
@@ -567,7 +567,7 @@ def test_coupon_limits_tracking_and_release_on_cancel():
                 await book(c3, kg=5000, code=code)
             assert why in e.value.detail
         with pytest.raises(HTTPException) as e:
-            await book(c3, kg=4000, code="BIG")                                      # Rs 276 is under the minimum order
+            await book(c3, kg=4000, code="BIG")                                      # 5 kg is Rs 345: under the Rs 400 minimum order
         assert "at least" in e.value.detail
         b1 = await book(c3, kg=10000, code="BIG")                                    # Rs 690: takes 5000 of the 7000 budget
         assert b1["quote"]["discount"] == 5000
@@ -972,24 +972,24 @@ def test_gst_is_added_on_orders_not_on_recharges():
         pro = await make_pro(d)
         await fund(cust, 100000)
         assert await C.wallet_balance(cust["id"]) == 100000
-        o = await book(cust, kg=5000, wallet=0)
-        assert o["quote"]["payable"] == 38435 and await C.wallet_balance(cust["id"]) == 100000 - 38435
+        o = await book(cust, kg=7000, wallet=0)
+        assert o["quote"]["payable"] == 53809 and await C.wallet_balance(cust["id"]) == 100000 - 53809
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 4000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         f = cur["final"]
-        assert (f["subtotal"], f["gst"], f["payable"]) == (27600, 3148, 30748)               # GST follows the real weight
-        assert cur["paid"] == 30748 and cur["refunded"] == 38435 - 30748                   # the difference, tax included, goes back to the wallet
+        assert (f["subtotal"], f["gst"], f["payable"]) == (34500, 3935, 38435)               # GST follows the billed weight (booked 7 kg, weighed 5 kg)
+        assert cur["paid"] == 38435 and cur["refunded"] == 53809 - 38435                   # booked 7 kg, weighed 5 kg: the difference, tax included, goes back to the wallet
         await P.do_step(raw, pro, "out")
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         # the books: sales exclude GST, GST sits with the government, everything still balances
-        assert abs(await C.balance("gst_payable")) == 3148
+        assert abs(await C.balance("gst_payable")) == 3935
         tb = await C.trial_balance()
         assert tb["balanced"]
         t = (await R.revenue(30, ADMIN))["totals"]
-        assert t["billed"] == 27600 and t["gst_collected"] == 3148 and t["money_received"] == 100000
+        assert t["billed"] == 34500 and t["gst_collected"] == 3935 and t["money_received"] == 100000
         # the invoice shows the GST line
         inv = O.invoice_pdf(await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0}), {"name": "Asha"}, {"gstin": "", "sac": "999799"})
         assert inv[:4] == b"%PDF"
@@ -1160,5 +1160,29 @@ def test_special_access_radius_and_all_gurgaon():
         after = await d.ld_pros.find_one({"id": far["id"]}, {"_id": 0})
         assert after["special"]["granted"] is False and after["special"]["all_gurgaon"] is False and after["special"]["radius_km"] == 0
         assert await C.pros_in("122002", 28.4595, 77.0266) == 1
+    import asyncio
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- email alerts to the team
+def test_team_gets_an_email_for_a_booking_and_a_pro_registration(monkeypatch):
+    import ld_mail as M
+    sent = []
+    monkeypatch.setattr(M, "fire", lambda subject, body: sent.append((subject, body)))
+    monkeypatch.delenv("NOTIFY_EMAIL", raising=False)
+    assert M.recipients() == ["shubh28107@gmail.com"]                      # goes here until NOTIFY_EMAIL is set on the server
+    monkeypatch.setenv("NOTIFY_EMAIL", "a@x.com, b@x.com")
+    assert M.recipients() == ["a@x.com", "b@x.com"]
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    assert M.configured() is False
+
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        assert any(s.startswith("New Laundry Pro registration") for s, _ in sent)
+        c = await make_customer(d)
+        await book(c)
+        assert any(s.startswith("New booking") and "5 kg" in s for s, _ in sent) and "otp" not in " ".join(b for _, b in sent).lower()
+        assert await M.send("x", "y") is False                             # no SMTP on this machine: skipped, not an error
     import asyncio
     asyncio.run(go())

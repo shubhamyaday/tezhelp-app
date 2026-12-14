@@ -10,6 +10,7 @@ try:
     from backend.ld_core import *  # noqa
     from backend import ld_core as C
     from backend import ld_dispatch as D
+    from backend import ld_mail as M
     from backend.ld_orders import order_view, _clean
     from backend.auth_routes import session_response
     from backend.uploads import store_image
@@ -17,6 +18,7 @@ except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
     import ld_dispatch as D
+    import ld_mail as M
     from ld_orders import order_view, _clean
     from auth_routes import session_response
     from uploads import store_image
@@ -71,6 +73,8 @@ async def create_pro(body: SignupIn, docs: dict) -> dict:
          "upi": body.upi.strip(), "kyc": {**{k: docs[k] for k in KYC_DOCS}, "status": "submitted", "at": iso(now())}, "status": "applied", "online": False, "holiday_until": None, "points": 0, "level": "New",
          "unlock": {"iron": False, "express": False}, "capacity_grams": 0, "on_time_n": 0, "total_n": 0, "rating_sum": 0, "rating_n": 0, "created_at": iso(now())}
     await db.ld_pros.insert_one(dict(p))
+    M.fire(f"New Laundry Pro registration: {u['name']}",
+           f"A Laundry Pro has registered and is waiting for approval.\n\nName: {u['name']}\nMobile: {mobile}\nArea: {pin}, {p['flat']}, {p['address']}\nUPI: {p['upi'] or 'not given'}\nID photos: Aadhaar front and back, PAN front (open them in the admin dashboard)\n\nReview and approve: https://app.tezhelp.com/admin")
     return u
 
 

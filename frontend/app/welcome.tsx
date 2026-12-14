@@ -57,7 +57,7 @@ function PriceCards() {
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum 4 kg. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum 5 kg. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
     </View>
   );
 }

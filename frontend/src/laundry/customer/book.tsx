@@ -131,7 +131,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const sameAsLast = async () => {
     const l = await api("/laundry/orders/last").catch(() => null);
     if (!l) return toast(t("No earlier order yet"), "error");
-    setService(l.service); setSpeed(l.speed); setKg(l.est_grams / 1000); setNotes(l.care_notes || "");
+    setService(l.service); setSpeed(l.speed); setKg(Math.max(5, l.est_grams / 1000)); setNotes(l.care_notes || "");
   };
   const pay = async () => {
     if (!slot) return;
@@ -220,8 +220,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       </View>
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (dry weight)")}</T>
-        <Card><Stepper value={kg} onChange={setKg} min={4} max={30} step={0.5} /></Card>
-        <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum 4 kg.")}</T>
+        <Card><Stepper value={kg} onChange={setKg} min={5} max={30} step={0.5} /></Card>
+        <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum 5 kg.")}</T>
       </View>
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>
