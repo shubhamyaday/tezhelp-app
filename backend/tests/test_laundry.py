@@ -1108,3 +1108,57 @@ def test_pro_payouts_are_paid_by_hand_and_marked_done():
         assert (await C.trial_balance())["balanced"]
     import asyncio
     asyncio.run(go())
+
+
+def test_special_access_radius_and_all_gurgaon():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)                                           # pincode 122002, near 28.4595, 77.0266
+        near = await make_pro(d, "9700000010", pincode="122003", name="Near", lat=28.4900)     # about 3.4 km away, other pincode
+        far = await make_pro(d, "9700000011", pincode="122004", name="Far", lat=28.6200)       # about 18 km away, other pincode
+
+        # without special access nobody outside the pincode counts
+        assert await C.pros_in("122002", 28.4595, 77.0266) == 0
+
+        # only admin can grant; the Pro cannot set a radius before that
+        npro = await P.pro_user(await d.users.find_one({"id": near["user_id"]}, {"_id": 0}))
+        with pytest.raises(HTTPException) as e:
+            await P.set_special(P.SpecialIn(radius_km=5), npro)
+        assert e.value.status_code == 403
+        await AD.pro_special(near["id"], AD.SpecialGrantIn(granted=True, max_km=10), ADMIN)
+        await AD.pro_special(far["id"], AD.SpecialGrantIn(granted=True, max_km=30), ADMIN)
+        npro = await P.pro_user(await d.users.find_one({"id": near["user_id"]}, {"_id": 0}))
+        fpro = await P.pro_user(await d.users.find_one({"id": far["user_id"]}, {"_id": 0}))
+        assert await C.pros_in("122002", 28.4595, 77.0266) == 0                 # granted, but neither has chosen a radius yet
+
+        with pytest.raises(HTTPException) as e:                                 # over the admin's cap
+            await P.set_special(P.SpecialIn(radius_km=12), npro)
+        assert e.value.status_code == 400
+        await P.set_special(P.SpecialIn(radius_km=5), npro)                     # 3.4 km away is inside 5 km
+        await P.set_special(P.SpecialIn(radius_km=10), fpro)                    # 18 km away is outside 10 km
+        assert await C.pros_in("122002", 28.4595, 77.0266) == 1
+        assert (await O.availability("122002", 28.4595, 77.0266))["serviceable"] is True
+        assert (await O.availability("122002"))["serviceable"] is True          # pincode-only check on the landing page: a Gurugram pincode with a special Pro
+
+        o1 = await book(cust)
+        assert [x["pro_id"] for x in await d.ld_offers.find({"order_id": o1["id"]}).to_list(5)] == [near["id"]]
+
+        # all of Gurugram: the far Pro now gets it too
+        await P.set_special(P.SpecialIn(all_gurgaon=True), fpro)
+        assert await C.pros_in("122002", 28.4595, 77.0266) == 2
+        c2 = await make_customer(d, "9822222222", "202")
+        o2 = await book(c2)
+        assert {x["pro_id"] for x in await d.ld_offers.find({"order_id": o2["id"]}).to_list(5)} == {near["id"]}      # round 1 is the best one alone
+        run_at(NOW + timedelta(minutes=16)); await D.advance(o2["id"])
+        assert far["id"] in {x["pro_id"] for x in await d.ld_offers.find({"order_id": o2["id"]}).to_list(5)}
+
+        # outside Gurugram is never covered
+        assert await C.pros_in("110001") == 0 and await C.pros_in("110001", 28.61, 77.20) == 0
+
+        # revoking removes reach and resets her choice
+        await AD.pro_special(far["id"], AD.SpecialGrantIn(granted=False), ADMIN)
+        after = await d.ld_pros.find_one({"id": far["id"]}, {"_id": 0})
+        assert after["special"]["granted"] is False and after["special"]["all_gurgaon"] is False and after["special"]["radius_km"] == 0
+        assert await C.pros_in("122002", 28.4595, 77.0266) == 1
+    import asyncio
+    asyncio.run(go())

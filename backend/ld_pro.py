@@ -427,6 +427,25 @@ async def withdraw(body: WithdrawIn, p: dict = Depends(active_pro)):
     return {"ok": True, "balance": bal, "requested": held + body.amount, "available": bal - held - body.amount}
 
 
+class SpecialIn(BaseModel):
+    all_gurgaon: bool = False
+    radius_km: float = Field(default=0, ge=0, le=60)
+
+
+@pro_router.put("/special")
+async def set_special(body: SpecialIn, p: dict = Depends(active_pro)):
+    """A Pro with special access chooses how far she will go: every job in Gurugram, or a radius around her home pin."""
+    s = p.get("special") or {}
+    if not s.get("granted"):
+        raise HTTPException(403, "Special access has not been given to you")
+    if body.radius_km > s.get("max_km", 15):
+        raise HTTPException(400, f"The most TezHelp allows you is {s.get('max_km', 15)} km")
+    if body.radius_km > 0 and p.get("lat") is None:
+        raise HTTPException(400, "Your home location is not saved. Call TezHelp support.")
+    await C._db().ld_pros.update_one({"id": p["id"]}, {"$set": {"special.all_gurgaon": body.all_gurgaon, "special.radius_km": round(body.radius_km, 1)}})
+    return {"ok": True}
+
+
 class ProfileIn(BaseModel):
     upi: str = Field(max_length=80)
 

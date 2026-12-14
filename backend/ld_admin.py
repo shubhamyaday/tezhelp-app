@@ -249,6 +249,30 @@ async def pro_action(pid: str, body: ProActIn, admin: dict = Depends(admin_only)
     return await db.ld_pros.find_one({"id": pid}, {"_id": 0})
 
 
+class SpecialGrantIn(BaseModel):
+    granted: bool
+    max_km: int = Field(default=15, ge=1, le=60)       # the furthest the Pro may set her own radius
+
+
+@admin_router.post("/pros/{pid}/special")
+async def pro_special(pid: str, body: SpecialGrantIn, admin: dict = Depends(admin_only)):
+    """Give a Pro special access: she may take jobs outside her own pincode, by a radius she sets or anywhere in Gurugram. Helps while there are few Pros."""
+    db = C._db()
+    p = await db.ld_pros.find_one({"id": pid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Pro not found")
+    old = p.get("special") or {}
+    if body.granted:
+        s = {"granted": True, "max_km": body.max_km, "all_gurgaon": bool(old.get("all_gurgaon")), "radius_km": min(old.get("radius_km") or 0, body.max_km), "granted_by": admin.get("name") or admin["id"], "granted_at": iso(now())}
+    else:
+        s = {"granted": False, "max_km": old.get("max_km", 15), "all_gurgaon": False, "radius_km": 0}
+    await db.ld_pros.update_one({"id": pid}, {"$set": {"special": s}})
+    if body.granted and not old.get("granted"):
+        await notify(p["user_id"], "booking_update", "Special access", f"You can now take jobs outside your pincode. Open Me to choose how far you will go (up to {body.max_km} km, or all of Gurugram).", "/pro", must_see=True)
+    await audit(admin, "pro_special_on" if body.granted else "pro_special_off", "ld_pro", pid, {"max_km": body.max_km})
+    return {"ok": True, "special": s}
+
+
 # ---------------------------------------------------------------- customers
 @admin_router.get("/customers")
 async def customers(q: str = "", admin: dict = Depends(admin_only)):

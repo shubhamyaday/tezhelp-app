@@ -1,8 +1,8 @@
 """Dispatch: who is offered a job, in what rounds, and when ops are told.
 
-Eligible = active, online, not on holiday, same pincode, service unlocked, capacity left.
+Eligible = active, online, not on holiday, same pincode (or inside the reach of a Pro with special access), service unlocked, capacity left.
 Score = 0.5 level points + 0.2 nearness (same tower highest) + 0.2 on-time rate + 0.1 customer's past rating of her. A favourite goes first.
-Round 1: the best one alone. Round 2: the next two. Round 3: everyone eligible in the pincode. Then ops are alerted. A Pro only ever gets jobs from her own pincode.
+Round 1: the best one alone. Round 2: the next two. Round 3: everyone eligible in the pincode. Then ops are alerted. A Pro only gets jobs from her own pincode, unless admin gave her special access (see special_reaches).
 First accept wins (see accept_offer).
 """
 from datetime import timedelta
@@ -30,8 +30,10 @@ async def open_grams(pro_id: str) -> int:
 async def eligible(order: dict, cfg: dict, at, *, exclude=()) -> list:
     db = C._db()
     out = []
-    async for p in db.ld_pros.find({"status": "active", "online": True, "pincode": order["pincode"]}, {"_id": 0}):
+    async for p in db.ld_pros.find({"status": "active", "online": True, "$or": [{"pincode": order["pincode"]}, {"special.granted": True}]}, {"_id": 0}):
         if p["id"] in exclude:
+            continue
+        if p["pincode"] != order["pincode"] and not special_reaches(p, order["pincode"], order.get("lat"), order.get("lng")):
             continue
         hol = p.get("holiday_until")
         if hol and at.astimezone(IST).date().isoformat() <= hol:

@@ -184,6 +184,7 @@ export function ProsSection({ tick }: { tick: number }) {
   const [st, setSt] = useState("");
   const { data, error, reload } = usePoll<any[]>(`/laundry/admin/pros?status=${st}`, [tick, st], 15);
   const act = async (id: string, body: any) => { try { await post(`/pros/${id}`, body); reload(); } catch (e: any) { toast(e.message, "error"); } };
+  const special = async (id: string, granted: boolean, max_km: number) => { try { await post(`/pros/${id}/special`, { granted, max_km }); toast(granted ? "Special access saved" : "Special access removed"); reload(); } catch (e: any) { toast(e.message, "error"); } };
   return (
     <View style={{ gap: space.md }}>
       <View style={{ flexDirection: "row", gap: space.sm }}>{["", "applied", "active", "suspended"].map((s) => <Chip key={s} label={s || "All"} selected={st === s} onPress={() => setSt(s)} />)}</View>
@@ -196,6 +197,15 @@ export function ProsSection({ tick }: { tick: number }) {
           <T v="caption" color={colors.muted}>{p.flat}, {p.address}</T>
           <KycDocs pro={p} />
           <T v="caption" color={colors.muted}>{p.level} · {p.points} pts · iron {p.unlock?.iron ? "yes" : "no"} · express {p.unlock?.express ? "yes" : "no"} · owed {rupees(p.balance)}</T>
+          {p.special?.granted ? (
+            <View testID={`special-${p.name}`} style={{ backgroundColor: colors.sunSoft, borderRadius: radius.md, padding: space.md, gap: space.sm }}>
+              <T weight="bold" color={colors.sunInk}>Special access</T>
+              <T v="caption" color={colors.sunInk}>{p.special.all_gurgaon ? "Takes any job in Gurugram" : p.special.radius_km ? `Takes jobs up to ${p.special.radius_km} km from her home` : "Has not chosen a distance yet"} · she can go up to {p.special.max_km} km</T>
+              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+                {[10, 15, 25, 50].map((k) => <Chip key={k} label={`Up to ${k} km`} selected={p.special.max_km === k} onPress={() => special(p.id, true, k)} />)}
+              </View>
+            </View>
+          ) : null}
           <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
             {p.status === "applied" ? <Button small testID={`approve-${p.name}`} title="Approve" disabled={p.kyc_docs.length < 3} onPress={() => act(p.id, { action: "approve" })} /> : null}
             {p.lat != null ? <Button small variant="outline" icon="map-pin" title="Home on map" onPress={() => Linking.openURL(`https://www.google.com/maps?q=${p.lat},${p.lng}`)} /> : null}
@@ -203,6 +213,7 @@ export function ProsSection({ tick }: { tick: number }) {
             {p.status === "suspended" ? <Button small title="Reinstate" onPress={() => act(p.id, { action: "reinstate" })} /> : null}
             {p.status === "active" ? <Button small variant="secondary" title={p.unlock?.iron ? "Iron unlocked" : "Unlock iron"} onPress={() => act(p.id, { action: "promote", unlock_iron: !p.unlock?.iron })} /> : null}
             {p.status === "active" ? <Button small variant="secondary" title={p.unlock?.express ? "Express unlocked" : "Unlock express"} onPress={() => act(p.id, { action: "promote", unlock_express: !p.unlock?.express })} /> : null}
+            {p.status === "active" ? <Button small testID={`special-toggle-${p.name}`} variant={p.special?.granted ? "danger" : "secondary"} title={p.special?.granted ? "Remove special access" : "Give special access"} onPress={() => special(p.id, !p.special?.granted, p.special?.max_km || 15)} /> : null}
             {p.status === "active" ? <Button small variant="secondary" title="Make Lead" onPress={() => act(p.id, { action: "promote", level: "Lead" })} /> : null}
           </View>
         </Card>
@@ -232,7 +243,7 @@ export function AreasSection({ tick }: { tick: number }) {
   if (!data) return <Loading />;
   return (
     <View style={{ gap: space.md }}>
-      <T color={colors.muted}>A pincode is live when at least one approved Pro works there. Pincodes with a waitlist and no Pro are where to recruit next.</T>
+      <T color={colors.muted}>A pincode is live when at least one approved Pro works there, or a Pro with special access can reach it (Pros tab). Pincodes with a waitlist and no Pro are where to recruit next.</T>
       {!data.areas.length ? <Empty icon="map-pin" title="No pincodes yet" /> : null}
       {data.areas.map((a: any) => (
         <Card key={a.pincode} testID={`area-${a.pincode}`} style={{ gap: 4 }}>

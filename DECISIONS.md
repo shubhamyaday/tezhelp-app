@@ -88,3 +88,9 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Admin, Money screen, "Pro payouts": requests to pay (name, mobile, UPI ID, amount), balances owed to every Pro, and recent payments. The admin pays by UPI outside the app, then presses **Mark paid** (optional UPI reference). Only then does the ledger post `pro_payable` debit / `gateway` credit, the Pro's balance drop, and the Pro get a notification. A second click is refused.
 - **Reject** closes a request with an optional reason shown to the Pro. **Mark paid** on an owed balance (no request) records a payment of any amount up to the balance.
 - Nothing is sent automatically. The mock gateway and the "run daily payout" batch were removed. No payout timeline is promised to Pros.
+
+## Special access (Pros who may go beyond their pincode)
+- Admin, Pros tab: "Give special access" with a cap of 10, 15, 25 or 50 km. Removing it resets the Pro's choice.
+- The Pro (Me tab) then chooses either a distance from her saved home pin (0 to the cap) or "any job in Gurugram". Gurugram means pincodes starting 122.
+- Dispatch offers a job to Pros in the order's pincode plus special Pros who reach it; scoring is unchanged, so nearer Pros still rank higher.
+- Customers: a pincode counts as served when a normal Pro or a special Pro reaches it. The landing pincode check has no map pin, so it says yes for any Gurugram pincode when a special Pro exists; the exact check runs when the customer pins the address (the usual "not serviceable" message if no Pro reaches that spot).

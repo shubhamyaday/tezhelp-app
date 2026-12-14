@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { SERVICE, istTime, kgText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
+import { SERVICE, Stepper, istTime, kgText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Input, Loading, T, toast } from "@/src/ui";
 
@@ -67,6 +67,31 @@ export function EarningsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => v
   );
 }
 
+/** Shown only to Pros TezHelp has given special access. She picks how far she will travel for a job. */
+function SpecialAccess({ me, reloadMe }: { me: any; reloadMe: () => void }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const s = me.special || {};
+  const max = s.max_km || 15;
+  const [all, setAll] = useState(!!s.all_gurgaon);
+  const [km, setKm] = useState<number>(Math.min(s.radius_km || 0, max));
+  const save = async () => {
+    try { await api("/laundry/pro/special", { method: "PUT", body: { all_gurgaon: all, radius_km: km } }); toast(t("Saved")); reloadMe(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  return (
+    <Card testID="special-access" style={{ gap: space.md, backgroundColor: colors.sunSoft, borderColor: colors.sunMid }}>
+      <T v="label" color={colors.sunInk}>{t("SPECIAL ACCESS")}</T>
+      <T color={colors.sunInk}>{t("TezHelp lets you take jobs outside your own pincode while we are growing. Choose how far you will go.")}</T>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.md }}>
+        <View style={{ flex: 1 }}><T weight="bold">{t("Distance from your home")}</T><T v="caption" color={colors.muted}>{km ? t("Jobs up to {km} km away", { km }) : t("Only your own pincode")}</T></View>
+        <Stepper value={km} onChange={setKm} min={0} max={max} step={1} unit="km" />
+      </View>
+      <Button testID="special-all" variant={all ? "primary" : "outline"} title={all ? t("Taking any job in Gurugram") : t("Take any job in Gurugram")} onPress={() => setAll(!all)} />
+      <Button testID="special-save" small variant="secondary" title={t("Save")} onPress={save} />
+    </Card>
+  );
+}
+
 export function MeTab({ me, reloadMe }: { me: any; reloadMe: () => void }) {
   const { colors } = useTheme();
   const { t, lang, setLang } = useT();
@@ -88,6 +113,7 @@ export function MeTab({ me, reloadMe }: { me: any; reloadMe: () => void }) {
         <T color={colors.muted}>{me.unlock?.iron ? t("Ironing unlocked") : t("Ironing unlocks at Trusted level")}{" · "}{me.unlock?.express ? t("Express unlocked") : t("Express unlocks at Star level")}</T>
         {me.rating ? <T style={BIG}>★ {me.rating}</T> : null}
       </Card>
+      {me.special?.granted ? <SpecialAccess me={me} reloadMe={reloadMe} /> : null}
       <Card style={{ gap: space.md }}>
         <T v="label" color={colors.muted}>{t("UPI ID")}</T>
         <Input value={upi} onChangeText={setUpi} autoCapitalize="none" placeholder="name@upi" />

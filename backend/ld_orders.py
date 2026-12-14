@@ -33,10 +33,10 @@ def _clean(o: dict) -> dict:
 
 # ---------------------------------------------------------------- public
 @orders_router.get("/availability")
-async def availability(pincode: str):
-    """Can we pick up here? Yes when at least one approved Pro works this pincode."""
+async def availability(pincode: str, lat: Optional[float] = None, lng: Optional[float] = None):
+    """Can we pick up here? Yes when at least one approved Pro works this pincode, or has special access that reaches it."""
     pin = valid_pincode(pincode)
-    n = await pros_in(pin)
+    n = await pros_in(pin, lat, lng)
     return {"pincode": pin, "serviceable": n > 0, "pros": n}
 
 
@@ -108,7 +108,7 @@ class MeIn(BaseModel):
 @orders_router.get("/me")
 async def me(user: dict = Depends(customer_only)):
     p = await profile(user)
-    serviceable = bool(p.get("pincode")) and await pros_in(p["pincode"]) > 0
+    serviceable = bool(p.get("pincode")) and await pros_in(p["pincode"], p.get("lat"), p.get("lng")) > 0
     return {**{k: v for k, v in p.items() if k not in ("_id", "ratings")}, "serviceable": serviceable, "credits": await credit_balance(user["id"]), "name": user["name"], "mobile": user["mobile"]}
 
 
@@ -117,7 +117,7 @@ async def save_me(body: MeIn, user: dict = Depends(customer_only)):
     db = C._db()
     pin = valid_pincode(body.pincode)
     lat, lng = valid_point(body.lat, body.lng)
-    if await pros_in(pin) == 0:
+    if await pros_in(pin, lat, lng) == 0:
         raise HTTPException(409, "NOT_SERVICEABLE")
     p = await profile(user)
     sets = {"pincode": pin, "flat": body.flat.strip(), "address": body.address.strip(), "landmark": body.landmark.strip(), "lat": lat, "lng": lng}
@@ -168,7 +168,7 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
     p = await profile(user)
     if not p.get("pincode") or not p.get("flat") or p.get("lat") is None:
         raise HTTPException(400, "Add your address and pin it on the map first")
-    if await pros_in(p["pincode"]) == 0:
+    if await pros_in(p["pincode"], p.get("lat"), p.get("lng")) == 0:
         raise HTTPException(409, "NOT_SERVICEABLE")
     cfg = await get_config()
     slot = next((s for s in slots_for(cfg, body.speed) if s["date"] == body.slot_date and s["start"] == body.slot_start), None)

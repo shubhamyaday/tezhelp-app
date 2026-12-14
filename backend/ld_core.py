@@ -419,6 +419,37 @@ def maps_url(lat, lng) -> str:
     return f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}" if lat is not None and lng is not None else ""
 
 
-async def pros_in(pincode: str) -> int:
-    """Approved Pros who work this pincode (online or not: she will be offered the job when she is online)."""
-    return await _db().ld_pros.count_documents({"status": "active", "pincode": pincode})
+GURGAON_PREFIX = "122"          # Gurugram pincodes (122001 to 122052)
+
+
+def is_gurgaon(pincode) -> bool:
+    return str(pincode or "").startswith(GURGAON_PREFIX)
+
+
+def special_reaches(p: dict, pincode: str, lat=None, lng=None) -> bool:
+    """Special access (granted by admin): a Pro may also take jobs outside her own pincode.
+    She chooses either every job in Gurugram, or a radius in km around the home pin she saved. Without a granted flag this is always False."""
+    s = p.get("special") or {}
+    if not s.get("granted"):
+        return False
+    if s.get("all_gurgaon") and is_gurgaon(pincode):
+        return True
+    r = s.get("radius_km") or 0
+    if r > 0 and None not in (p.get("lat"), p.get("lng"), lat, lng):
+        return haversine_km((p["lat"], p["lng"]), (lat, lng)) <= r
+    return False
+
+
+async def pros_in(pincode: str, lat=None, lng=None) -> int:
+    """Approved Pros who can take a job here (online or not: she will be offered it when she is online).
+    That is Pros in this pincode, plus Pros with special access who reach it. Without a map pin (the pincode check on the landing page)
+    a radius Pro counts for any Gurugram pincode; the exact check happens when the customer pins the address."""
+    db = _db()
+    n = await db.ld_pros.count_documents({"status": "active", "pincode": pincode})
+    async for p in db.ld_pros.find({"status": "active", "special.granted": True, "pincode": {"$ne": pincode}}, {"_id": 0}):
+        s = p["special"]
+        if lat is None and lng is None:
+            n += 1 if is_gurgaon(pincode) and (s.get("all_gurgaon") or (s.get("radius_km") or 0) > 0) else 0
+        else:
+            n += 1 if special_reaches(p, pincode, lat, lng) else 0
+    return n
