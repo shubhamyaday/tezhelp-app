@@ -1187,3 +1187,26 @@ def test_team_gets_an_email_for_a_booking_and_a_pro_registration(monkeypatch):
         assert await M.send("x", "y") is False                             # no SMTP on this machine: skipped, not an error
     import asyncio
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- admin notifications feed
+def test_admin_notifications_feed_lists_what_needs_attention():
+    async def go():
+        d = await setup()
+        pro = await make_pro(d, mobile="9700000007", name="Waiting Pro", approve=False)          # an application waiting for approval
+        cust = await make_customer(d)
+        await make_pro(d, mobile="9700000008", name="Active Pro")
+        o = await book(cust)
+        await d.ld_payouts.insert_one({"id": "po1", "pro_id": (await d.ld_pros.find_one({"name": "Active Pro"}))["id"], "amount": 25000, "upi": "a@upi", "status": "requested", "requested_at": C.iso(C.now())})
+        await D.raise_alert("sos", o["id"], "SOS from Active Pro", "x")
+        f = await AD.notifications(ADMIN)
+        kinds = [i["kind"] for i in f["items"]]
+        assert {"booking", "pro", "payout", "sos"} <= set(kinds)
+        assert f["items"] == sorted(f["items"], key=lambda i: i["at"], reverse=True)               # newest first
+        assert next(i for i in f["items"] if i["kind"] == "sos")["level"] == "urgent"
+        assert "Rs 250" in next(i for i in f["items"] if i["kind"] == "payout")["title"]
+        c = f["counts"]
+        assert c["pros_pending"] == 1 and c["payout_requests"] == 1 and c["payout_amount"] == 25000 and c["open_alerts"] >= 1
+        assert f["now"] and all(i["id"] and i["title"] and i["section"] for i in f["items"])
+    import asyncio
+    asyncio.run(go())

@@ -50,6 +50,42 @@ async def overview(admin: dict = Depends(admin_only)):
                      "open_claims": await db.ld_claims.count_documents({"status": "open"}), "revenue_today": revenue}, "alerts": alerts, "orders": active}
 
 
+# What the admin needs to notice, newest first. The dashboard asks for this every 3 seconds, so it is a handful of small, limited queries.
+URGENT_ALERTS = ("sos", "unaccepted", "payment_failed", "claim", "late_risk")
+
+
+@admin_router.get("/notifications")
+async def notifications(admin: dict = Depends(admin_only)):
+    """`counts`: things waiting for the admin right now. `items`: recent events (bookings, cancellations, Pro applications, payout requests, alerts), newest first.
+    The screen keeps what the admin has already read and shows the rest as new."""
+    db = C._db()
+    t = now()
+    since = iso(t - timedelta(hours=48))
+    items = []
+    async for o in db.ld_orders.find({"created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).limit(30):
+        items.append({"id": f"booking:{o['id']}", "kind": "booking", "level": "info", "title": f"New booking {o['no']}", "at": o["created_at"], "section": "orders", "order_id": o["id"],
+                      "text": f"{o.get('customer_name', '')} · {o['est_grams'] / 1000:g} kg · Rs {(o.get('paid') or (o.get('quote') or {}).get('payable') or 0) // 100} · pickup {(o.get('slot') or {}).get('label', '')} · {o.get('pincode', '')}"})
+    async for o in db.ld_orders.find({"status": "cancelled", "updated_at": {"$gte": since}}, {"_id": 0}).sort("updated_at", -1).limit(15):
+        items.append({"id": f"cancel:{o['id']}", "kind": "cancelled", "level": "attention", "title": f"Order {o['no']} cancelled", "at": o["updated_at"], "section": "orders", "order_id": o["id"],
+                      "text": f"{o.get('customer_name', '')} · {o.get('pincode', '')}"})
+    async for pr in db.ld_pros.find({"status": "applied"}, {"_id": 0}).sort("created_at", -1).limit(20):
+        items.append({"id": f"pro:{pr['id']}", "kind": "pro", "level": "attention", "title": "New Laundry Pro application", "at": pr["created_at"], "section": "pros", "order_id": "",
+                      "text": f"{pr['name']} · {pr.get('mobile', '')} · {pr.get('pincode', '')} · waiting for your approval"})
+    reqs = [r async for r in db.ld_payouts.find({"status": "requested"}, {"_id": 0}).sort("requested_at", -1).limit(20)]
+    names = await _pro_names({r["pro_id"] for r in reqs}) if reqs else {}
+    for r in reqs:
+        items.append({"id": f"payout:{r['id']}", "kind": "payout", "level": "attention", "title": f"Payout request: Rs {r['amount'] // 100}", "at": r.get("requested_at") or iso(t), "section": "money", "order_id": "",
+                      "text": f"{names.get(r['pro_id'], {}).get('name', 'A Pro')} asked for Rs {r['amount'] // 100} to {r.get('upi', '')}"})
+    async for a in db.ld_alerts.find({"open": True}, {"_id": 0}).sort("at", -1).limit(30):
+        items.append({"id": f"alert:{a['id']}", "kind": a["kind"], "level": "urgent" if a["kind"] in URGENT_ALERTS else "attention", "title": {"unaccepted": "Nobody has accepted an order", "sos": "SOS from a Pro", "claim": "Customer reported a problem",
+                      "late_risk": "Order at risk of being late", "low_rating": "Low rating", "heavy_weight": "Weight much higher than booked", "payment_failed": "Payment failed", "pro_offline": "Pro went offline"}.get(a["kind"], "Alert"),
+                      "at": a["at"], "section": "ops", "order_id": a.get("order_id") or "", "text": a["text"]})
+    items.sort(key=lambda i: i["at"], reverse=True)
+    return {"now": iso(t), "items": items[:60],
+            "counts": {"unassigned": await db.ld_orders.count_documents({"status": "booked"}), "pros_pending": await db.ld_pros.count_documents({"status": "applied"}), "payout_requests": await db.ld_payouts.count_documents({"status": "requested"}),
+                       "payout_amount": sum(r["amount"] for r in reqs), "open_alerts": await db.ld_alerts.count_documents({"open": True}), "open_claims": await db.ld_claims.count_documents({"status": "open"})}}
+
+
 @admin_router.post("/alerts/{aid}/close")
 async def close_alert(aid: str, admin: dict = Depends(admin_only)):
     await C._db().ld_alerts.update_one({"id": aid}, {"$set": {"open": False, "closed_by": admin["id"], "closed_at": iso(now())}})
