@@ -341,6 +341,39 @@ async def customers(q: str = "", admin: dict = Depends(admin_only)):
     return out
 
 
+WALLET_KINDS = {"topup": "Wallet top-up", "order_pay": "Paid for an order", "refund": "Refund", "referral": "Referral credit", "goodwill": "Goodwill credit", "credit": "Credit"}
+
+
+@admin_router.get("/customers/{cid}")
+async def customer_detail(cid: str, admin: dict = Depends(admin_only)):
+    """One customer in full: who they are, how much they have spent, every order, wallet history, claims and ratings."""
+    db = C._db()
+    u = await db.users.find_one({"id": cid, "role": "customer"}, {"_id": 0, "pin_hash": 0})
+    if not u:
+        raise HTTPException(404, "Customer not found")
+    prof = await db.ld_customers.find_one({"user_id": cid}, {"_id": 0}) or {}
+    orders = [_clean(o) async for o in db.ld_orders.find({"customer_id": cid}, {"_id": 0}).sort("created_at", -1).limit(200)]
+    done = [o for o in orders if o["status"] in ("delivered", "closed", "claim_open")]
+    spent = sum(o.get("final_paid", o.get("paid", 0)) for o in done)
+    rated = [o["rating"] for o in orders if o.get("rating")]
+    wallet = [{"at": e["at"], "kind": e["kind"], "label": WALLET_KINDS.get(e["kind"], e["kind"].replace("_", " ").capitalize()), "amount": e["credit"] - e["debit"]}
+              async for e in db.ld_ledger.find({"account": f"cust_credit:{cid}"}, {"_id": 0}).sort("at", -1).limit(40)]
+    claims = [{"id": c["id"], "order_no": c.get("order_no", ""), "status": c.get("status", ""), "kind": c.get("kind", c.get("type", "")), "at": c.get("created_at", c.get("at", ""))} async for c in db.ld_claims.find({"customer_id": cid}, {"_id": 0}).sort("created_at", -1).limit(20)]
+    uses = [{"code": x.get("code", ""), "status": x.get("status", ""), "at": x.get("at", x.get("created_at", ""))} async for x in db.ld_coupon_uses.find({"customer_id": cid}, {"_id": 0}).limit(20)]
+    by_status: dict = {}
+    for o in orders:
+        by_status[o["status"]] = by_status.get(o["status"], 0) + 1
+    return {"id": cid, "name": u["name"], "mobile": u["mobile"], "email": u.get("email", ""), "joined": u.get("created_at", prof.get("created_at", "")), "last_login": u.get("last_login_at", ""),
+            "google": bool(u.get("google_linked")), "referral_code": prof.get("referral_code", ""), "referred_by": prof.get("referred_by", ""),
+            "address": {"pincode": prof.get("pincode", ""), "flat": prof.get("flat", ""), "address": prof.get("address", ""), "landmark": prof.get("landmark", ""), "lat": prof.get("lat"), "lng": prof.get("lng")},
+            "wallet": await C.wallet_balance(cid),
+            "stats": {"orders": len(orders), "completed": len(done), "cancelled": by_status.get("cancelled", 0), "active": sum(1 for o in orders if o["status"] in ACTIVE_STATUSES), "spent": spent,
+                      "avg_order": spent // len(done) if done else 0, "kg": sum(o.get("final_grams") or o.get("est_grams", 0) for o in done), "avg_rating_given": round(sum(rated) / len(rated), 1) if rated else None,
+                      "first_order": orders[-1]["created_at"] if orders else "", "last_order": orders[0]["created_at"] if orders else ""},
+            "orders": [{k: o.get(k) for k in ("id", "no", "service", "speed", "est_grams", "final_grams", "status", "paid", "pickup_at", "created_at", "rating", "pincode")} | {"slot": (o.get("slot") or {}).get("label", "")} for o in orders[:50]],
+            "wallet_history": wallet, "claims": claims, "coupons": uses}
+
+
 # ---------------------------------------------------------------- areas (pincodes)
 @admin_router.get("/areas")
 async def areas(admin: dict = Depends(admin_only)):

@@ -223,14 +223,82 @@ export function ProsSection({ tick }: { tick: number }) {
 }
 
 // ---------------------------------------------------------------- A5 customers
-export function CustomersSection({ tick }: { tick: number }) {
+function CustomerDetail({ id, back, open }: { id: string; back: () => void; open: (orderId: string) => void }) {
+  const { colors } = useTheme();
+  const { data, error, reload } = usePoll<any>(`/laundry/admin/customers/${id}`, [id], 30);
+  const Stat = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
+    <Card style={{ flexGrow: 1, flexBasis: 140, gap: 2 }}><T v="caption" color={colors.muted}>{label}</T><T style={{ fontSize: 22, lineHeight: 28 }} weight="extrabold">{value}</T>{sub ? <T v="caption" color={colors.muted}>{sub}</T> : null}</Card>
+  );
+  const when = (iso: string) => (iso ? istTime(iso) : "n/a");
+  return (
+    <View style={{ gap: space.md }} testID="customer-detail">
+      <Button small variant="light" icon="chevron-left" title="All customers" onPress={back} testID="customer-back" />
+      {!data ? (error ? <ErrorView message={error} onRetry={reload} /> : <Loading />) : (
+        <>
+          <Card style={{ gap: 4 }}>
+            <T v="h2">{data.name}</T>
+            <T color={colors.muted}>{data.mobile}{data.email ? ` · ${data.email}` : ""}</T>
+            <T v="caption" color={colors.muted}>Joined {when(data.joined)} · last sign-in {when(data.last_login)}{data.google ? " · Google linked" : ""}</T>
+            <T v="caption" color={colors.muted}>Referral code {data.referral_code || "n/a"}{data.referred_by ? ` · referred by ${data.referred_by}` : ""}</T>
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", marginTop: space.sm }}>
+              <Button small variant="outline" icon="phone" title="Call" onPress={() => Linking.openURL(`tel:${data.mobile}`)} />
+              {data.address.lat != null ? <Button small variant="outline" icon="map-pin" title="Home on map" onPress={() => Linking.openURL(`https://www.google.com/maps?q=${data.address.lat},${data.address.lng}`)} /> : null}
+            </View>
+          </Card>
+          <Card style={{ gap: 2 }}>
+            <T weight="bold">Address</T>
+            <T color={data.address.pincode ? undefined : colors.muted}>{data.address.pincode ? `${data.address.flat}, ${data.address.address}${data.address.landmark ? ` (near ${data.address.landmark})` : ""} · ${data.address.pincode}` : "No address added yet"}</T>
+          </Card>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+            <Stat label="Spent so far" value={rupees(data.stats.spent)} sub={`${data.stats.completed} completed · average ${rupees(data.stats.avg_order)}`} />
+            <Stat label="Orders" value={String(data.stats.orders)} sub={`${data.stats.active} active · ${data.stats.cancelled} cancelled`} />
+            <Stat label="Laundry washed" value={`${Math.round(data.stats.kg / 100) / 10} kg`} sub={data.stats.last_order ? `last order ${when(data.stats.last_order)}` : "no orders yet"} />
+            <Stat label="Wallet" value={rupees(data.wallet)} sub="Topped up, not yet spent" />
+          </View>
+          <T v="h3">Orders</T>
+          {data.orders.length ? data.orders.map((o: any) => (
+            <Pressable key={o.id} testID={`cust-order-${o.no}`} accessibilityRole="button" onPress={() => open(o.id)}>
+              <Card style={{ gap: 2 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold">{o.no}</T><Pill text={o.status.replace(/_/g, " ")} color={o.status === "delivered" || o.status === "closed" ? "#2F7D5B" : o.status === "cancelled" ? "#B42318" : "#B7791F"} /></View>
+                <T color={colors.muted}>{SERVICE[o.service] || o.service} · {SPEED[o.speed] || o.speed} · {kgText(o.final_grams || o.est_grams)} · {rupees(o.paid)}</T>
+                <T v="caption" color={colors.muted}>Pickup {o.slot || when(o.pickup_at)} · booked {when(o.created_at)}{o.rating ? ` · rated ${o.rating} ★` : ""}</T>
+              </Card>
+            </Pressable>
+          )) : <Empty icon="shirt" title="No orders yet" />}
+          <T v="h3">Wallet history</T>
+          {data.wallet_history.length ? <Card style={{ gap: 0 }}>{data.wallet_history.map((w: any, i: number) => (
+            <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 }}>
+              <View style={{ flex: 1 }}><T>{w.label}</T><T v="caption" color={colors.muted}>{when(w.at)}</T></View>
+              <T weight="bold" color={w.amount >= 0 ? colors.success : colors.error}>{w.amount >= 0 ? "+" : "−"} {rupees(Math.abs(w.amount))}</T>
+            </View>
+          ))}</Card> : <T color={colors.muted}>No wallet activity.</T>}
+          {data.claims.length ? (
+            <>
+              <T v="h3">Claims and problems</T>
+              {data.claims.map((c: any) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.order_no || "Order"} · {String(c.status).replace(/_/g, " ")}</T><T v="caption" color={colors.muted}>{when(c.at)}</T></Card>)}
+            </>
+          ) : null}
+          {data.coupons.length ? <T v="caption" color={colors.muted}>Coupons used: {data.coupons.map((c: any) => `${c.code} (${c.status})`).join(", ")}</T> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+export function CustomersSection({ tick, open }: { tick: number; open: (orderId: string) => void }) {
   const { colors } = useTheme();
   const [q, setQ] = useState("");
+  const [sel, setSel] = useState("");
   const { data } = usePoll<any[]>(`/laundry/admin/customers?q=${encodeURIComponent(q)}`, [tick, q], 30);
+  if (sel) return <CustomerDetail id={sel} back={() => setSel("")} open={open} />;
   return (
     <View style={{ gap: space.md }}>
       <Input value={q} onChangeText={setQ} placeholder="Search name or mobile" />
-      {!data ? <Loading /> : data.map((c) => <Card key={c.id} style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.pincode || "no address"}</T><T v="caption" color={colors.muted}>{c.orders} orders · wallet {rupees(c.credits)}</T></Card>)}
+      {!data ? <Loading /> : data.map((c) => (
+        <Pressable key={c.id} testID={`customer-${c.mobile}`} accessibilityRole="button" onPress={() => setSel(c.id)}>
+          <Card style={{ gap: 2 }}><T weight="bold">{c.name}</T><T color={colors.muted}>{c.mobile} · {c.pincode || "no address"}</T><T v="caption" color={colors.muted}>{c.orders} orders · wallet {rupees(c.credits)}</T></Card>
+        </Pressable>
+      ))}
       {data && !data.length ? <Empty icon="users" title="No customers" /> : null}
     </View>
   );

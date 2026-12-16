@@ -1330,3 +1330,22 @@ def test_an_order_booked_two_weeks_ahead_is_held_then_offered_a_day_before_picku
         assert await d.ld_offers.count_documents({"order_id": o["id"]}) >= 1
     import asyncio
     asyncio.run(go())
+
+
+def test_admin_sees_one_customer_in_full():
+    async def go():
+        d = await setup()
+        cust, _pro = await make_customer(d), await make_pro(d)
+        o = await book(cust, kg=5000)
+        v = await AD.customer_detail(cust["id"], ADMIN)
+        assert v["id"] == cust["id"] and v["name"] == cust["name"] and v["mobile"] == cust["mobile"]
+        assert v["stats"]["orders"] == 1 and v["stats"]["active"] == 1 and v["stats"]["completed"] == 0
+        assert [x["id"] for x in v["orders"]] == [o["id"]] and v["orders"][0]["paid"] == o["paid"] and v["orders"][0]["slot"]
+        assert v["wallet"] == await C.wallet_balance(cust["id"])
+        kinds = [w["label"] for w in v["wallet_history"]]
+        assert "Wallet top-up" in kinds and "Paid for an order" in kinds
+        assert not any("pin" in k for k in v)
+        with pytest.raises(HTTPException):
+            await AD.customer_detail("nobody", ADMIN)
+    import asyncio
+    asyncio.run(go())

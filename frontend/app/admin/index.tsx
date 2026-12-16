@@ -44,7 +44,7 @@ export default function Admin() {
       {section === "ops" ? <LiveOps tick={tick} open={open} /> : null}
       {section === "orders" ? <OrdersSection tick={tick} focus={focus} clear={() => setFocus("")} /> : null}
       {section === "pros" ? <ProsSection tick={tick} /> : null}
-      {section === "customers" ? <CustomersSection tick={tick} /> : null}
+      {section === "customers" ? <CustomersSection tick={tick} open={open} /> : null}
       {section === "areas" ? <AreasSection tick={tick} /> : null}
       {section === "claims" ? <ClaimsSection tick={tick} /> : null}
       {section === "revenue" ? <RevenueSection tick={tick} /> : null}
