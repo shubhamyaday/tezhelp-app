@@ -134,6 +134,40 @@ function WhereItGoes({ t }: { t: any }) {
   );
 }
 
+/** What TezHelp spends to win customers: coupon discounts, credits handed out, and discounts already promised on orders in progress. `full` adds the per-coupon table. */
+function DiscountSpend({ d, full }: { d: any; full?: boolean }) {
+  const { colors } = useTheme();
+  const hot = d.pct_of_sales >= 15;                                                  // a lot of every sale is being given back
+  return (
+    <Card style={{ gap: space.md }} testID="discount-spend">
+      <View>
+        <T v="h3">Discount spend</T>
+        <T v="caption" color={colors.muted}>Money TezHelp gives up to win orders. It comes out of TezHelp's share; Pros are always paid their full declared share.</T>
+      </View>
+      <View style={{ backgroundColor: hot ? colors.errorSoft : colors.sunSoft, borderRadius: radius.lg, padding: space.lg }}>
+        <T v="caption" weight="bold" color={hot ? colors.error : colors.sunInk}>Given away in this period</T>
+        <T style={{ fontSize: 30, lineHeight: 36 }} weight="extrabold" color={hot ? colors.error : colors.sunInk} testID="discount-total">{rupees(d.total)}</T>
+        <T v="caption" color={hot ? colors.error : colors.sunInk}>{pct(d.total_pct_of_sales)} of sales · coupons {rupees(d.discounts)} + credits {rupees(d.credits)}</T>
+      </View>
+      <View>
+        <Line label="Coupon discounts on delivered orders" value={rupees(d.discounts)} note={`${d.orders_with_discount} of ${d.orders} orders · ${pct(d.pct_of_sales)} of sales`} />
+        <Line label="Average discount per order" value={rupees(d.per_order)} />
+        <Line label="Share of TezHelp's commission it eats up" value={pct(d.of_commission_pct)} tone={d.of_commission_pct >= 50 ? colors.error : undefined} />
+        <Line label="Credits given (late, referral, goodwill)" value={rupees(d.credits)} note={`late ${rupees(d.credit_kinds.late)} · referral ${rupees(d.credit_kinds.referral)} · goodwill ${rupees(d.credit_kinds.goodwill)}`} />
+        <Line label="Already promised on orders in progress" value={rupees(d.committed)} bold note={`${d.committed_orders} ${d.committed_orders === 1 ? "order" : "orders"}, lands on the books when delivered`} />
+      </View>
+      {full ? (
+        d.by_coupon.length ? (
+          <>
+            <T weight="bold">By coupon</T>
+            <Table head={["Coupon", "Orders", "Given", "% of sales"]} rows={d.by_coupon.map((r: any) => [r.code, String(r.orders), rupees(r.spent), pct(r.pct_of_sales)])} />
+          </>
+        ) : <T color={colors.muted}>No coupon has been used on a delivered order in this period.</T>
+      ) : null}
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------- overview
 export function OverviewSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
@@ -164,9 +198,11 @@ export function OverviewSection({ tick }: { tick: number }) {
         <Kpi testID="ov-net" label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} sub={`After offers, refunds and claims · ${t.net_margin}% of sales`} />
         <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} sub={`${pct(share(t.pro_share, t.billed))} of sales · plus ${rupees(t.tips)} tips`} />
         <Kpi testID="ov-fees" label="Trust & Safety Fees" value={rupees(t.trust_fees)} tone={colors.brandPrimary} sub="All TezHelp revenue" />
+        <Kpi testID="ov-discounts" label="Discount spend" value={rupees(rev.data.discount_spend.total)} tone={rev.data.discount_spend.total ? COST : undefined} sub={`${pct(rev.data.discount_spend.total_pct_of_sales)} of sales · ${rupees(rev.data.discount_spend.committed)} promised`} />
         <Kpi testID="ov-gst" label="GST still to pay" value={rupees(g.to_pay)} tone={g.to_pay ? COST : undefined} sub={`${rupees(t.gst_collected)} collected in this period`} />
       </Grid>
       <WhereItGoes t={t} />
+      <DiscountSpend d={rev.data.discount_spend} />
       <Card style={{ gap: space.md }}>
         <T v="h3">Daily sales</T>
         <Bars rows={rev.data.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
@@ -254,6 +290,7 @@ export function RevenueSection({ tick }: { tick: number }) {
         <Kpi label="Customers paid" value={rupees(t.customers_paid)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"} · GST included`} delta={<Delta cur={t.customers_paid} prev={data.previous?.customers_paid} />} testID="rev-paid" />
         <Kpi label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`After offers, refunds and claims · ${t.net_margin}%`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
         <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`${pct(share(t.pro_share, t.billed))} of sales`} testID="rev-pro" />
+        <Kpi label="Discount spend" value={rupees(data.discount_spend.total)} tone={data.discount_spend.total ? COST : undefined} sub={`${pct(data.discount_spend.total_pct_of_sales)} of sales`} testID="rev-discounts" />
         <Kpi label="GST to pay" value={rupees(data.gst.to_pay)} tone={data.gst.to_pay ? COST : undefined} sub="Still owed to the government" testID="rev-gst" />
       </Grid>
 
@@ -272,6 +309,8 @@ export function RevenueSection({ tick }: { tick: number }) {
         <Line indent label="Claims paid" value={`− ${rupees(t.claims)}`} tone={COST} />
         <Line label="TezHelp net revenue" value={rupees(t.tezhelp_net)} bold tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} />
       </Card>
+
+      <DiscountSpend d={data.discount_spend} full />
 
       <GstCard data={data} reload={reload} />
 

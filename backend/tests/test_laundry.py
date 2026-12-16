@@ -1401,3 +1401,26 @@ def test_customer_is_shown_the_coupons_they_can_use_and_why_not_the_others():
         assert "FIRST100" not in after and "TEN" in after                                      # used, or first-order only and no longer first: gone
     import asyncio
     asyncio.run(go())
+
+
+def test_revenue_shows_what_tezhelp_spends_on_discounts():
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        await fund(cust, 500000)
+        o = await book(cust, kg=5000, code="FIRSTWASH")                                           # Rs 100 off
+        v = (await R.revenue(30, ADMIN))["discount_spend"]
+        assert v["committed"] == 10000 and v["committed_orders"] == 1 and v["discounts"] == 0      # promised, not yet delivered
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+            await P.do_step(raw, pro, s, **kw)
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        rev = await R.revenue(30, ADMIN)
+        v = rev["discount_spend"]
+        assert v["discounts"] == 10000 == rev["totals"]["discounts"] and v["committed"] == 0
+        assert v["pct_of_sales"] == round(10000 * 100 / rev["totals"]["billed"], 1) and v["per_order"] == 10000 and v["orders_with_discount"] == 1
+        assert v["by_coupon"] == [{"code": "FIRSTWASH", "orders": 1, "spent": 10000, "sales": rev["totals"]["billed"], "pct_of_sales": v["pct_of_sales"]}]
+        assert v["total"] == v["discounts"] + v["credits"]
+    import asyncio
+    asyncio.run(go())

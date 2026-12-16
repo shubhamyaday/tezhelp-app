@@ -151,7 +151,42 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
             "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
             "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],
             "top_pros": sorted((fin(k, v, name=(pros.get(k) or {}).get("name", "Unknown")) for k, v in by_pro.items()), key=lambda r: -r["pro_share"])[:15],
-            "gst": await gst_position(db), "declared": await declared_split()}
+            "gst": await gst_position(db), "declared": await declared_split(),
+            "discount_spend": await discount_spend(db, totals, rows, disc_by_order, orders, start, end)}
+
+
+async def discount_spend(db, totals: dict, rows: list, disc_by_order: dict, orders: dict, start, end) -> dict:
+    """What TezHelp is spending to win customers: coupon discounts on delivered orders (by code), credits it handed out (late, referral, goodwill),
+    and the discounts already promised on orders still in progress, which will land on the books when they are delivered."""
+    by_code: dict = defaultdict(lambda: {"orders": 0, "spent": 0, "sales": 0})
+    for e in rows:
+        if not e["credit"]:
+            continue
+        d = disc_by_order.get(e["ref"], 0)
+        if d:
+            b = by_code[(orders.get(e["ref"]) or {}).get("coupon") or "Other"]
+            b["orders"] += 1
+            b["spent"] += d
+            b["sales"] += e["credit"]
+    q: dict = {"account": "marketing", "kind": {"$in": ["late_credit", "referral", "goodwill"]}}
+    if start is not None:
+        q["at"] = {"$gte": iso(start), "$lt": iso(end)}
+    cred: dict = defaultdict(int)
+    async for e in db.ld_ledger.find(q, {"_id": 0, "kind": 1, "debit": 1, "credit": 1}):
+        cred[e["kind"]] += e["debit"] - e["credit"]
+    pending, pending_n = 0, 0
+    async for o in db.ld_orders.find({"status": {"$in": list(ACTIVE_STATUSES)}, "quote.discount": {"$gt": 0}}, {"_id": 0, "quote.discount": 1}):
+        pending += o["quote"]["discount"]
+        pending_n += 1
+    billed, n = totals["billed"], totals["orders"]
+    total = totals["discounts"] + totals["credits_given"]
+    return {"discounts": totals["discounts"], "credits": totals["credits_given"], "total": total,
+            "pct_of_sales": round(totals["discounts"] * 100 / billed, 1) if billed else 0, "total_pct_of_sales": round(total * 100 / billed, 1) if billed else 0,
+            "per_order": totals["discounts"] // n if n else 0, "orders_with_discount": len(disc_by_order), "orders": n,
+            "of_commission_pct": round(totals["discounts"] * 100 / totals["tezhelp_commission"], 1) if totals["tezhelp_commission"] else 0,
+            "by_coupon": sorted(({"code": k, **v, "pct_of_sales": round(v["spent"] * 100 / v["sales"], 1) if v["sales"] else 0} for k, v in by_code.items()), key=lambda r: -r["spent"]),
+            "credit_kinds": {"late": cred.get("late_credit", 0), "referral": cred.get("referral", 0), "goodwill": cred.get("goodwill", 0)},
+            "committed": pending, "committed_orders": pending_n}
 
 
 async def declared_split() -> list:
