@@ -45,7 +45,7 @@ async def overview(admin: dict = Depends(admin_only)):
     revenue = 0
     async for e in db.ld_ledger.find({"account": "revenue", "kind": "delivery", "at": {"$gte": day0}}, {"_id": 0, "credit": 1}):
         revenue += e["credit"]
-    return {"kpis": {"orders_today": orders_today, "active": len(active), "unassigned": sum(1 for o in active if o["status"] == "booked"), "delivered_today": deliv, "late_risk": sum(1 for o in active if o["late_risk"]),
+    return {"kpis": {"orders_today": orders_today, "active": len(active), "unassigned": sum(1 for o in active if o["status"] == "booked" and parse(o["pickup_at"]) - t <= timedelta(hours=24)), "scheduled": sum(1 for o in active if o["status"] == "booked" and parse(o["pickup_at"]) - t > timedelta(hours=24)), "delivered_today": deliv, "late_risk": sum(1 for o in active if o["late_risk"]),
                      "pros_online": await db.ld_pros.count_documents({"status": "active", "online": True}), "pros_pending": await db.ld_pros.count_documents({"status": "applied"}),
                      "open_claims": await db.ld_claims.count_documents({"status": "open"}), "revenue_today": revenue}, "alerts": alerts, "orders": active}
 

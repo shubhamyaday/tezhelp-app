@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { api } from "@/src/api";
@@ -226,16 +226,39 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>
         {slots.data && !slots.data.length ? <Card tone="sage"><T>{speed === "express" ? t("Express booking closed for today (11 am cut-off). Try next-day.") : t("No pickup slots left right now.")}</T></Card> : null}
-        {Object.entries((slots.data || []).reduce((g: Record<string, any[]>, x: any) => { (g[x.date] = g[x.date] || []).push(x); return g; }, {})).map(([date, list]: [string, any[]]) => (
-          <View key={date} style={{ gap: space.sm }}>
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
-              <T weight="extrabold">{list[0].label.split(" ")[0] === "Today" ? t("Today") : t("Tomorrow")}</T>
-              <T v="caption" color={colors.muted}>{new Date(date + "T12:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</T>
+        {(() => {
+          const byDate: Record<string, any[]> = {};
+          for (const x of slots.data || []) (byDate[x.date] = byDate[x.date] || []).push(x);
+          const dates = Object.keys(byDate).sort();
+          if (!dates.length) return null;
+          const day = slot && byDate[slot.date] ? slot.date : dates[0];
+          const word = (d: string, i: number) => { const g = Math.round((new Date(d + "T12:00:00").getTime() - new Date(dates[0] + "T12:00:00").getTime()) / 86400000); return g === 0 && byDate[d][0].label.startsWith("Today") ? t("Today") : byDate[d][0].label.startsWith("Tomorrow") ? t("Tomorrow") : new Date(d + "T12:00:00").toLocaleDateString("en-IN", { weekday: "short" }); };
+          const list = byDate[day];
+          return (
+            <View style={{ gap: space.sm }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: 2 }} testID="date-strip">
+                {dates.map((d, i) => {
+                  const on = d === day, dt = new Date(d + "T12:00:00");
+                  return (
+                    <Pressable key={d} testID={`date-${d}`} accessibilityRole="button" onPress={() => setSlot(byDate[d].find((x) => slot && x.start === slot.start) || byDate[d][0])}
+                      style={{ minWidth: 72, alignItems: "center", paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.lg, borderWidth: 1.5, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandPrimary : colors.surface }}>
+                      <T v="caption" weight="bold" color={on ? "#fff" : colors.muted}>{word(d, i)}</T>
+                      <T weight="extrabold" color={on ? "#fff" : undefined} style={{ fontSize: 20, lineHeight: 24 }}>{dt.getDate()}</T>
+                      <T v="caption" color={on ? "#fff" : colors.muted}>{dt.toLocaleDateString("en-IN", { month: "short" })}</T>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
+                <T weight="extrabold">{word(day, 0)}</T>
+                <T v="caption" color={colors.muted}>{new Date(day + "T12:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</T>
+              </View>
+              <OptionGrid cols={2} value={slot ? slot.date + slot.start : null} onSelect={(k) => setSlot(list.find((x) => x.date + x.start === k))}
+                items={list.map((x) => { const h = parseInt(x.start, 10); return { key: x.date + x.start, label: `${x.start} – ${x.end}`, sub: h < 12 ? t("Morning") : h < 16 ? t("Afternoon") : t("Evening"), testID: `slot-${x.date}-${x.start}` }; })} />
+              {dates.length > 2 ? <T v="caption" color={colors.muted}>{t("You can book up to 15 days ahead. A Pro is lined up closer to your pickup day.")}</T> : null}
             </View>
-            <OptionGrid cols={2} value={slot ? slot.date + slot.start : null} onSelect={(k) => setSlot(list.find((x) => x.date + x.start === k))}
-              items={list.map((x) => { const h = parseInt(x.start, 10); return { key: x.date + x.start, label: `${x.start} – ${x.end}`, sub: h < 12 ? t("Morning") : h < 16 ? t("Afternoon") : t("Evening"), testID: `slot-${x.date}-${x.start}` }; })} />
-          </View>
-        ))}
+          );
+        })()}
       </View>
       <Card tone="sage" style={{ gap: 6 }}>
         <Row2 k={t("Estimated price")} v={quote ? rupees(quote.payable) : "…"} bold />

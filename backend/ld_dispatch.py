@@ -98,6 +98,8 @@ async def advance(order_id: str, at=None) -> dict:
     o = await _load(order_id)
     if not o or o["status"] != "booked":
         return {"action": "none"}
+    if not o.get("dispatch") and parse(o["pickup_at"]) - at > timedelta(hours=cfg.get("dispatch_lead_hours", 24)):
+        return {"action": "scheduled"}              # booked well ahead: Pros see it only shortly before pickup, so nobody takes a job weeks away and no alert fires early
     d = o.get("dispatch") or {"round": 0, "started": iso(at), "offered": [], "round_at": None}
     if d["round"] and d.get("round_at") and at < parse(d["round_at"]):
         # still waiting for this round; maybe alert ops

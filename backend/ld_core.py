@@ -69,6 +69,8 @@ DEFAULT_CONFIG = {
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},
     "cutoff": {"next_day": "20:00", "express": "11:00"},          # next_day: last time to book a next-morning slot; express: last time to book same-day
+    "advance_days": 15,                                          # how many days ahead a customer can book a pickup (today + this many)
+    "dispatch_lead_hours": 24,                                   # an order booked further ahead than this is held, then offered to Pros this long before pickup
     "min_lead_minutes": {"next_day": 60, "express": 30},
     "deliver_by": {"next_day": "20:00", "express": "21:00"},      # next_day: the day after pickup; express: the pickup day
     "offer_minutes": {"next_day": 15, "express": 5}, "alert_minutes": {"next_day": 45, "express": 15},
@@ -265,23 +267,23 @@ def slots_for(cfg: dict, speed: str, at: Optional[datetime] = None) -> list:
     out = []
     lead = timedelta(minutes=cfg["min_lead_minutes"][speed])
     cutoff = cfg["cutoff"][speed]
-    if speed == "express":
-        if at >= at_ist(at.date(), cutoff):
-            return []
-        days = [at.date()]
-    else:
-        days = [at.date(), at.date() + timedelta(days=1)]
+    ahead = max(1, int(cfg.get("advance_days", 15)))
+    days = [at.date() + timedelta(days=n) for n in range(ahead + 1)]
+    if speed == "express" and at >= at_ist(at.date(), cutoff):
+        days = days[1:]                                 # today's express cut-off has passed; later days are open
     for d in days:
         for s, e in cfg["slots"][speed]:
             start = at_ist(d, s)
             if start - at < lead:
                 continue
             morning = int(s.split(":")[0]) < 12
-            if speed == "next_day" and d > at.date() and morning and at >= at_ist(at.date(), cutoff):
+            if speed == "next_day" and d == at.date() + timedelta(days=1) and morning and at >= at_ist(at.date(), cutoff):
                 continue                                # after 8pm the next-morning slots are closed
-            if speed == "next_day" and d > at.date() and not morning and at >= at_ist(at.date(), "23:00"):
+            if speed == "next_day" and d == at.date() + timedelta(days=1) and not morning and at >= at_ist(at.date(), "23:00"):
                 continue
-            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{'Today' if d == at.date() else 'Tomorrow'} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d))})
+            gap = (d - at.date()).days
+            name = "Today" if gap == 0 else "Tomorrow" if gap == 1 else d.strftime("%a %-d %b")
+            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d))})
     return out
 
 

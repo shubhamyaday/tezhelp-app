@@ -104,12 +104,18 @@ def test_prices_and_rounding():
 
 def test_slots_and_cutoffs():
     at = lambda h, m=0: datetime(2026, 12, 11, h, m, tzinfo=C.IST)
-    assert {s["date"] for s in C.slots_for(CFG, "next_day", at(18))} == {"2026-12-11", "2026-12-12"}
+    days = sorted({s["date"] for s in C.slots_for(CFG, "next_day", at(18))})
+    assert days[:2] == ["2026-12-11", "2026-12-12"] and days[-1] == "2026-12-26" and len(days) == 16        # today + 15 days ahead
     after = C.slots_for(CFG, "next_day", at(20, 30))
-    assert all(int(s["start"][:2]) >= 17 and s["date"] == "2026-12-12" for s in after)            # next-morning slots closed after 8pm
-    assert C.slots_for(CFG, "express", at(11, 5)) == []                                           # express cut-off 11am
+    assert all(int(s["start"][:2]) >= 17 for s in after if s["date"] == "2026-12-12")             # next-morning slots closed after 8pm
+    assert any(s["date"] == "2026-12-13" and s["start"] == "07:00" for s in after)                # ...but later mornings are open
+    assert C.slots_for(CFG, "express", at(11, 5))[0]["date"] == "2026-12-12"                      # express cut-off 11am: today is closed, tomorrow on is open
     ex = C.slots_for(CFG, "express", at(6, 0))
-    assert [s["start"] for s in ex] == ["07:00", "09:00"][-len(ex):] and all(s["date"] == "2026-12-11" for s in ex)
+    assert [s["start"] for s in ex if s["date"] == "2026-12-11"] == ["07:00", "09:00"][-len([s for s in ex if s["date"] == "2026-12-11"]):] and max(s["date"] for s in ex) == "2026-12-26"
+    labels = {s["date"]: s["label"] for s in C.slots_for(CFG, "next_day", at(18))}
+    assert labels["2026-12-11"].startswith("Today") and labels["2026-12-12"].startswith("Tomorrow") and labels["2026-12-20"].startswith("Sun 20 Dec")
+    short = dict(CFG, advance_days=3)
+    assert max(s["date"] for s in C.slots_for(short, "next_day", at(18))) == "2026-12-14"
     s = C.slots_for(CFG, "next_day", at(18))[0]
     assert s["deliver_by"].startswith("2026-12-11T14:30") or s["deliver_by"].startswith("2026-12-12")      # next-day delivery is 8pm the day after pickup
 
@@ -1303,5 +1309,24 @@ def test_revenue_breakup_ties_out_and_gst_payments_reduce_what_is_due():
         assert rev["gst"]["to_pay"] == due - 1000 and rev["totals"]["gst_paid"] == 1000 and rev["gst"]["payments"][0]["note"] == "Nov return"
         assert rev["totals"]["gst_collected"] == due and rev["gst"]["months"][0]["paid"] == 1000   # collected stays as billed; paid is shown beside it
         assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_an_order_booked_two_weeks_ahead_is_held_then_offered_a_day_before_pickup():
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        await fund(cust, 500000)
+        far = max(C.slots_for(CFG, "next_day", NOW), key=lambda x: (x["date"], x["start"]))
+        o = await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=far["date"], slot_start=far["start"]), req(), cust)
+        assert o["status"] == "booked" and o["slot"]["date"] == far["date"]
+        assert await d.ld_offers.count_documents({"order_id": o["id"]}) == 0                    # nobody is offered a job two weeks away
+        assert (await C._db().ld_alerts.count_documents({"kind": "unaccepted"})) == 0
+        assert (await D.advance(o["id"]))["action"] == "scheduled"
+        # within a day of pickup it is offered like any other order
+        near = C.parse((await d.ld_orders.find_one({"id": o["id"]}))["pickup_at"]) - timedelta(hours=20)
+        assert (await D.advance(o["id"], near))["action"] == "round"
+        assert await d.ld_offers.count_documents({"order_id": o["id"]}) >= 1
     import asyncio
     asyncio.run(go())
