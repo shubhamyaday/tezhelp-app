@@ -1482,3 +1482,73 @@ def test_admin_can_switch_pickup_slots_off_and_customers_see_them_unavailable():
         assert all(s["available"] for s in C.slots_for(await C.get_config(), "next_day", NOW))
     import asyncio
     asyncio.run(go())
+
+
+def test_cancellation_rules_fee_and_refund():
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        # default: free, everything back to the wallet
+        o = await book(cust, kg=5000)
+        paid = o["paid"]
+        before = await C.wallet_balance(cust["id"])
+        assert o["can_cancel"] and o["cancel_fee"] == 0
+        r = await O.cancel(o["id"], cust)
+        assert r["status"] == "cancelled" and await C.wallet_balance(cust["id"]) == before + paid
+        # a fee applies when the pickup is closer than the free window
+        await AD.put_cfg(AD.ConfigIn(cancel={"until": "assigned", "free_hours": 48, "fee": 5000}), ADMIN)
+        o2 = await book(cust, kg=5000)
+        assert o2["can_cancel"] and o2["cancel_fee"] == 5000 and o2["free_cancel_until"]
+        w = await C.wallet_balance(cust["id"])
+        await O.cancel(o2["id"], cust)
+        assert await C.wallet_balance(cust["id"]) == w + o2["paid"] - 5000
+        assert await C.balance("cancel_fee_revenue") == -5000 or await C.balance("cancel_fee_revenue") == 5000
+        assert (await C.trial_balance())["balanced"]
+        t = (await R.revenue(30, ADMIN))["totals"]
+        assert t["cancel_fees"] == 5000 and t["tezhelp_kept"] >= 5000 and t["sale"] == t["order_value"] - t["discounts"]
+        # "until booked": once a Pro has accepted, the customer cannot cancel on their own
+        await AD.put_cfg(AD.ConfigIn(cancel={"until": "booked", "free_hours": 0, "fee": 0}), ADMIN)
+        o3 = await book(cust, kg=5000)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        with pytest.raises(HTTPException):
+            await O.cancel(o3["id"], cust)
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(cancel={"until": "never"}), ADMIN)
+    import asyncio
+    asyncio.run(go())
+
+
+def test_customer_can_reschedule_within_the_rules():
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        await fund(cust, 500000)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]]
+        far = [x for x in sl if x["date"] != sl[0]["date"]][0]                                           # a pickup more than 2 hours away
+        o = await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=far["date"], slot_start=far["start"]), req(), cust)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        cur = (await d.ld_orders.find_one({"id": o["id"]}))["slot"]
+        later = [x for x in sl if x["date"] != sl[0]["date"]]                                             # all more than 2 hours away
+        new = next(s for s in later if (s["date"], s["start"]) != (cur["date"], cur["start"]))
+        r = await O.reschedule(o["id"], O.RescheduleIn(slot_date=new["date"], slot_start=new["start"]), req(), cust)
+        assert r["slot"]["start"] == new["start"] and r["status"] == "booked" and r["pro"] is None          # the Pro was released
+        assert r["reschedules_left"] == 1 and r["can_reschedule"]
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["reschedules"] == 1
+        with pytest.raises(HTTPException):                                                                    # same time again
+            await O.reschedule(o["id"], O.RescheduleIn(slot_date=new["date"], slot_start=new["start"]), req(), cust)
+        other = next(s for s in later if (s["date"], s["start"]) not in ((cur["date"], cur["start"]), (new["date"], new["start"])))
+        await O.reschedule(o["id"], O.RescheduleIn(slot_date=other["date"], slot_start=other["start"]), req(), cust)
+        with pytest.raises(HTTPException) as e:                                                              # used both reschedules
+            await O.reschedule(o["id"], O.RescheduleIn(slot_date=cur["date"], slot_start=cur["start"]), req(), cust)
+        assert "most times" in e.value.detail
+        await AD.put_cfg(AD.ConfigIn(reschedule={"enabled": False, "max_times": 2, "min_hours": 2}), ADMIN)
+        o2 = await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=far["date"], slot_start=far["start"]), req(), cust)
+        assert not o2["can_reschedule"]
+        await AD.put_cfg(AD.ConfigIn(advance_days=30, dispatch_lead_hours=12, cutoff={"next_day": "22:30"}), ADMIN)
+        c2 = await C.get_config()
+        assert (c2["advance_days"], c2["dispatch_lead_hours"], c2["cutoff"]["next_day"], c2["cutoff"]["express"]) == (30, 12, "22:30", "11:00")
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(cutoff={"next_day": "25:99"}), ADMIN)
+    import asyncio
+    asyncio.run(go())

@@ -281,7 +281,9 @@ async def order_view(o: dict, customer: bool = False) -> dict:
     ev = [{"at": e["at"], "to": e.get("to"), "kind": e.get("kind", ""), "note": e.get("note", ""), "by": e.get("actor_name", "")} async for e in db.ld_order_events.find({"order_id": o["id"]}, {"_id": 0}).sort("at", 1)]
     cfg = await get_config()
     out = _clean(o)
-    out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), can_cancel=o["status"] in ("booked", "assigned"), masked_number=cfg["masked_number"])
+    out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), masked_number=cfg["masked_number"])
+    cp, rp = cancel_policy(cfg, o), reschedule_policy(cfg, o)
+    out.update(can_cancel=cp["allowed"], cancel_fee=cp["fee"], free_cancel_until=cp["free_until"], cancel_fee_rule=int((cfg.get("cancel") or {}).get("fee") or 0), can_reschedule=rp["allowed"], reschedules_left=rp["left"], reschedule_why=rp["why"])
     if customer:
         out.pop("pro_earning", None)
         out["otp"] = o.get("otp") if o["status"] in ("out_for_delivery", "ready") else None
@@ -315,10 +317,50 @@ async def one(oid: str, user: dict = Depends(customer_only)):
 @orders_router.post("/orders/{oid}/cancel")
 async def cancel(oid: str, user: dict = Depends(customer_only)):
     o = await _mine(oid, user)
-    if o["status"] not in ("booked", "assigned"):
-        raise HTTPException(409, "This order has been picked up, so it can't be cancelled here. Contact support.")
-    await cancel_order(o, user, "Cancelled by customer")
+    cp = cancel_policy(await get_config(), o)
+    if not cp["allowed"]:
+        raise HTTPException(409, "This order can't be cancelled here any more. Contact support.")
+    await cancel_order(o, user, "Cancelled by customer" + (f", cancellation fee Rs {cp['fee'] / 100:g}" if cp["fee"] else ""), fee=cp["fee"])
     return await order_view(await C._db().ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
+
+
+class RescheduleIn(BaseModel):
+    slot_date: str
+    slot_start: str
+
+
+@orders_router.post("/orders/{oid}/reschedule")
+async def reschedule(oid: str, body: RescheduleIn, request: Request, user: dict = Depends(customer_only)):
+    """Move the pickup to another open slot. An assigned Pro is released and the order is offered again for the new time."""
+    rate_limit(request, f"ld_resched:{user['id']}", 20, 3600)
+    db = C._db()
+    o = await _mine(oid, user)
+    cfg = await get_config()
+    rp = reschedule_policy(cfg, o)
+    if not rp["allowed"]:
+        raise HTTPException(409, rp["why"])
+    slot = next((s for s in slots_for(cfg, o["speed"]) if s["date"] == body.slot_date and s["start"] == body.slot_start), None)
+    if not slot or not slot.get("available", True):
+        raise HTTPException(400, "That pickup time is not available. Pick another.")
+    if slot["date"] == (o.get("slot") or {}).get("date") and slot["start"] == (o.get("slot") or {}).get("start"):
+        raise HTTPException(400, "That is already your pickup time")
+    start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
+    sets = {"slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"], "late_risk": False, "updated_at": iso(now())}
+    released = o["status"] == "assigned"
+    if released:
+        sets.update(status="booked", pro_id=None, pro_earning=0, dispatch=None)
+    await db.ld_orders.update_one({"id": oid}, {"$set": sets, "$inc": {"reschedules": 1}})
+    await db.ld_offers.update_many({"order_id": oid, "status": "pending"}, {"$set": {"status": "expired"}})
+    old = (o.get("slot") or {}).get("label", "")
+    await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": o["status"], "to": "booked" if released else o["status"], "kind": "reschedule", "actor_role": "customer", "actor_id": user["id"], "actor_name": user["name"], "note": f"Pickup moved from {old} to {slot['label']}"})
+    if released and o.get("pro_id"):
+        p = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
+        if p:
+            await notify(p["user_id"], "booking_update", "Pickup time changed", f"{o['no']}: the customer moved the pickup. The job was released.", "/pro", must_see=True)
+    await notify(user["id"], "booking_update", "Pickup time changed", f"{o['no']}: pickup is now {slot['label']}.", f"/orders/{oid}")
+    M.fire(f"Pickup rescheduled {o['no']}", f"{user['name']} ({user['mobile']}) moved {o['no']} from {old} to {slot['label']}." + (" The Pro was released and the order is open again." if released else ""))
+    await D.advance(oid)
+    return await order_view(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
 
 
 async def redeem_coupon(cfg: dict, q: dict, oid: str, user: dict) -> str:
@@ -336,11 +378,12 @@ async def redeem_coupon(cfg: dict, q: dict, oid: str, user: dict) -> str:
     return use["id"]
 
 
-async def cancel_order(o: dict, actor: dict, note: str):
+async def cancel_order(o: dict, actor: dict, note: str, fee: int = 0):
     db = C._db()
     await db.ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"status": "released", "released_at": iso(now())}})
-    if o.get("paid"):          # everything the customer paid for this order goes back into their wallet
-        await post("cancel_refund", o["id"], [(f"order_paid:{o['id']}", o["paid"], 0), (f"cust_credit:{o['customer_id']}", 0, o["paid"])])
+    if o.get("paid"):          # what the customer paid goes back into their wallet, less any cancellation fee the rules charge (never more than was paid)
+        fee = max(0, min(int(fee), int(o["paid"])))
+        await post("cancel_refund", o["id"], [(f"order_paid:{o['id']}", o["paid"], 0), (f"cust_credit:{o['customer_id']}", 0, o["paid"] - fee), ("cancel_fee_revenue", 0, fee)])
     await db.ld_offers.update_many({"order_id": o["id"], "status": "pending"}, {"$set": {"status": "cancelled"}})
     await move(o, "cancelled", actor, note, {"paid": 0, "balance_due": 0})
     if o.get("pro_id"):

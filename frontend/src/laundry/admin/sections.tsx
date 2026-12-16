@@ -530,7 +530,6 @@ export function PricesSection({ tick }: { tick: number }) {
       }))}
       {edit ? <View style={{ flexDirection: "row", gap: space.md }}><View style={{ flex: 1 }}><Button testID="save-prices" title="Save prices" onPress={save} /></View><Button variant="outline" title="Discard" onPress={() => setEdit(null)} /></View> : null}
       <TaxFeesCard data={data} reload={reload} />
-      <SlotsCard tick={tick} />
       <CouponsSection tick={tick} />
     </View>
   );
@@ -567,39 +566,6 @@ function TaxFeesCard({ data, reload }: { data: any; reload: () => void }) {
       <Input label="TezHelp GSTIN (shown on invoices)" value={gi} onChangeText={(v) => setGstin(v.toUpperCase())} autoCapitalize="characters" placeholder="09ABCDE1234F1Z5" testID="gstin" />
       {dirty ? <Button testID="save-tax-fees" title="Save taxes and fees" onPress={save} /> : null}
     </Card>
-  );
-}
-
-/** Switch pickup slots on or off. A slot that is off still shows to customers, greyed out as "Not available", and cannot be booked. */
-function SlotsCard({ tick }: { tick: number }) {
-  const { colors } = useTheme();
-  const cfg = usePoll<any>("/laundry/admin/config", [tick], 600);
-  const [busy, setBusy] = useState("");
-  if (!cfg.data) return null;
-  const off: Record<string, string[]> = cfg.data.slots_off || { next_day: [], express: [] };
-  const toggle = async (speed: string, start: string) => {
-    const cur = off[speed] || [];
-    const next = { ...off, [speed]: cur.includes(start) ? cur.filter((x) => x !== start) : [...cur, start] };
-    setBusy(speed + start);
-    try { await post("/config", { slots_off: next }, "PUT"); toast(cur.includes(start) ? "Slot switched on" : "Slot switched off"); cfg.reload(); } catch (e: any) { toast(e.message, "error"); }
-    setBusy("");
-  };
-  return (
-    <View style={{ gap: space.md }} testID="slots-card">
-      <T v="h2">Pickup slots</T>
-      <T color={colors.muted}>Switch a slot off when you cannot cover it, for example when too few Pros are free. It stays visible to customers, greyed out as "Not available", and nobody can book it. It applies to every day until you switch it back on.</T>
-      {Object.entries(cfg.data.slots as Record<string, string[][]>).map(([speed, list]) => (
-        <Card key={speed} style={{ gap: space.sm }}>
-          <T weight="bold">{(SPEED as any)[speed] || speed}</T>
-          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-            {list.map(([s, e]) => {
-              const on = !(off[speed] || []).includes(s);
-              return <Chip key={s} testID={`slot-${speed}-${s}`} label={`${s} – ${e}  ${on ? "ON" : "OFF"}`} selected={on} onPress={() => (busy ? undefined : toggle(speed, s))} />;
-            })}
-          </View>
-        </Card>
-      ))}
-    </View>
   );
 }
 

@@ -639,6 +639,13 @@ class ConfigIn(BaseModel):
     gst: Optional[dict] = None
     trust_fee: Optional[dict] = None
     slots_off: Optional[dict] = None
+    cancel: Optional[dict] = None
+    reschedule: Optional[dict] = None
+    advance_days: Optional[int] = None
+    dispatch_lead_hours: Optional[int] = None
+    problem_window_hours: Optional[int] = None
+    claim_order_cap: Optional[int] = None
+    claim_item_multiple: Optional[int] = None
 
 
 def _clean_coupon(c: dict, seen: set) -> dict:
@@ -728,9 +735,37 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
             valid = {s for s, _ in cfg0["slots"][sp]}
             off[sp] = [s for s in (sets["slots_off"].get(sp) or []) if s in valid]
         sets["slots_off"] = off
+    def rng(k, lo, hi, what):
+        if k in sets and not lo <= int(sets[k]) <= hi:
+            raise HTTPException(400, f"{what} must be between {lo} and {hi}")
+    rng("advance_days", 1, 60, "Days ahead"), rng("dispatch_lead_hours", 1, 168, "Hours before pickup that Pros see an order"), rng("problem_window_hours", 1, 720, "Problem report window (hours)")
+    rng("claim_order_cap", 0, 5_000_000, "Claim cap per order"), rng("claim_item_multiple", 1, 100, "Claim item multiple")
+    if "cutoff" in sets:
+        cur = (await get_config())["cutoff"]
+        for sp in SPEEDS:
+            t = str((sets["cutoff"] or {}).get(sp) or cur[sp])
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+                raise HTTPException(400, "Cut-off times look like 23:55")
+            cur[sp] = t
+        sets["cutoff"] = cur
+    if "cancel" in sets:
+        c = sets["cancel"]
+        until = c.get("until", "assigned")
+        if until not in ("booked", "assigned"):
+            raise HTTPException(400, "Cancelling is allowed until the order is booked or until a Pro is assigned")
+        fh, fee = float(c.get("free_hours") or 0), int(c.get("fee") or 0)
+        if not 0 <= fh <= 72 or not 0 <= fee <= 100000:
+            raise HTTPException(400, "Free cancellation hours are 0 to 72 and the fee is up to Rs 1,000")
+        sets["cancel"] = {"until": until, "free_hours": fh, "fee": fee}
+    if "reschedule" in sets:
+        r = sets["reschedule"]
+        mt, mh = int(r.get("max_times") or 0), float(r.get("min_hours") or 0)
+        if not 0 <= mt <= 10 or not 0 <= mh <= 72:
+            raise HTTPException(400, "Reschedules are 0 to 10 times, closing 0 to 72 hours before pickup")
+        sets["reschedule"] = {"enabled": bool(r.get("enabled", True)), "max_times": mt, "min_hours": mh}
     flat = {}
     for k, v in sets.items():
-        if k in ("gst", "trust_fee"):
+        if k in ("gst", "trust_fee", "cancel", "reschedule"):
             for gk, gv in v.items():
                 flat[f"{k}.{gk}"] = gv
         elif k == "prices":

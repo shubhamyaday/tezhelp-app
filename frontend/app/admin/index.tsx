@@ -8,12 +8,13 @@ import { Logo } from "@/src/laundry/kit";
 import { FreshBanner, NotificationsSection, useAdminFeed } from "@/src/laundry/admin/notifications";
 import { PoliciesSection } from "@/src/laundry/admin/policies";
 import { AnalyticsSection, OverviewSection, RevenueSection } from "@/src/laundry/admin/reports";
+import { SettingsSection } from "@/src/laundry/admin/settings";
 import { AreasSection, ClaimsSection, CustomersSection, LiveOps, MoneySection, OrdersSection, PricesSection, ProsSection } from "@/src/laundry/admin/sections";
 import { space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
-const SECTIONS = [["notifications", "Notifications"], ["overview", "Overview"], ["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["revenue", "Revenue"], ["analytics", "Analytics"], ["money", "Money ledger"], ["prices", "Prices & offers"], ["policies", "Policies"]] as const;
+const SECTIONS = [["notifications", "Notifications"], ["overview", "Overview"], ["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["revenue", "Revenue"], ["analytics", "Analytics"], ["money", "Money ledger"], ["prices", "Prices & offers"], ["settings", "Settings"], ["policies", "Policies"]] as const;
 
 /** The TezHelp laundry admin dashboard. */
 export default function Admin() {
@@ -39,6 +40,7 @@ export default function Admin() {
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brandPrimary} onRefresh={() => { setRefreshing(true); setTick((t) => t + 1); setTimeout(() => setRefreshing(false), 600); }} />}>
       {wide ? <T v="h1">{label}</T> : null}
       {section === "notifications" ? <NotificationsSection hook={feed} go={go} /> : null}
+      {section === "settings" ? <SettingsSection tick={tick} /> : null}
       {section === "policies" ? <PoliciesSection tick={tick} /> : null}
       {section === "overview" ? <OverviewSection tick={tick} /> : null}
       {section === "ops" ? <LiveOps tick={tick} open={open} /> : null}

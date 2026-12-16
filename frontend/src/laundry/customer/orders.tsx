@@ -7,6 +7,7 @@ import { useT } from "@/src/i18n";
 import { Row2, TAX_EXPLAINER, TaxRow, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { ChatButton } from "@/src/laundry/chat";
 import { OptionGrid } from "@/src/laundry/kit";
+import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { addMoney } from "@/src/laundry/wallet";
 import { downloadAuthed } from "@/src/admin/download";
 import { radius, space, useTheme } from "@/src/theme";
@@ -33,6 +34,23 @@ export function OrdersTab({ tick, onBook }: { tick: number; onBook: () => void }
         </Card>
       ))}
     </View>
+  );
+}
+
+/** Move the pickup to another open slot. */
+function ReschedSheet({ visible, o, slot, setSlot, onClose, onConfirm, busy }: { visible: boolean; o: any; slot: any; setSlot: (s: any) => void; onClose: () => void; onConfirm: () => void; busy: boolean }) {
+  const { colors } = useTheme();
+  const { t } = useT();
+  const slots = usePoll<any[]>(`/laundry/slots?speed=${o.speed}`, [visible, o.speed], 60);
+  const cur = o.slot;
+  const list = (slots.data || []).filter((s) => !(cur && s.date === cur.date && s.start === cur.start));
+  return (
+    <Sheet visible={visible} onClose={onClose} title={t("Change pickup time")} testID="resched-sheet">
+      <T color={colors.muted}>{t("Now: {when}", { when: cur?.label || "" })}</T>
+      <SlotPicker slots={list} value={slot} onChange={setSlot} />
+      <T v="caption" color={colors.muted}>{o.status === "assigned" ? t("Your Laundry Pro will be released and we will find one for the new time.") : t("You can change the time {n} more times.", { n: o.reschedules_left })}</T>
+      <Button testID="resched-confirm" title={t("Confirm new time")} disabled={!slot || slot.available === false} loading={busy} onPress={onConfirm} />
+    </Sheet>
   );
 }
 
@@ -65,6 +83,8 @@ export function OrderDetail({ id }: { id: string }) {
   const [kind, setKind] = useState("damage");
   const [ptext, setPtext] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resched, setResched] = useState(false);
+  const [newSlot, setNewSlot] = useState<any>(null);
   const [tipCustom, setTipCustom] = useState("");
   if (!o && !error) return <Loading />;
   if (!o) return <ErrorView message={error} onRetry={reload} />;
@@ -193,9 +213,14 @@ export function OrderDetail({ id }: { id: string }) {
         </View>
       ) : null}
 
-      {o.can_cancel ? <Button variant="danger" testID="cancel-order" title={t("Cancel order")} loading={busy} onPress={() => act(() => api(`/laundry/orders/${id}/cancel`, { method: "POST", body: {} }), t("Order cancelled"))} /> : null}
+      {o.can_reschedule ? <Button variant="outline" icon="calendar-days" testID="reschedule-order" title={t("Change pickup time")} onPress={() => { setNewSlot(null); setResched(true); }} /> : null}
+      {!o.can_reschedule && o.reschedule_why && ["booked", "assigned"].includes(o.status) ? <T v="caption" color={colors.muted}>{t(o.reschedule_why)}</T> : null}
+      {o.can_cancel && o.cancel_fee_rule > 0 ? <T v="caption" color={o.cancel_fee ? colors.error : colors.muted} testID="cancel-fee-note">{o.cancel_fee ? t("Cancelling now costs {amt}. The rest goes back to your wallet.", { amt: rupees(o.cancel_fee) }) : t("Free to cancel until {time}. After that a {amt} fee applies.", { time: o.free_cancel_until ? istTime(o.free_cancel_until) : "", amt: rupees(o.cancel_fee_rule) })}</T> : null}
+      {o.can_cancel ? <Button variant="danger" testID="cancel-order" title={o.cancel_fee ? t("Cancel order ({amt} fee)", { amt: rupees(o.cancel_fee) }) : t("Cancel order")} loading={busy} onPress={() => act(() => api(`/laundry/orders/${id}/cancel`, { method: "POST", body: {} }), t("Order cancelled"))} /> : null}
       {!delivered && o.status !== "cancelled" && !o.can_cancel ? <T v="caption" color={colors.muted}>{t("Need help with this order? Call")} {prices.data?.support_phone}</T> : null}
 
+      <ReschedSheet visible={resched} o={o} slot={newSlot} setSlot={setNewSlot} onClose={() => setResched(false)} busy={busy}
+        onConfirm={() => act(async () => { await api(`/laundry/orders/${id}/reschedule`, { body: { slot_date: newSlot.date, slot_start: newSlot.start } }); setResched(false); }, t("Pickup time changed"))} />
       <Sheet visible={problem} onClose={() => setProblem(false)} title={t("What went wrong?")}>
         <OptionGrid cols={2} value={kind} onSelect={setKind} minHeight={52}
           items={[["damage", "Damage", "shirt"], ["missing", "Missing item", "search"], ["stain", "Stain left", "droplet"], ["late", "Late", "clock"], ["redo", "Wash again", "rotate-ccw"]].map(([k, l, ic]) => ({ key: k, label: t(l), icon: ic, testID: `problem-${k}` }))} />

@@ -1,0 +1,202 @@
+import React, { useEffect, useState } from "react";
+import { View } from "react-native";
+
+import { api } from "@/src/api";
+import { SPEED, istTime, rupees, usePoll } from "@/src/laundry/kit";
+import { space, useTheme } from "@/src/theme";
+import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
+
+const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"]];
+const rs = (v: string) => Math.round(Number(v || 0) * 100);
+const inRs = (p: any) => String(Math.round(Number(p || 0)) / 100);
+
+/** Save part of the config. Every change is written to the audit log by the server. */
+async function save(body: any, ok = "Saved") {
+  try { await api("/laundry/admin/config", { method: "PUT", body }); toast(ok); return true; } catch (e: any) { toast(e.message, "error"); return false; }
+}
+
+function Field({ label, value, set, hint, id, unit, wide }: { label: string; value: string; set: (v: string) => void; hint?: string; id: string; unit?: string; wide?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexGrow: 1, flexBasis: wide ? 260 : 150, gap: 2 }}>
+      <Input label={unit ? `${label} (${unit})` : label} value={value} onChangeText={set} keyboardType="numeric" testID={id} />
+      {hint ? <T v="caption" color={colors.muted}>{hint}</T> : null}
+    </View>
+  );
+}
+
+function Rules({ title, rows }: { title: string; rows: [string, string][] }) {
+  const { colors } = useTheme();
+  return (
+    <Card style={{ gap: space.sm }}>
+      <T v="h3">{title}</T>
+      {rows.map(([a, b]) => (
+        <View key={a} style={{ gap: 1 }}><T weight="bold">{a}</T><T color={colors.muted}>{b}</T></View>
+      ))}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------- pickup slots
+function SlotsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const off: Record<string, string[]> = cfg.slots_off || { next_day: [], express: [] };
+  const [busy, setBusy] = useState("");
+  const [f, setF] = useState({ advance: String(cfg.advance_days), lead: String(cfg.dispatch_lead_hours), nd: cfg.cutoff.next_day, ex: cfg.cutoff.express });
+  const toggle = async (speed: string, start: string) => {
+    const cur = off[speed] || [];
+    setBusy(speed + start);
+    if (await save({ slots_off: { ...off, [speed]: cur.includes(start) ? cur.filter((x) => x !== start) : [...cur, start] } }, cur.includes(start) ? "Slot switched on" : "Slot switched off")) reload();
+    setBusy("");
+  };
+  return (
+    <View style={{ gap: space.lg }} testID="slots-card">
+      <T color={colors.muted}>Switch a slot off when you cannot cover it, for example when too few Pros are free. Customers still see it, greyed out as "Not available", and nobody can book it. A switch applies to that time on every day until you switch it back on.</T>
+      {Object.entries(cfg.slots as Record<string, string[][]>).map(([speed, list]) => (
+        <Card key={speed} style={{ gap: space.sm }}>
+          <T v="h3">{(SPEED as any)[speed] || speed}</T>
+          <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+            {list.map(([s, e]) => {
+              const on = !(off[speed] || []).includes(s);
+              return <Chip key={s} testID={`slot-${speed}-${s}`} label={`${s} – ${e}  ${on ? "ON" : "OFF"}`} selected={on} onPress={() => (busy ? undefined : toggle(speed, s))} />;
+            })}
+          </View>
+        </Card>
+      ))}
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Booking window</T>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <Field id="set-advance" label="Book up to" unit="days ahead" value={f.advance} set={(v) => setF({ ...f, advance: v })} hint="Today plus this many days" />
+          <Field id="set-lead" label="Pros see an order" unit="hours before pickup" value={f.lead} set={(v) => setF({ ...f, lead: v })} hint="Orders booked further ahead wait until then" wide />
+        </View>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <View style={{ flexGrow: 1, flexBasis: 200 }}><Input label="Next-day: book tomorrow's pickup until (24 h)" value={f.nd} onChangeText={(v) => setF({ ...f, nd: v })} placeholder="23:55" testID="set-cut-nd" /></View>
+          <View style={{ flexGrow: 1, flexBasis: 200 }}><Input label="Express: book today's pickup until (24 h)" value={f.ex} onChangeText={(v) => setF({ ...f, ex: v })} placeholder="11:00" testID="set-cut-ex" /></View>
+        </View>
+        <Button testID="set-save-window" title="Save booking window" onPress={async () => { if (await save({ advance_days: Number(f.advance), dispatch_lead_hours: Number(f.lead), cutoff: { next_day: f.nd.trim(), express: f.ex.trim() } }, "Booking window saved")) reload(); }} />
+      </Card>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- cancellation
+function CancelTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const c = cfg.cancel;
+  const [until, setUntil] = useState<string>(c.until);
+  const [hours, setHours] = useState(String(c.free_hours));
+  const [fee, setFee] = useState(inRs(c.fee));
+  const feeP = rs(fee);
+  const sentence = `A customer can cancel ${until === "booked" ? "until a Pro accepts the order" : "until the pickup starts"}. ` +
+    (feeP > 0 ? `Cancelling less than ${Number(hours) || 0} hours before pickup costs ${rupees(feeP)}, taken from the refund. Earlier than that it is free.` : "It is free. Everything the customer paid goes back to their wallet.");
+  return (
+    <View style={{ gap: space.lg }}>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">When a customer can cancel</T>
+        <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+          <Chip testID="cancel-until-booked" label="Until a Pro accepts" selected={until === "booked"} onPress={() => setUntil("booked")} />
+          <Chip testID="cancel-until-assigned" label="Until pickup starts" selected={until === "assigned"} onPress={() => setUntil("assigned")} />
+        </View>
+        <T v="h3">Cancellation fee</T>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <Field id="cancel-fee" label="Fee" unit="₹, 0 = none" value={fee} set={setFee} hint="Taken from the refund, never more than was paid" />
+          <Field id="cancel-hours" label="Free until" unit="hours before pickup" value={hours} set={setHours} hint="Closer to pickup than this, the fee applies" wide />
+        </View>
+        <Card tone="sage" style={{ gap: 2 }}><T v="caption" weight="bold" color={colors.muted}>WHAT CUSTOMERS GET</T><T testID="cancel-sentence">{sentence}</T></Card>
+        <Button testID="cancel-save" title="Save cancellation rules" onPress={async () => { if (await save({ cancel: { until, free_hours: Number(hours) || 0, fee: feeP } }, "Cancellation rules saved")) reload(); }} />
+        {feeP > 0 ? <T v="caption" color={colors.muted}>A cancellation fee is not charged GST in the books. Check with your CA before turning this on, and update the refund policy text under Policies so it matches.</T> : null}
+      </Card>
+      <Rules title="What happens when an order is cancelled" rows={[
+        ["Money", "What the customer paid, including the Trust & Safety Fee, goes back to their wallet, less any cancellation fee above. Wallet money can be used on the next order."],
+        ["Coupon", "A coupon used on the order is given back, so it counts as unused."],
+        ["Pro", "An assigned Pro is told the job is cancelled. Any open job offers are withdrawn."],
+        ["After pickup", "The customer cannot cancel in the app. They contact support, and you can cancel or refund from the order in Orders & dispatch. Admin cancellations never charge a fee."],
+      ]} />
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- reschedule
+function RescheduleTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const r = cfg.reschedule;
+  const [on, setOn] = useState<boolean>(r.enabled);
+  const [times, setTimes] = useState(String(r.max_times));
+  const [hours, setHours] = useState(String(r.min_hours));
+  return (
+    <View style={{ gap: space.lg }}>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Customers changing their pickup time</T>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <Chip testID="resched-on" label="Allowed" selected={on} onPress={() => setOn(true)} />
+          <Chip testID="resched-off" label="Not allowed" selected={!on} onPress={() => setOn(false)} />
+        </View>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <Field id="resched-times" label="Up to" unit="times per order" value={times} set={setTimes} />
+          <Field id="resched-hours" label="Allowed until" unit="hours before pickup" value={hours} set={setHours} hint="Closer to pickup than this, the time cannot change" wide />
+        </View>
+        <Card tone="sage" style={{ gap: 2 }}>
+          <T v="caption" weight="bold" color={colors.muted}>WHAT CUSTOMERS GET</T>
+          <T>{on ? `A "Change pickup time" button on their order, up to ${Number(times) || 0} times, until ${Number(hours) || 0} hours before pickup.` : "No change button. They would need to cancel and book again."}</T>
+        </Card>
+        <Button testID="resched-save" title="Save reschedule rules" onPress={async () => { if (await save({ reschedule: { enabled: on, max_times: Number(times) || 0, min_hours: Number(hours) || 0 } }, "Reschedule rules saved")) reload(); }} />
+      </Card>
+      <Rules title="What happens when a pickup is rescheduled" rows={[
+        ["New time", "The customer can only pick an open slot, the same ones they see when booking. Slots you switched off cannot be chosen."],
+        ["Pro", "If a Pro had already accepted, the job is released, they are told, and the order is offered again for the new time."],
+        ["Price", "Nothing changes in the price or payment. Delivery moves with the new pickup."],
+        ["Alert", "You get an email each time a customer reschedules, and it shows in the order history."],
+      ]} />
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- refunds and claims
+function RefundsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const [f, setF] = useState({ window: String(cfg.problem_window_hours), cap: inRs(cfg.claim_order_cap), mult: String(cfg.claim_item_multiple), late: inRs(cfg.late_credit), ref: inRs(cfg.referral_credit) });
+  return (
+    <View style={{ gap: space.lg }}>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Problems, claims and credits</T>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <Field id="ref-window" label="Customer can report a problem for" unit="hours after delivery" value={f.window} set={(v) => setF({ ...f, window: v })} wide />
+          <Field id="ref-cap" label="Most a claim can pay per order" unit="₹" value={f.cap} set={(v) => setF({ ...f, cap: v })} wide />
+        </View>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <Field id="ref-mult" label="Item claim: up to" unit="× its wash price" value={f.mult} set={(v) => setF({ ...f, mult: v })} hint="Cap for one damaged or lost item" wide />
+          <Field id="ref-late" label="Credit if delivery is late" unit="₹" value={f.late} set={(v) => setF({ ...f, late: v })} />
+          <Field id="ref-referral" label="Referral credit" unit="₹" value={f.ref} set={(v) => setF({ ...f, ref: v })} />
+        </View>
+        <Button testID="ref-save" title="Save" onPress={async () => { if (await save({ problem_window_hours: Number(f.window), claim_order_cap: rs(f.cap), claim_item_multiple: Number(f.mult), late_credit: rs(f.late), referral_credit: rs(f.ref) }, "Saved")) reload(); }} />
+      </Card>
+      <Rules title="How refunds work" rows={[
+        ["Where refunds go", "Always to the customer's TezHelp wallet, never back to the card or UPI. The customer can spend it on the next order."],
+        ["Cancelled before pickup", "Everything paid, less any cancellation fee (see Cancellation)."],
+        ["Delivered late", "An automatic wallet credit, plus the express premium back on late express orders."],
+        ["Damage or loss", "The customer reports it in the app with photos. You review it under Claims, and an upheld claim is paid within the cap above."],
+        ["Anything else", "Give a credit or a refund from the order in Orders & dispatch. Both go to the wallet and are written to the money ledger and audit log."],
+      ]} />
+    </View>
+  );
+}
+
+/** One place for the rules of the app: pickup slots, cancelling, rescheduling and refunds. */
+export function SettingsSection({ tick }: { tick: number }) {
+  const [tab, setTab] = useState("slots");
+  const { data, error, reload } = usePoll<any>("/laundry/admin/config", [tick], 600);
+  const [ver, setVer] = useState(0);
+  useEffect(() => { setVer((v) => v + 1); }, [data]);
+  if (!data) return error ? <ErrorView message={error} onRetry={reload} /> : <Loading />;
+  const props = { cfg: data, reload };
+  return (
+    <View style={{ gap: space.lg }}>
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>{TABS.map(([k, l]) => <Chip key={k} label={l} selected={tab === k} onPress={() => setTab(k)} testID={`settings-${k}`} />)}</View>
+      <View key={`${tab}-${ver}`}>
+        {tab === "slots" ? <SlotsTab {...props} /> : null}
+        {tab === "cancel" ? <CancelTab {...props} /> : null}
+        {tab === "reschedule" ? <RescheduleTab {...props} /> : null}
+        {tab === "refunds" ? <RefundsTab {...props} /> : null}
+      </View>
+    </View>
+  );
+}

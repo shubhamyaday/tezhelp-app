@@ -72,6 +72,11 @@ DEFAULT_CONFIG = {
     "slots_off": {"next_day": [], "express": []},                 # pickup slots (by start time) the admin has switched off; customers see them greyed out
     "advance_days": 15,                                          # how many days ahead a customer can book a pickup (today + this many)
     "dispatch_lead_hours": 24,                                   # an order booked further ahead than this is held, then offered to Pros this long before pickup
+    # Cancelling: `until` is the last stage a customer can cancel in on their own ("booked" = before a Pro is assigned, "assigned" = until pickup). A cancellation closer to pickup than
+    # `free_hours` costs `fee` (paise, 0 = never), taken from what is refunded. Everything else goes back to the wallet. After pickup the customer must contact support.
+    "cancel": {"until": "assigned", "free_hours": 0, "fee": 0},
+    # Rescheduling: the customer moves the pickup to another open slot, up to `max_times`, and no later than `min_hours` before the current pickup. An assigned Pro is released and the order is offered again.
+    "reschedule": {"enabled": True, "max_times": 2, "min_hours": 2},
     "min_lead_minutes": {"next_day": 60, "express": 30},
     "deliver_by": {"next_day": "20:00", "express": "21:00"},      # next_day: the day after pickup; express: the pickup day
     "offer_minutes": {"next_day": 15, "express": 5}, "alert_minutes": {"next_day": 45, "express": 15},
@@ -284,6 +289,36 @@ def slots_for(cfg: dict, speed: str, at: Optional[datetime] = None) -> list:
             on = s not in (cfg.get("slots_off") or {}).get(speed, [])
             out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d)), "available": on, "note": "" if on else "Not available right now"})
     return out
+
+
+def cancel_policy(cfg: dict, o: dict, at: Optional[datetime] = None) -> dict:
+    """Can the customer cancel this order now, and what would it cost? {allowed, fee, free_until}"""
+    at = at or now()
+    rule = cfg.get("cancel") or {}
+    stages = ("booked",) if rule.get("until") == "booked" else ("booked", "assigned")
+    if o.get("status") not in stages:
+        return {"allowed": False, "fee": 0, "free_until": None}
+    free_until = parse(o["pickup_at"]) - timedelta(hours=float(rule.get("free_hours") or 0)) if o.get("pickup_at") else None
+    fee = int(rule.get("fee") or 0)
+    late = bool(free_until) and at > free_until
+    return {"allowed": True, "fee": min(fee, int(o.get("paid") or 0)) if (fee and late) else 0, "free_until": iso(free_until) if free_until else None}
+
+
+def reschedule_policy(cfg: dict, o: dict, at: Optional[datetime] = None) -> dict:
+    """Can the customer move this order's pickup now? {allowed, left, why}"""
+    at = at or now()
+    rule = cfg.get("reschedule") or {}
+    left = max(0, int(rule.get("max_times") or 0) - int(o.get("reschedules") or 0))
+    if not rule.get("enabled", True):
+        return {"allowed": False, "left": 0, "why": "Rescheduling is not available right now"}
+    if o.get("status") not in ("booked", "assigned"):
+        return {"allowed": False, "left": left, "why": "This order has already been picked up"}
+    if left <= 0:
+        return {"allowed": False, "left": 0, "why": "This order has already been rescheduled the most times it can be"}
+    hrs = float(rule.get("min_hours") or 0)
+    if parse(o["pickup_at"]) - at < timedelta(hours=hrs):
+        return {"allowed": False, "left": left, "why": f"Pickup is too close to change. Rescheduling closes {hrs:g} hours before pickup"}
+    return {"allowed": True, "left": left, "why": ""}
 
 
 def deliver_by(cfg: dict, speed: str, pickup_day) -> datetime:

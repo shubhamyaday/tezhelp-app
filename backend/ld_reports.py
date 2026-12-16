@@ -65,7 +65,7 @@ async def revenue_totals(start, end) -> dict:
         q["at"] = {"$gte": iso(start), "$lt": iso(end)}
     billed = pro = disc = 0
     credits = refunds = claims = tips = 0
-    cash = gst = fees = gst_billed = gst_paid = 0
+    cash = gst = fees = gst_billed = gst_paid = cancel_fees = 0
     orders = set()
     async for e in db.ld_ledger.find(q, {"_id": 0}):
         k, a, d, c = e["kind"], e["account"], e["debit"], e["credit"]
@@ -77,6 +77,8 @@ async def revenue_totals(start, end) -> dict:
                 gst_billed += c if k == "delivery" else 0
         elif a == "fee_revenue":
             fees += c - d
+        elif a == "cancel_fee_revenue":
+            cancel_fees += c - d
         elif k == "delivery":
             if a == "revenue":
                 billed += c
@@ -96,9 +98,9 @@ async def revenue_totals(start, end) -> dict:
         elif k == "topup" and a == "gateway":
             cash += d
     commission = billed - pro
-    net = commission + fees - disc - credits - refunds - claims
-    kept = commission + fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims
-    return {"order_value": billed + fees, "sale": billed + fees - disc, "customers_paid": billed + fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
+    net = commission + fees + cancel_fees - disc - credits - refunds - claims
+    kept = commission + fees + cancel_fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims
+    return {"order_value": billed + fees + cancel_fees, "sale": billed + fees + cancel_fees - disc, "cancel_fees": cancel_fees, "customers_paid": billed + fees + cancel_fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
             "claims": claims, "tezhelp_net": net, "money_received": cash, "gst_collected": gst, "trust_fees": fees, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
