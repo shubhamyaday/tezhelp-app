@@ -13,6 +13,7 @@ try:
     from backend import ld_core as C
     from backend import ld_dispatch as D
     from backend.ld_orders import cancel_order, clear_due, order_view, _clean
+    from backend.ld_reports import order_money
     from backend.ld_pro import UPI_RE
     from backend.partners import admin_only
     from backend.uploads import get_object, StorageError
@@ -21,6 +22,7 @@ except ModuleNotFoundError:
     import ld_core as C
     import ld_dispatch as D
     from ld_orders import cancel_order, clear_due, order_view, _clean
+    from ld_reports import order_money
     from ld_pro import UPI_RE
     from partners import admin_only
     from uploads import get_object, StorageError
@@ -119,7 +121,27 @@ async def orders(status: str = "", q: str = "", admin: dict = Depends(admin_only
         f["status"] = status
     if q.strip():
         f["$or"] = [{"no": {"$regex": q.strip(), "$options": "i"}}, {"customer_mobile": {"$regex": q.strip()}}]
-    return [_clean(o) async for o in C._db().ld_orders.find(f, {"_id": 0}).sort("created_at", -1).limit(200)]
+    return [{**_clean(o), "money": order_money(o)} async for o in C._db().ld_orders.find(f, {"_id": 0}).sort("created_at", -1).limit(200)]
+
+
+@admin_router.get("/orders-summary")
+async def orders_summary(admin: dict = Depends(admin_only)):
+    """The booking picture at a glance: how many orders are in each stage, and what was booked today."""
+    db = C._db()
+    t = now()
+    day0 = iso(at_ist(ist(t).date(), "00:00"))
+    counts: dict = {}
+    value = 0
+    today = 0
+    async for o in db.ld_orders.find({}, {"_id": 0, "status": 1, "created_at": 1, "quote": 1, "final": 1, "pro_earning": 1, "pickup_at": 1}):
+        counts[o["status"]] = counts.get(o["status"], 0) + 1
+        if o["created_at"] >= day0 and o["status"] != "cancelled":
+            today += 1
+            value += order_money(o)["sale"]
+    waiting = await db.ld_orders.count_documents({"status": "booked", "pickup_at": {"$lte": iso(t + timedelta(hours=24))}})
+    scheduled = await db.ld_orders.count_documents({"status": "booked", "pickup_at": {"$gt": iso(t + timedelta(hours=24))}})
+    return {"counts": counts, "booked_today": today, "sale_today": value, "waiting": waiting, "scheduled": scheduled,
+            "in_progress": sum(counts.get(s, 0) for s in ("assigned", "picked_up", "washing", "ready", "out_for_delivery"))}
 
 
 @admin_router.get("/orders/{oid}")
@@ -130,6 +152,7 @@ async def order(oid: str, admin: dict = Depends(admin_only)):
     v = await order_view(o)
     v["offers"] = [x async for x in C._db().ld_offers.find({"order_id": oid}, {"_id": 0})]
     v["customer_mobile"] = o["customer_mobile"]
+    v["money"] = order_money(o)
     return v
 
 

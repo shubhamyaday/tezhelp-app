@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { BACKEND_URL, loadToken } from "@/src/api";
 
 import { api } from "@/src/api";
+import { MoneyFlow } from "@/src/laundry/admin/reports";
 import { Pill, Row2, SERVICE, SPEED, StatusPill, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Empty, ErrorView, Input, Loading, Sheet, T, toast } from "@/src/ui";
@@ -69,10 +70,25 @@ export function OrdersSection({ tick, focus, clear }: { tick: number; focus: str
   const [sel, setSel] = useState(focus);
   React.useEffect(() => { if (focus) setSel(focus); }, [focus]);
   const { data, error, reload } = usePoll<any[]>(`/laundry/admin/orders?status=${status}&q=${encodeURIComponent(q)}`, [tick, status, q], 10);
+  const sum = usePoll<any>("/laundry/admin/orders-summary", [tick], 10);
+  const c = sum.data?.counts || {};
+  const Tile = ({ label, value, sub, tone, id }: { label: string; value: string; sub?: string; tone?: string; id: string }) => (
+    <Card testID={id} style={{ flexGrow: 1, flexBasis: 140, gap: 2 }}><T v="caption" color={colors.muted}>{label}</T><T style={{ fontSize: 24, lineHeight: 30 }} weight="extrabold" color={tone}>{value}</T>{sub ? <T v="caption" color={colors.muted}>{sub}</T> : null}</Card>
+  );
+  const STAGES: [string, string][] = [["", "All"], ["booked", "Booked"], ["assigned", "Assigned"], ["picked_up", "Picked up"], ["washing", "Washing"], ["ready", "Ready"], ["out_for_delivery", "Out for delivery"], ["delivered", "Delivered"], ["claim_open", "Claim open"], ["cancelled", "Cancelled"]];
+  const total = Object.values(c).reduce((a: number, b: any) => a + Number(b), 0);
   return (
     <View style={{ gap: space.md }}>
+      {sum.data ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }} testID="booking-summary">
+          <Tile id="bk-today" label="Booked today" value={String(sum.data.booked_today)} sub={`${rupees(sum.data.sale_today)} in sales`} />
+          <Tile id="bk-waiting" label="Waiting for a Pro" value={String(sum.data.waiting)} tone={sum.data.waiting ? colors.error : undefined} sub={sum.data.scheduled ? `${sum.data.scheduled} more booked for later` : "Pickup within 24 hours"} />
+          <Tile id="bk-progress" label="In progress" value={String(sum.data.in_progress)} sub="Assigned to picked up to out for delivery" />
+          <Tile id="bk-delivered" label="Delivered" value={String(c.delivered || 0)} sub={`${c.cancelled || 0} cancelled`} />
+        </View>
+      ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        {["", "booked", "assigned", "picked_up", "washing", "ready", "out_for_delivery", "delivered", "closed", "cancelled", "claim_open"].map((s) => <Chip key={s} label={s ? s.replace(/_/g, " ") : "All"} selected={status === s} onPress={() => setStatus(s)} />)}
+        {STAGES.map(([s, l]) => { const n = s ? c[s] || 0 : total; return (s && !n && status !== s) ? null : <Chip key={s} label={`${l} ${n}`} selected={status === s} onPress={() => setStatus(s)} testID={`stage-${s || "all"}`} />; })}
       </View>
       <Input value={q} onChangeText={setQ} placeholder="Search order no. or mobile" testID="order-search" />
       {!data && !error ? <Loading /> : null}
@@ -83,6 +99,7 @@ export function OrdersSection({ tick, focus, clear }: { tick: number; focus: str
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}</T><StatusPill status={o.status} /></View>
           <T color={colors.muted}>{o.customer_name} · {o.customer_mobile} · {o.flat}, {o.address} · {o.pincode}</T>
           <T v="caption" color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {kgText(o.final_grams || o.est_grams)} · {o.slot?.label}</T>
+          {o.money && !o.money.cancelled ? <T v="caption" weight="bold">Sale {rupees(o.money.sale)} · TezHelp {rupees(o.money.tezhelp)} · Pro {rupees(o.money.pro)} · GST {rupees(o.money.gst)}{o.money.discount ? ` · discount ${rupees(o.money.discount)}` : ""}</T> : null}
         </Card>
       ))}
       <OrderSheet id={sel} onClose={() => { setSel(""); clear(); reload(); }} />
@@ -105,11 +122,10 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
         <View style={{ gap: space.md }}>
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><StatusPill status={o.status} /><T color={colors.muted}>{o.customer_name} · {o.customer_mobile}</T></View>
           <Row2 k={`${SERVICE[o.service]} · ${SPEED[o.speed]}`} v={kgText(o.final_grams || o.est_grams)} />
-          <Row2 k="Customer pays" v={rupees((o.final || o.quote).payable)} />
+          {o.money && !o.money.cancelled ? <MoneyFlow m={o.money} title={o.money.final ? "Final bill" : "Estimate until the laundry is weighed"} testID="order-flow" /> : null}
           <Row2 k="Paid so far" v={rupees(o.paid || 0)} />
           {o.balance_due > 0 ? <Row2 k="Customer still owes" v={rupees(o.balance_due)} bold color={colors.warning} /> : null}
           {o.balance_due > 0 ? <Button small variant="secondary" testID="waive-due" title={`Waive ${rupees(o.balance_due)} (TezHelp absorbs it)`} onPress={() => run(() => post(`/orders/${id}/waive-due`, {}), "Extra waived")} /> : null}
-          <Row2 k="Pro earns" v={rupees(o.pro_earning || 0)} />
           <Row2 k="Pro" v={o.pro?.name || "Not assigned"} />
           <Row2 k="Address" v={`${o.flat}, ${o.address} · ${o.pincode}`} />
           {o.maps_url ? <Button small variant="outline" icon="map-pin" title="Open map location" onPress={() => Linking.openURL(o.maps_url)} /> : null}

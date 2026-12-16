@@ -108,28 +108,51 @@ const svcName = (k: string) => { const [s, p] = k.split("|"); return `${(SERVICE
 const pct = (n: number) => `${Math.round(n * 100) / 100}%`;
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part * 10000) / whole) / 100 : 0);
 
-/** Where every rupee a customer paid goes: the government (GST), the Pros, and TezHelp (commission + Trust & Safety Fee). */
-function WhereItGoes({ t }: { t: any }) {
+export type Money = { order_value: number; discount: number; sale: number; pro: number; tezhelp: number; gst: number; customer_pays: number };
+
+/** The one way money is shown everywhere: order value, less discount, is the sale amount; the sale amount is split between the Pro and TezHelp; GST sits on top; the customer pays sale + GST. */
+export function MoneyFlow({ m, title, note, testID }: { m: Money; title?: string; note?: string; testID?: string }) {
   const { colors } = useTheme();
-  const total = t.customers_paid, gst = t.gst_billed, pro = t.pro_share, tez = t.tezhelp_kept;
-  const rows: [string, number, string, string][] = [
-    ["TezHelp", tez, colors.brandPrimary, "Commission + Trust & Safety Fees, after coupons"],
-    ["Pros", pro, colors.success, "Exactly the share you declared, per service"],
-    ["GST to the government", gst, COST, "Not TezHelp's money"],
-  ];
+  const bar = m.sale > 0 ? [[m.tezhelp, colors.brandPrimary], [m.pro, colors.success]] : [];
   return (
-    <Card style={{ gap: space.md }} testID="where-it-goes">
-      <View><T v="h3">Where customers' money goes</T><T v="caption" color={colors.muted}>Customers paid {rupees(total)} on {t.orders} delivered {t.orders === 1 ? "order" : "orders"}</T></View>
-      <View style={{ flexDirection: "row", height: 22, borderRadius: 11, overflow: "hidden", backgroundColor: colors.border }}>
-        {rows.map(([l, v, c]) => (v > 0 ? <View key={l} style={{ flex: v, backgroundColor: c }} /> : null))}
-      </View>
-      {rows.map(([l, v, c, note]) => (
-        <View key={l} style={{ flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
-          <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: c }} />
-          <View style={{ flex: 1, minWidth: 140 }}><T weight="bold">{l}</T><T v="caption" color={colors.muted}>{note}</T></View>
-          <View style={{ alignItems: "flex-end" }}><T weight="extrabold" color={c}>{rupees(v)}</T><T v="caption" color={colors.muted}>{pct(share(v, total))} of what was paid</T></View>
+    <Card style={{ gap: 0 }} testID={testID || "money-flow"}>
+      {title ? <T v="h3">{title}</T> : null}
+      {note ? <T v="caption" color={colors.muted} style={{ marginBottom: 6 }}>{note}</T> : null}
+      <Line label="Order value" value={rupees(m.order_value)} note="Price of the laundry + Trust & Safety Fee" />
+      <Line indent label="Discount" value={`− ${rupees(m.discount)}`} tone={m.discount ? COST : undefined} note="TezHelp's cost" />
+      <Line label="Sale amount" value={rupees(m.sale)} bold />
+      {m.sale > 0 ? (
+        <View style={{ flexDirection: "row", height: 12, borderRadius: 6, overflow: "hidden", backgroundColor: colors.border, marginVertical: 6 }}>
+          {bar.map(([v, c], i) => (Number(v) > 0 ? <View key={i} style={{ flex: Number(v), backgroundColor: String(c) }} /> : null))}
         </View>
-      ))}
+      ) : null}
+      <Line indent label="TezHelp share" value={rupees(m.tezhelp)} tone={colors.brandPrimary} note={m.sale > 0 ? `${pct(share(m.tezhelp, m.sale))} of the sale amount` : undefined} />
+      <Line indent label="Pro share" value={rupees(m.pro)} tone={colors.success} note={m.sale > 0 ? `${pct(share(m.pro, m.sale))} of the sale amount` : undefined} />
+      <Line label="GST on top" value={`+ ${rupees(m.gst)}`} tone={COST} note="The government's money, not TezHelp's" />
+      <Line label="Customer pays" value={rupees(m.customer_pays)} bold />
+    </Card>
+  );
+}
+
+const periodMoney = (t: any): Money => ({ order_value: t.order_value, discount: t.discounts, sale: t.sale, pro: t.pro_share, tezhelp: t.tezhelp_kept, gst: t.gst_billed, customer_pays: t.customers_paid });
+
+/** What TezHelp is holding or owes right now, whatever the period: customer wallets, Pros' earnings not yet paid out, GST not yet paid to the government. */
+function MoneyHeld({ d }: { d: any }) {
+  const { colors } = useTheme();
+  const total = d.wallet_balances + d.owed_to_pros + d.gst.to_pay;
+  return (
+    <Card style={{ gap: space.md }} testID="money-held">
+      <View><T v="h3">Money held for others, right now</T><T v="caption" color={colors.muted}>Not TezHelp's money. It sits in the bank until it is spent, paid out or paid to the government.</T></View>
+      <View style={{ backgroundColor: colors.brandTertiary, borderRadius: radius.lg, padding: space.lg }}>
+        <T v="caption" weight="bold" color={colors.onBrandTertiary}>In customer wallets</T>
+        <T style={{ fontSize: 30, lineHeight: 36 }} weight="extrabold" color={colors.onBrandTertiary} testID="wallet-total">{rupees(d.wallet_balances)}</T>
+        <T v="caption" color={colors.onBrandTertiary}>{d.wallet_customers} {d.wallet_customers === 1 ? "customer has" : "customers have"} money in their wallet. They can spend it on orders.</T>
+      </View>
+      <View>
+        <Line label="Owed to Pros" value={rupees(d.owed_to_pros)} note="Earned, not yet paid out" />
+        <Line label="GST still to pay" value={rupees(d.gst.to_pay)} note="Collected, not yet paid to the government" />
+        <Line label="Total held for others" value={rupees(total)} bold />
+      </View>
     </Card>
   );
 }
@@ -169,6 +192,19 @@ function DiscountSpend({ d, full }: { d: any; full?: boolean }) {
 }
 
 // ---------------------------------------------------------------- overview
+/** The things that need someone today. One green line when there is nothing. */
+function Attention({ k }: { k: any }) {
+  const { colors } = useTheme();
+  const items: [string, number][] = [["Waiting for a Pro", k.unassigned], ["At risk of being late", k.late_risk], ["Open claims", k.open_claims], ["Pros to approve", k.pros_pending]].filter(([, n]) => Number(n) > 0) as [string, number][];
+  return (
+    <Card testID="attention" style={{ gap: space.sm, borderColor: items.length ? colors.error : colors.success, borderWidth: 1.5 }}>
+      <T v="h3" color={items.length ? colors.error : colors.success}>{items.length ? "Needs your attention" : "All clear: nothing needs attention"}</T>
+      {items.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{items.map(([l, n]) => <Pill key={l} text={`${n} ${l.toLowerCase()}`} color={colors.error} />)}</View> : null}
+      <T v="caption" color={colors.muted}>{k.pros_online} {k.pros_online === 1 ? "Pro is" : "Pros are"} online now{k.scheduled ? ` · ${k.scheduled} ${k.scheduled === 1 ? "order is" : "orders are"} booked for later` : ""}</T>
+    </Card>
+  );
+}
+
 export function OverviewSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const [days, setDays] = useState(7);
@@ -176,51 +212,40 @@ export function OverviewSection({ tick }: { tick: number }) {
   const an = usePoll<any>(`/laundry/admin/analytics?days=${days}`, [tick, days], 30);
   const live = usePoll<any>("/laundry/admin/overview", [tick], 15);
   if (!rev.data || !an.data) return rev.error || an.error ? <ErrorView message={(rev.error || an.error) as string} onRetry={() => { rev.reload(); an.reload(); }} /> : <Loading />;
-  const t = rev.data.totals, p = rev.data.previous, a = an.data, g = rev.data.gst;
-  const k = live.data?.kpis;
+  const t = rev.data.totals, p = rev.data.previous, a = an.data, ds = rev.data.discount_spend;
   return (
     <View style={{ gap: space.lg }}>
       <Periods days={days} set={setDays} />
-      {k ? (
-        <Grid>
-          <Kpi label="Waiting for a Pro" value={String(k.unassigned)} tone={k.unassigned ? colors.error : undefined} testID="kpi-unassigned" />
-          <Kpi label="Late risk" value={String(k.late_risk)} tone={k.late_risk ? colors.error : undefined} />
-          <Kpi label="Open claims" value={String(k.open_claims)} tone={k.open_claims ? COST : undefined} />
-          <Kpi label="Pros to approve" value={String(k.pros_pending)} tone={k.pros_pending ? COST : undefined} />
-          <Kpi label="Pros online now" value={String(k.pros_online)} />
-        </Grid>
-      ) : null}
+      {live.data?.kpis ? <Attention k={live.data.kpis} /> : null}
 
-      <T v="h2">Money</T>
+      <T v="h2">How the business is doing</T>
       <Grid>
-        <Kpi testID="ov-orders" label="Orders delivered" value={String(a.orders.delivered)} sub={`${a.orders.created} booked · average ${rupees(t.avg_order)}`} delta={p ? <Delta cur={t.orders} prev={p.orders} /> : null} />
-        <Kpi testID="ov-paid" label="Customers paid" value={rupees(t.customers_paid)} sub="Everything, GST included" delta={<Delta cur={t.customers_paid} prev={p?.customers_paid} />} />
-        <Kpi testID="ov-net" label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} sub={`After offers, refunds and claims · ${t.net_margin}% of sales`} />
-        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} sub={`${pct(share(t.pro_share, t.billed))} of sales · plus ${rupees(t.tips)} tips`} />
-        <Kpi testID="ov-fees" label="Trust & Safety Fees" value={rupees(t.trust_fees)} tone={colors.brandPrimary} sub="All TezHelp revenue" />
-        <Kpi testID="ov-discounts" label="Discount spend" value={rupees(rev.data.discount_spend.total)} tone={rev.data.discount_spend.total ? COST : undefined} sub={`${pct(rev.data.discount_spend.total_pct_of_sales)} of sales · ${rupees(rev.data.discount_spend.committed)} promised`} />
-        <Kpi testID="ov-gst" label="GST still to pay" value={rupees(g.to_pay)} tone={g.to_pay ? COST : undefined} sub={`${rupees(t.gst_collected)} collected in this period`} />
+        <Kpi testID="ov-orders" label="Orders delivered" value={String(a.orders.delivered)} sub={`${a.orders.created} booked · ${a.orders.cancelled} cancelled`} delta={p ? <Delta cur={t.orders} prev={p.orders} /> : null} />
+        <Kpi testID="ov-sale" label="Sale amount" value={rupees(t.sale)} sub={`Average ${rupees(t.avg_order)} an order`} delta={<Delta cur={t.sale} prev={p?.sale} />} />
+        <Kpi testID="ov-net" label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of sales, after refunds and claims`} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} />
+        <Kpi testID="ov-pro" label="Pros earned" value={rupees(t.pro_share)} tone={colors.success} sub={`plus ${rupees(t.tips)} in tips`} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} />
       </Grid>
-      <WhereItGoes t={t} />
-      <DiscountSpend d={rev.data.discount_spend} />
+      <MoneyFlow m={periodMoney(t)} title="Where the money goes" testID="ov-flow" />
+
+      <T v="h2">Money held and spent</T>
+      <Grid>
+        <Kpi testID="ov-wallet" label="In customer wallets" value={rupees(rev.data.wallet_balances)} tone={COST} sub={`${rev.data.wallet_customers} ${rev.data.wallet_customers === 1 ? "customer" : "customers"}`} />
+        <Kpi label="Owed to Pros" value={rupees(rev.data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
+        <Kpi testID="ov-gst" label="GST still to pay" value={rupees(rev.data.gst.to_pay)} tone={rev.data.gst.to_pay ? COST : undefined} sub="Collected, not yet paid" />
+        <Kpi testID="ov-discounts" label="Discount spend" value={rupees(ds.total)} tone={ds.total ? COST : undefined} sub={`${pct(ds.total_pct_of_sales)} of sales · ${rupees(ds.committed)} promised`} />
+      </Grid>
+
+      <T v="h2">Service health</T>
+      <Grid>
+        <Kpi label="On time" value={a.quality.on_time_rate == null ? "n/a" : `${a.quality.on_time_rate}%`} tone={a.quality.on_time_rate != null && a.quality.on_time_rate < 85 ? colors.error : undefined} sub={`${a.quality.late} late`} />
+        <Kpi label="Average rating" value={a.quality.avg_rating == null ? "n/a" : `${a.quality.avg_rating} ★`} sub={`${a.quality.ratings} ${a.quality.ratings === 1 ? "rating" : "ratings"}`} />
+        <Kpi label="Cancelled" value={`${a.orders.cancel_rate}%`} tone={a.orders.cancel_rate >= 15 ? colors.error : undefined} sub={`${a.orders.cancelled} orders`} />
+        <Kpi label="Customers ordering" value={String(a.customers.ordering)} sub={`${a.customers.new_buyers} new · ${a.customers.repeat} repeat`} />
+      </Grid>
       <Card style={{ gap: space.md }}>
-        <T v="h3">Daily sales</T>
+        <T v="h3">Sale amount by day</T>
         <Bars rows={rev.data.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
       </Card>
-      <Grid>
-        <Kpi label="Owed to Pros right now" value={rupees(rev.data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
-        <Kpi label="Held in customer wallets" value={rupees(rev.data.wallet_balances)} tone={COST} sub="Topped up, not yet spent" />
-      </Grid>
-
-      <T v="h2">Service quality</T>
-      <Grid>
-        <Kpi label="On time" value={a.quality.on_time_rate == null ? "n/a" : `${a.quality.on_time_rate}%`} sub={`${a.quality.late} late`} />
-        <Kpi label="Average rating" value={a.quality.avg_rating == null ? "n/a" : `${a.quality.avg_rating} ★`} sub={`${a.quality.ratings} ${a.quality.ratings === 1 ? "rating" : "ratings"}`} />
-        <Kpi label="Customers ordering" value={String(a.customers.ordering)} sub={`${a.customers.new_buyers} new · ${a.customers.repeat} repeat`} />
-        <Kpi label="Cancelled" value={`${a.orders.cancel_rate}%`} sub={`${a.orders.cancelled} orders`} />
-      </Grid>
-      <T v="h2">Top areas</T>
-      <Table head={["Pincode", "Orders", "Pros", "Waitlist"]} rows={a.areas.slice(0, 6).map((r: any) => [r.pincode, String(r.orders), String(r.pros), String(r.waitlist)])} />
     </View>
   );
 }
@@ -287,48 +312,46 @@ export function RevenueSection({ tick }: { tick: number }) {
     <View style={{ gap: space.lg }}>
       <Periods days={days} set={setDays} />
       <Grid>
-        <Kpi label="Customers paid" value={rupees(t.customers_paid)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"} · GST included`} delta={<Delta cur={t.customers_paid} prev={data.previous?.customers_paid} />} testID="rev-paid" />
-        <Kpi label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`After offers, refunds and claims · ${t.net_margin}%`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
-        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`${pct(share(t.pro_share, t.billed))} of sales`} testID="rev-pro" />
-        <Kpi label="Discount spend" value={rupees(data.discount_spend.total)} tone={data.discount_spend.total ? COST : undefined} sub={`${pct(data.discount_spend.total_pct_of_sales)} of sales`} testID="rev-discounts" />
-        <Kpi label="GST to pay" value={rupees(data.gst.to_pay)} tone={data.gst.to_pay ? COST : undefined} sub="Still owed to the government" testID="rev-gst" />
+        <Kpi label="Sale amount" value={rupees(t.sale)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"}`} delta={<Delta cur={t.sale} prev={data.previous?.sale} />} testID="rev-sale" />
+        <Kpi label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of sales`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
+        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`plus ${rupees(t.tips)} tips`} testID="rev-pro" />
+        <Kpi label="In customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub={`${data.wallet_customers} ${data.wallet_customers === 1 ? "customer" : "customers"} · right now`} testID="rev-wallet" />
       </Grid>
 
-      <WhereItGoes t={t} />
+      <MoneyFlow m={periodMoney(t)} title="Where the money goes" note={`All ${t.orders} delivered ${t.orders === 1 ? "order" : "orders"} in this period, added together`} testID="rev-flow" />
 
-      <Card style={{ gap: 0 }} testID="rev-waterfall">
-        <T v="h3" style={{ marginBottom: 6 }}>TezHelp's revenue, line by line</T>
-        <Line label="Sales billed (price of the service, before GST)" value={rupees(t.billed)} bold />
-        <Line indent label="Paid to Pros for the work" value={`− ${rupees(t.pro_share)}`} tone={colors.success} note={`${pct(share(t.pro_share, t.billed))} of sales`} />
-        <Line label="TezHelp's commission" value={rupees(t.tezhelp_commission)} bold tone={colors.brandPrimary} note={`${t.take_rate}% of sales`} />
-        <Line indent label="Plus Trust & Safety Fees" value={`+ ${rupees(t.trust_fees)}`} tone={colors.success} note="Flat fee per completed order, all TezHelp's" />
-        <Line indent label="Coupon discounts" value={`− ${rupees(t.discounts)}`} tone={COST} />
-        <Line label="Kept from customers' payments" value={rupees(t.tezhelp_kept)} bold tone={colors.brandPrimary} />
+      <Card style={{ gap: 0 }} testID="rev-net-card">
+        <T v="h3" style={{ marginBottom: 6 }}>From TezHelp's share to net revenue</T>
+        <Line label="TezHelp share of the sale" value={rupees(t.tezhelp_kept)} bold tone={colors.brandPrimary} note={`Commission ${rupees(t.tezhelp_commission)} + Trust & Safety Fees ${rupees(t.trust_fees)} − discounts ${rupees(t.discounts)}`} />
         <Line indent label="Credits given (late, referral, goodwill)" value={`− ${rupees(t.credits_given)}`} tone={COST} />
         <Line indent label="Refunds" value={`− ${rupees(t.refunds)}`} tone={COST} />
         <Line indent label="Claims paid" value={`− ${rupees(t.claims)}`} tone={COST} />
         <Line label="TezHelp net revenue" value={rupees(t.tezhelp_net)} bold tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} />
       </Card>
 
+      <MoneyHeld d={data} />
       <DiscountSpend d={data.discount_spend} full />
-
       <GstCard data={data} reload={reload} />
 
       <T v="h2">The split you declared</T>
-      <T color={colors.muted}>What the customer pays per kg and how it is shared. The Pro's share is exactly this percentage of every order, to the paisa. Change it in Prices.</T>
+      <T color={colors.muted}>What the customer pays per kg and how it is shared. The Pro's share is exactly this percentage of the price, to the paisa. Change it in Prices.</T>
       <Table head={["Service", "Customer pays", "Pro gets", "TezHelp keeps"]} rows={data.declared.map((r: any) => [svcName(r.key), `${rupees(r.customer)}/kg`, `${pct(r.pro_pct)} · ${rupees(r.pro_rate)}/kg`, `${pct(r.tezhelp_pct)} · ${rupees(r.tezhelp_rate)}/kg`])} />
 
-      <Grid>
-        <Kpi label="Money received (Razorpay)" value={rupees(t.money_received)} sub="Wallet top-ups paid online" />
-        <Kpi label="Held in customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub="Owed back to customers: topped up, not spent" />
-        <Kpi label="Owed to Pros right now" value={rupees(data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
-        <Kpi label="Tips" value={rupees(t.tips)} tone={colors.success} sub="100% goes to Pros, not TezHelp revenue" />
-      </Grid>
-
       <Card style={{ gap: space.md }}>
-        <T v="h3">Daily sales split</T>
+        <T v="h3">Daily split of sales</T>
         <Bars rows={data.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
       </Card>
+
+      <T v="h2">Order by order</T>
+      <T color={colors.muted}>Each delivered order: order value − discount = sale amount, split into TezHelp and Pro, GST on top.</T>
+      {data.orders.length ? data.orders.map((o: any) => (
+        <Card key={o.id} testID={`rev-order-${o.no}`} style={{ gap: 2 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}</T><T weight="bold">{rupees(o.customer_pays)}</T></View>
+          <T v="caption" color={colors.muted}>{(SERVICE as any)[o.service] || o.service} · {(SPEED as any)[o.speed] || o.speed} · {o.at ? istTime(o.at) : ""}</T>
+          <T>{rupees(o.order_value)}{o.discount ? ` − ${rupees(o.discount)}` : ""} = <T weight="bold">{rupees(o.sale)}</T> sale</T>
+          <T v="caption" color={colors.muted}>TezHelp {rupees(o.tezhelp)} · Pro {rupees(o.pro)} · GST {rupees(o.gst)}</T>
+        </Card>
+      )) : <Empty icon="package" title="No delivered orders in this period" />}
 
       <T v="h2">By service</T>
       <Table head={["Service", "Orders", "Sales", "TezHelp", "Pros"]} rows={data.by_service.map((r: any) => [svcName(r.key), String(r.orders), rupees(r.billed), `${rupees(r.tezhelp)} (${r.take_rate}%)`, `${rupees(r.pro_share)} (${pct(r.pro_pct)})`])} />
@@ -339,6 +362,7 @@ export function RevenueSection({ tick }: { tick: number }) {
     </View>
   );
 }
+
 
 // ---------------------------------------------------------------- analytics
 export function AnalyticsSection({ tick }: { tick: number }) {

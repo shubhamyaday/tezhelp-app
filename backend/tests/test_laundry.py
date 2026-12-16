@@ -1424,3 +1424,36 @@ def test_revenue_shows_what_tezhelp_spends_on_discounts():
         assert v["total"] == v["discounts"] + v["credits"]
     import asyncio
     asyncio.run(go())
+
+
+def test_every_booking_adds_up_order_value_less_discount_is_the_sale_split_into_pro_tezhelp_and_gst():
+    async def go():
+        d = await setup()
+        await AD.put_cfg(AD.ConfigIn(prices={"wash_fold": {"next_day": {"customer": 6900, "commission_pct": 25}}}, trust_fee={"amount": 2900}, gst={"pct": 18, "service_pct": 18, "gstin": "", "sac": "999799"}), ADMIN)
+        cust, pro = await make_customer(d), await make_pro(d)
+        await fund(cust, 500000)
+        o = await book(cust, kg=5000, code="FIRSTWASH")
+        # before delivery: the estimate, same shape
+        det = await AD.order(o["id"], ADMIN)
+        m = det["money"]
+        assert m["order_value"] == 34500 + 2900 and m["discount"] == 10000 and m["sale"] == 27400
+        assert m["pro"] == 25875 and m["tezhelp"] == 27400 - 25875 and m["customer_pays"] == m["sale"] + m["gst"] == o["quote"]["payable"] and not m["final"]
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+            await P.do_step(raw, pro, s, **kw)
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        rev = await R.revenue(30, ADMIN)
+        t = rev["totals"]
+        assert t["order_value"] == 37400 and t["sale"] == 27400 and t["sale"] == t["order_value"] - t["discounts"]
+        assert t["pro_share"] + t["tezhelp_kept"] == t["sale"] and t["sale"] + t["gst_billed"] == t["customers_paid"]
+        row = rev["orders"][0]
+        assert row["no"] == o["no"] and row["final"] and (row["order_value"], row["discount"], row["sale"], row["pro"], row["tezhelp"]) == (37400, 10000, 27400, 25875, 1525)
+        assert row["customer_pays"] == t["customers_paid"] and row["gst"] == t["gst_billed"]               # one order: the order's own numbers equal the period's
+        listed = [x for x in await AD.orders("", "", ADMIN) if x["id"] == o["id"]][0]
+        assert listed["money"]["sale"] == 27400
+        s = await AD.orders_summary(ADMIN)
+        assert s["booked_today"] == 1 and s["sale_today"] == 27400 and s["counts"]["delivered"] == 1
+        assert rev["wallet_customers"] == 1 and rev["wallet_balances"] == await C.wallet_balance(cust["id"])
+    import asyncio
+    asyncio.run(go())

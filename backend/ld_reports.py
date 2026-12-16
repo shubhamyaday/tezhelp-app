@@ -43,6 +43,20 @@ def _day(t: str) -> str:
     return ist(parse(t)).date().isoformat()
 
 
+def order_money(o: dict) -> dict:
+    """One order's money, always in the same order: order value (price of the laundry + Trust & Safety Fee), less any discount, is the sale amount;
+    the sale amount splits into the Pro's share and TezHelp's share; GST is added on top, and the customer pays sale amount + GST.
+    Uses the final bill once the laundry has been weighed, the booking estimate before that. A cancelled order is worth nothing."""
+    if o.get("status") == "cancelled":
+        return {"order_value": 0, "discount": 0, "sale": 0, "pro": 0, "tezhelp": 0, "gst": 0, "customer_pays": 0, "final": True, "cancelled": True}
+    q = o.get("final") or o.get("quote") or {}
+    value = int(q.get("subtotal", 0)) + int(q.get("fee", 0))
+    disc = int(q.get("discount", 0))
+    sale = value - disc
+    pro = int(o.get("pro_earning") or q.get("pro_share") or 0)
+    return {"order_value": value, "discount": disc, "sale": sale, "pro": pro, "tezhelp": sale - pro, "gst": int(q.get("gst", 0)), "customer_pays": sale + int(q.get("gst", 0)), "final": bool(o.get("final")), "cancelled": False}
+
+
 async def revenue_totals(start, end) -> dict:
     """Money for one period from the ledger: what was billed, who got what, and what TezHelp spent on offers."""
     db = C._db()
@@ -84,7 +98,7 @@ async def revenue_totals(start, end) -> dict:
     commission = billed - pro
     net = commission + fees - disc - credits - refunds - claims
     kept = commission + fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims
-    return {"customers_paid": billed + fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
+    return {"order_value": billed + fees, "sale": billed + fees - disc, "customers_paid": billed + fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
             "claims": claims, "tezhelp_net": net, "money_received": cash, "gst_collected": gst, "trust_fees": fees, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
@@ -142,11 +156,20 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
     wallets = 0
     async for e in db.ld_ledger.find({"account": {"$regex": "^cust_credit:"}}, {"_id": 0, "debit": 1, "credit": 1}):
         wallets += e["credit"] - e["debit"]
+    wal: dict = defaultdict(int)
+    async for e in db.ld_ledger.find({"account": {"$regex": "^cust_credit:"}}, {"_id": 0, "account": 1, "debit": 1, "credit": 1}):
+        wal[e["account"]] += e["credit"] - e["debit"]
+    wallet_customers = sum(1 for v in wal.values() if v > 0)
+    recent = []
+    for oid in sorted(ids, key=lambda i: orders.get(i, {}).get("delivered_at") or "", reverse=True)[:60]:
+        o = orders.get(oid)
+        if o:
+            recent.append({"id": oid, "no": o.get("no"), "service": o.get("service"), "speed": o.get("speed"), "at": o.get("delivered_at") or o.get("created_at"), **order_money(o)})
     prev = None
     if days > 0:
         ps, pe = window(days, 1)
         prev = await revenue_totals(ps, pe)
-    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed, "wallet_balances": wallets,
+    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed, "wallet_balances": wallets, "wallet_customers": wallet_customers, "orders": recent,
             "by_day": series,
             "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
             "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],
