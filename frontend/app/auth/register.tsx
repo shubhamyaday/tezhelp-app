@@ -8,6 +8,7 @@ import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
+import { CUSTOMER_INTRO, IntroStack } from "@/src/laundry/intro";
 import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Header, Input, PinInput, T } from "@/src/ui";
@@ -18,13 +19,14 @@ export default function Register() {
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { signIn } = useAuth();
+  const { signIn, user } = useAuth();
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [pin, setPin] = useState("");
   const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [intro, setIntro] = useState(!user);        // a person already signed in (Google) goes straight to the form
   const ok = name.trim().length >= 2 && mobile.replace(/\D/g, "").length >= 10 && pin.length === 4 && agree;
   const submit = async () => {
     setError(""); setLoading(true);
@@ -37,9 +39,10 @@ export default function Register() {
       setError(e.message === "ACCOUNT_EXISTS" ? t("This mobile number already has an account. Please sign in instead.") : e.message);
     } finally { setLoading(false); }
   };
+  if (intro) return <IntroStack testID="reg-intro" steps={CUSTOMER_INTRO} cta="Create my account" onDone={() => { track("intro_done", { who: "customer" }); setIntro(false); }} onBack={() => (router.canGoBack() ? router.back() : router.replace("/auth/login"))} />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title="" />
+      <Header title="" onBack={() => setIntro(true)} />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingBottom: insets.bottom + space.xl, maxWidth: 520, width: "100%", alignSelf: "center" }}>
         <Logo size={48} />
         <View style={{ gap: space.sm }}>

@@ -9,6 +9,7 @@ import { useAuth } from "@/src/auth";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
+import { IntroStack, PRO_INTRO } from "@/src/laundry/intro";
 import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme, radius } from "@/src/theme";
 import { Button, Card, Header, Icon, Input, PinInput, T, toast } from "@/src/ui";
@@ -48,6 +49,7 @@ export default function ProSignup() {
   const router = useRouter();
   const { signIn } = useAuth();
   const [step, setStep] = useState(0);
+  const [intro, setIntro] = useState(true);
   const [agree, setAgree] = useState(false);
   const [f, setF] = useState({ name: "", mobile: "", upi: "" });
   const [addr, setAddr] = useState<Addr>(emptyAddr);
@@ -77,9 +79,10 @@ export default function ProSignup() {
       router.replace("/pro");
     } catch (e: any) { setError(e.message); } finally { setLoading(false); }
   };
+  if (intro) return <IntroStack testID="pro-intro" steps={PRO_INTRO} cta="Start my application" onDone={() => { track("intro_done", { who: "pro" }); setIntro(false); }} onBack={() => (router.canGoBack() ? router.back() : router.replace("/pros"))} />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title="" onBack={step > 0 ? () => go(step - 1) : undefined} />
+      <Header title="" onBack={step > 0 ? () => go(step - 1) : () => setIntro(true)} />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingBottom: insets.bottom + space.xl, maxWidth: 520, width: "100%", alignSelf: "center" }}>
         <Logo size={44} />
         <View style={{ gap: 6 }} testID="pro-progress">
