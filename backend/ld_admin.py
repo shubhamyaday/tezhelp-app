@@ -343,7 +343,43 @@ async def areas(admin: dict = Depends(admin_only)):
     wl = [w async for w in db.ld_waitlist.find({}, {"_id": 0}).sort("at", -1).limit(300)]
     for w in wl:
         row(w["pincode"])["waitlist"] += 1
-    return {"areas": sorted(rows.values(), key=lambda r: (-r["waitlist"], r["pincode"])), "waitlist": wl}
+    checks = await _pincode_checks(db)
+    for r in rows.values():
+        r["checks"], r["people"] = 0, 0
+    for pin, v in checks["by_pincode"].items():
+        r = row(pin)
+        r.setdefault("checks", 0), r.setdefault("people", 0)
+        r["checks"], r["people"] = v["checks"], len(v["people"])
+    return {"areas": sorted(rows.values(), key=lambda r: (-r.get("checks", 0), -r["waitlist"], r["pincode"])), "waitlist": wl, "checks": checks["summary"]}
+
+
+async def _pincode_checks(db) -> dict:
+    """How many people checked their pincode: today, the last 7 and 30 days (IST days), a 14 day chart and a count per pincode over 30 days. People are counted by the hashed visitor."""
+    t = now()
+    today0 = ist(t).replace(hour=0, minute=0, second=0, microsecond=0)
+    since = iso(today0 - timedelta(days=29))
+    rows = [c async for c in db.ld_pincode_checks.find({"at": {"$gte": since}}, {"_id": 0, "pincode": 1, "serviceable": 1, "visitor": 1, "at": 1, "src": 1})]
+    def window(days: int) -> dict:
+        start = iso(today0 - timedelta(days=days - 1))
+        rs = [c for c in rows if c["at"] >= start]
+        return {"checks": len(rs), "people": len({c["visitor"] for c in rs}), "served": sum(1 for c in rs if c["serviceable"]), "landing": sum(1 for c in rs if c.get("src") == "landing")}
+    per_day = {}
+    for c in rows:
+        d = ist(parse(c["at"])).date().isoformat()
+        e = per_day.setdefault(d, {"checks": 0, "people": set()})
+        e["checks"] += 1
+        e["people"].add(c["visitor"])
+    days = []
+    for i in range(13, -1, -1):
+        d = (today0 - timedelta(days=i)).date().isoformat()
+        e = per_day.get(d)
+        days.append({"date": d, "checks": e["checks"] if e else 0, "people": len(e["people"]) if e else 0})
+    by_pin = {}
+    for c in rows:
+        e = by_pin.setdefault(c["pincode"], {"checks": 0, "people": set()})
+        e["checks"] += 1
+        e["people"].add(c["visitor"])
+    return {"summary": {"today": window(1), "week": window(7), "month": window(30), "days": days}, "by_pincode": by_pin}
 
 
 @admin_router.get("/kyc/{pid}/{doc}")

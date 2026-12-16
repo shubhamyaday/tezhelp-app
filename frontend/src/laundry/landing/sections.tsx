@@ -142,7 +142,7 @@ export function PincodeCheck({ onOrder }: { onOrder: () => void }) {
   const check = async () => {
     setErr(""); setBusy(true);
     try {
-      const r = await api(`/laundry/availability?pincode=${pin}`, { auth: false });
+      const r = await api(`/laundry/availability?pincode=${pin}&src=landing`, { auth: false });
       setChecked(pin); setState(r.serviceable ? "yes" : "no"); track("find_location", { pincode: pin, serviceable: !!r.serviceable });
     } catch (e: any) { setErr(e.message || "Could not check right now. Please try again."); } finally { setBusy(false); }
   };

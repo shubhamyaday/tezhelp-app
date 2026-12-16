@@ -237,19 +237,56 @@ export function CustomersSection({ tick }: { tick: number }) {
 }
 
 // ---------------------------------------------------------------- A6 areas (pincodes)
+/** How many people check their pincode on the website: today, 7 days, 30 days, and a 14 day chart. "People" are counted by device, so it is close to, not exactly, the number of real people. */
+function PincodeChecks({ c }: { c: any }) {
+  const { colors } = useTheme();
+  const top = Math.max(1, ...c.days.map((d: any) => d.checks));
+  const Tile = ({ label, w, id }: { label: string; w: any; id: string }) => (
+    <Card testID={id} style={{ flexGrow: 1, flexBasis: 150, gap: 2 }}>
+      <T v="caption" color={colors.muted}>{label}</T>
+      <T style={{ fontSize: 26, lineHeight: 32 }} weight="extrabold">{w.people}</T>
+      <T v="caption" color={colors.muted}>{w.people === 1 ? "person" : "people"} · {w.checks} {w.checks === 1 ? "check" : "checks"}{w.checks ? ` · ${Math.round((w.served / w.checks) * 100)}% could be served` : ""}</T>
+    </Card>
+  );
+  return (
+    <View style={{ gap: space.md }} testID="pincode-checks">
+      <T v="h2">People checking their pincode</T>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+        <Tile id="checks-today" label="Today" w={c.today} />
+        <Tile id="checks-week" label="Last 7 days" w={c.week} />
+        <Tile id="checks-month" label="Last 30 days" w={c.month} />
+      </View>
+      <Card style={{ gap: space.sm }}>
+        <T v="caption" color={colors.muted}>People per day, last 14 days (the same person checking the same pincode again within 10 minutes counts once)</T>
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, height: 96 }}>
+          {c.days.map((d: any) => (
+            <View key={d.date} style={{ flex: 1, alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
+              <T v="caption" color={colors.muted}>{d.people || ""}</T>
+              <View style={{ width: "100%", height: Math.max(2, Math.round((d.checks / top) * 64)), backgroundColor: d.people ? colors.brandPrimary : colors.border, borderRadius: 4 }} />
+            </View>
+          ))}
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T v="caption" color={colors.muted}>{c.days[0].date.slice(5)}</T><T v="caption" color={colors.muted}>{c.days[c.days.length - 1].date.slice(5)}</T></View>
+      </Card>
+      <T v="h2">Pincodes</T>
+    </View>
+  );
+}
+
 export function AreasSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
   const { data } = usePoll<any>("/laundry/admin/areas", [tick], 30);
   if (!data) return <Loading />;
   return (
     <View style={{ gap: space.md }}>
+      {data.checks ? <PincodeChecks c={data.checks} /> : null}
       <T color={colors.muted}>A pincode is live when at least one approved Pro works there, or a Pro with special access can reach it (Pros tab). Pincodes with a waitlist and no Pro are where to recruit next.</T>
       {!data.areas.length ? <Empty icon="map-pin" title="No pincodes yet" /> : null}
       {data.areas.map((a: any) => (
         <Card key={a.pincode} testID={`area-${a.pincode}`} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold" style={{ fontSize: 18 }}>{a.pincode}</T><Pill text={a.pros ? "Live" : "No Pro yet"} color={a.pros ? "#2F7D5B" : "#B7791F"} /></View>
           <T color={colors.muted}>{a.pros} approved Pros ({a.pros_online} online) · {a.pending_pros} waiting for approval</T>
-          <T v="caption" color={colors.muted}>{a.orders} orders · {a.waitlist} on the waitlist</T>
+          <T v="caption" color={colors.muted}>{a.orders} orders · {a.waitlist} on the waitlist · {a.checks || 0} pincode {a.checks === 1 ? "check" : "checks"} by {a.people || 0} {a.people === 1 ? "person" : "people"} (30 days)</T>
         </Card>
       ))}
       <T v="h2">Waitlist ({data.waitlist.length})</T>

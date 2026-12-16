@@ -25,7 +25,7 @@ function Setup({ onDone, name }: { onDone: () => void; name?: string }) {
   const check = async () => {
     setBusy(true);
     try {
-      const r = await api(`/laundry/availability?pincode=${pin}`, { auth: false });
+      const r = await api(`/laundry/availability?pincode=${pin}&src=booking`, { auth: false });
       if (r.serviceable) { setAddr({ ...addr, pincode: pin }); setState("ok"); } else setState("no");
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };

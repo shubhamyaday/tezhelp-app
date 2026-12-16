@@ -1,5 +1,7 @@
 """Customer side of TezHelp laundry: availability, quotes, booking, tracking, rating, tips, problems, invoices. Prefix /api/laundry."""
+import hashlib
 import math
+import os
 import secrets
 from datetime import timedelta
 from typing import List, Optional
@@ -34,11 +36,29 @@ def _clean(o: dict) -> dict:
 
 
 # ---------------------------------------------------------------- public
+async def _log_check(request, pin: str, ok: bool, n: int, src: str) -> None:
+    """Remember that someone checked this pincode, so the admin can see how many people check and where. The visitor is a one-way hash of the network address and browser, never the address itself;
+    the same visitor checking the same pincode again within 10 minutes counts once."""
+    try:
+        db = C._db()
+        ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[-1].strip()
+        visitor = hashlib.sha256(f"{os.environ.get('JWT_SECRET', '')}|{ip}|{request.headers.get('user-agent', '')}".encode()).hexdigest()[:16]
+        t = now()
+        if await db.ld_pincode_checks.find_one({"visitor": visitor, "pincode": pin, "at": {"$gte": iso(t - timedelta(minutes=10))}}, {"_id": 1}):
+            return
+        await db.ld_pincode_checks.insert_one({"id": uid(), "pincode": pin, "serviceable": ok, "pros": n, "src": src[:12], "visitor": visitor, "at": iso(t)})
+    except Exception:                       # counting must never stop the check itself
+        pass
+
+
 @orders_router.get("/availability")
-async def availability(pincode: str, lat: Optional[float] = None, lng: Optional[float] = None):
-    """Can we pick up here? Yes when at least one approved Pro works this pincode, or has special access that reaches it."""
+async def availability(pincode: str, lat: Optional[float] = None, lng: Optional[float] = None, src: str = "", request: Request = None):
+    """Can we pick up here? Yes when at least one approved Pro works this pincode, or has special access that reaches it.
+    `src` says where the check came from (landing, booking) for the admin's numbers."""
     pin = valid_pincode(pincode)
     n = await pros_in(pin, lat, lng)
+    if request is not None:
+        await _log_check(request, pin, n > 0, n, "".join(ch for ch in src if ch.isalnum()))
     return {"pincode": pin, "serviceable": n > 0, "pros": n}
 
 

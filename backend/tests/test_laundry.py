@@ -1210,3 +1210,30 @@ def test_admin_notifications_feed_lists_what_needs_attention():
         assert f["now"] and all(i["id"] and i["title"] and i["section"] for i in f["items"])
     import asyncio
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- how many people check their pincode
+def test_pincode_checks_are_counted_for_the_admin():
+    class Req:                                                                     # what the endpoint reads from a request
+        def __init__(self, ip, ua="phone"): self.headers = {"x-forwarded-for": ip, "user-agent": ua}; self.client = None
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        await O.availability("122002", None, None, "landing", Req("1.1.1.1"))
+        await O.availability("122002", None, None, "landing", Req("1.1.1.1"))      # same person, same pincode, seconds later: counted once
+        await O.availability("122002", None, None, "landing", Req("2.2.2.2"))      # another person
+        await O.availability("560001", None, None, "landing", Req("1.1.1.1"))      # the first person tries a pincode we do not serve
+        await O.availability("122002")                                           # a direct call without a request is not counted and does not fail
+        a = await AD.areas(ADMIN)
+        c = a["checks"]
+        assert c["today"] == {"checks": 3, "people": 2, "served": 2, "landing": 3}
+        assert c["week"]["checks"] == 3 and c["month"]["checks"] == 3
+        assert c["days"][-1]["checks"] == 3 and c["days"][-1]["people"] == 2 and len(c["days"]) == 14
+        rows = {r["pincode"]: r for r in a["areas"]}
+        assert rows["122002"]["checks"] == 2 and rows["122002"]["people"] == 2
+        assert rows["560001"]["checks"] == 1 and rows["560001"]["pros"] == 0       # demand in a place with no Pro shows up even though nothing else is there
+        assert a["areas"][0]["pincode"] == "122002"                                # busiest first
+        raw = await d.ld_pincode_checks.find_one({})
+        assert "1.1.1.1" not in str(raw) and len(raw["visitor"]) == 16             # the address itself is never stored
+    import asyncio
+    asyncio.run(go())
