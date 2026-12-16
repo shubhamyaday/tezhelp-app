@@ -4,6 +4,7 @@ import {
   Platform,
   Modal,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   TextInputProps,
@@ -329,7 +330,9 @@ export function Sheet({ visible, onClose, title, children, testID }: { visible: 
               <Icon name="x" size={18} color={colors.onSurface} />
             </Pressable>
           </View>
-          {children}
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: space.lg, paddingBottom: space.sm }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator nestedScrollEnabled>
+            {children}
+          </ScrollView>
         </View>
       </View>
     </Modal>
