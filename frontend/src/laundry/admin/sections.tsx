@@ -412,7 +412,7 @@ export function PricesSection({ tick }: { tick: number }) {
   if (!data) return <Loading />;
   const p = edit || data.prices;
   const upd = (sv: string, sp: string, k: string, v: any) => setEdit({ ...p, [sv]: { ...p[sv], [sp]: { ...p[sv][sp], [k]: v } } });
-  const proOf = (e: any) => Math.floor((e.customer * (100 - Number(e.commission_pct || 0))) / 100 / 100 + 0.5) * 100;   // same rounding as the server
+  const proOf = (e: any) => Math.floor((e.customer * (100 - Number(e.commission_pct || 0))) / 100 + 0.5);   // exact, to the paisa: 75% of Rs 69 is Rs 51.75
   const save = async () => {
     const out: any = {};
     for (const [sv] of SV) for (const sp of ["next_day", "express"]) (out[sv] ||= {})[sp] = { customer: p[sv][sp].customer, commission_pct: Number(p[sv][sp].commission_pct) };
@@ -422,7 +422,7 @@ export function PricesSection({ tick }: { tick: number }) {
   return (
     <View style={{ gap: space.md }}>
       <T v="h2">Prices and TezHelp's share</T>
-      <T color={colors.muted}>Set what the customer pays per kg and the % TezHelp keeps. The Pro earns the rest, rounded to the nearest rupee per kg. Changes apply to new orders only.</T>
+      <T color={colors.muted}>Set what the customer pays per kg and the % TezHelp keeps. The Pro earns exactly the rest: if TezHelp keeps 25%, the Pro gets 75.00% of every order. Changes apply to new orders only.</T>
       <Card style={{ flexDirection: "row", gap: space.md, alignItems: "flex-end" }}>
         <View style={{ flex: 1 }}><Input label="Use one TezHelp % for everything" keyboardType="numeric" value={all} onChangeText={setAll} placeholder="e.g. 40" testID="price-all-pct" /></View>
         <Button small variant="secondary" title="Apply to all" onPress={applyAll} />
@@ -438,7 +438,7 @@ export function PricesSection({ tick }: { tick: number }) {
               <View style={{ flex: 1 }}><Input label="TezHelp keeps %" keyboardType="numeric" value={String(e.commission_pct)} onChangeText={(v) => upd(sv, sp, "commission_pct", v)} testID={`price-${sv}-${sp}-pct`} /></View>
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <T color={colors.success} weight="bold">Pro earns {rupees(pro)} / kg</T>
+              <T color={colors.success} weight="bold">Pro earns {rupees(pro)} / kg ({Math.round((100 - Number(e.commission_pct || 0)) * 100) / 100}%)</T>
               <T color={colors.brandPrimary} weight="bold">TezHelp keeps {rupees(e.customer - pro)} / kg</T>
             </View>
           </Card>

@@ -51,12 +51,16 @@ async def revenue_totals(start, end) -> dict:
         q["at"] = {"$gte": iso(start), "$lt": iso(end)}
     billed = pro = disc = 0
     credits = refunds = claims = tips = 0
-    cash = gst = fees = 0
+    cash = gst = fees = gst_billed = gst_paid = 0
     orders = set()
     async for e in db.ld_ledger.find(q, {"_id": 0}):
         k, a, d, c = e["kind"], e["account"], e["debit"], e["credit"]
         if a == "gst_payable":
-            gst += c - d
+            if k == "gst_payment":
+                gst_paid += d - c                                   # GST handed over to the government
+            else:
+                gst += c - d
+                gst_billed += c if k == "delivery" else 0
         elif a == "fee_revenue":
             fees += c - d
         elif k == "delivery":
@@ -79,7 +83,8 @@ async def revenue_totals(start, end) -> dict:
             cash += d
     commission = billed - pro
     net = commission + fees - disc - credits - refunds - claims
-    return {"orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
+    kept = commission + fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims
+    return {"customers_paid": billed + fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
             "claims": claims, "tezhelp_net": net, "money_received": cash, "gst_collected": gst, "trust_fees": fees, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
@@ -114,7 +119,7 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
                 b["grams"] += (o.get("final_grams") or o.get("est_grams") or 0) if e["credit"] else 0
     def fin(k, v, **extra):
         return {"key": k, "orders": v["orders"], "kg": round(v["grams"] / 1000, 1), "billed": v["billed"], "pro_share": v["pro"], "tezhelp": v["billed"] - v["pro"],
-                "tezhelp_after_discount": v["billed"] - v["pro"] - v["discount"], "discount": v["discount"], "take_rate": round((v["billed"] - v["pro"]) * 100 / v["billed"], 1) if v["billed"] else 0, **extra}
+                "tezhelp_after_discount": v["billed"] - v["pro"] - v["discount"], "discount": v["discount"], "take_rate": round((v["billed"] - v["pro"]) * 100 / v["billed"], 1) if v["billed"] else 0, "pro_pct": round(v["pro"] * 100 / v["billed"], 2) if v["billed"] else 0, **extra}
     # a continuous day axis so quiet days show as zero
     series = []
     if by_day:
@@ -145,7 +150,34 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
             "by_day": series,
             "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
             "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],
-            "top_pros": sorted((fin(k, v, name=(pros.get(k) or {}).get("name", "Unknown")) for k, v in by_pro.items()), key=lambda r: -r["pro_share"])[:15]}
+            "top_pros": sorted((fin(k, v, name=(pros.get(k) or {}).get("name", "Unknown")) for k, v in by_pro.items()), key=lambda r: -r["pro_share"])[:15],
+            "gst": await gst_position(db), "declared": await declared_split()}
+
+
+async def declared_split() -> list:
+    """The split the admin has set, per service and speed: what the customer pays per kg and the Pro's and TezHelp's exact share of it."""
+    cfg = await get_config()
+    out = []
+    for sv, speeds in cfg["prices"].items():
+        for sp, e in speeds.items():
+            pct = float(e["commission_pct"])
+            out.append({"key": f"{sv}|{sp}", "customer": int(e["customer"]), "tezhelp_pct": pct, "pro_pct": round(100 - pct, 2), "pro_rate": int(e["pro"]), "tezhelp_rate": int(e["tezhelp"])})
+    return out
+
+
+async def gst_position(db) -> dict:
+    """GST: what is still to be paid to the government (all time), by month, and the payments already recorded."""
+    months: dict = defaultdict(lambda: {"collected": 0, "paid": 0})
+    to_pay = 0
+    async for e in db.ld_ledger.find({"account": "gst_payable"}, {"_id": 0, "at": 1, "kind": 1, "debit": 1, "credit": 1}):
+        to_pay += e["credit"] - e["debit"]
+        m = ist(parse(e["at"])).strftime("%Y-%m")
+        if e["kind"] == "gst_payment":
+            months[m]["paid"] += e["debit"]
+        else:
+            months[m]["collected"] += e["credit"] - e["debit"]
+    pays = [p async for p in db.ld_gst_payments.find({}, {"_id": 0}).sort("at", -1).limit(10)]
+    return {"to_pay": to_pay, "months": [{"month": m, **v} for m, v in sorted(months.items(), reverse=True)[:6]], "payments": pays}
 
 
 @reports_router.get("/analytics")

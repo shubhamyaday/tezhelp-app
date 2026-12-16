@@ -50,6 +50,24 @@ async def overview(admin: dict = Depends(admin_only)):
                      "open_claims": await db.ld_claims.count_documents({"status": "open"}), "revenue_today": revenue}, "alerts": alerts, "orders": active}
 
 
+class GstPaidIn(BaseModel):
+    amount: int = Field(ge=100, le=100_000_000)               # paise
+    note: str = Field(default="", max_length=200)
+
+
+@admin_router.post("/gst-payments")
+async def gst_payment(body: GstPaidIn, admin: dict = Depends(admin_only)):
+    """Record GST paid to the government, so "GST still to pay" goes down. The money leaves the bank: gst_payable down, gateway (cash) out."""
+    due = await C.balance("gst_payable")
+    if body.amount > due:
+        raise HTTPException(400, f"That is more than the GST still to pay (Rs {due // 100})")
+    pid = uid()
+    await C.post("gst_payment", pid, [("gst_payable", body.amount, 0), ("gateway", 0, body.amount)])
+    await C._db().ld_gst_payments.insert_one({"id": pid, "at": iso(now()), "amount": body.amount, "note": body.note.strip(), "by": admin["id"]})
+    await audit(admin, "gst_payment", "ld_gst_payment", pid, {"amount": body.amount})
+    return {"ok": True, "to_pay": due - body.amount}
+
+
 # What the admin needs to notice, newest first. The dashboard asks for this every 3 seconds, so it is a handful of small, limited queries.
 URGENT_ALERTS = ("sos", "unaccepted", "payment_failed", "claim", "late_risk")
 

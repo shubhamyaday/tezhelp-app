@@ -82,9 +82,15 @@ DEFAULT_CONFIG = {
 }
 
 
+def pro_part(amount: int, commission_pct: float) -> int:
+    """The Pro's share of an amount in paise: exactly (100 - TezHelp's %) of it, to the nearest paisa. With 25% commission the Pro gets 75.00% of the price, never 75.4%.
+    Money is always worked out on the whole order, not on a rounded per-kg rate."""
+    return int(math.floor(amount * (100 - float(commission_pct)) / 100 + 0.5))
+
+
 def pro_rate(customer: int, pct: float) -> int:
-    """What a Pro earns per kg: the customer rate less TezHelp's commission, to the nearest rupee."""
-    return int(math.floor(customer * (100 - pct) / 100 / 100 + 0.5)) * 100
+    """What a Pro earns per kg, in paise (Rs 69 a kg at 75% is Rs 51.75). For showing the rate; what a Pro is paid is `pro_part` of the order."""
+    return pro_part(customer, pct)
 
 
 def _commission_from_rate(customer: int, pro: int) -> float:
@@ -229,10 +235,11 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     g = cfg.get("gst") or {}
     gst_pct, svc_pct = float(g.get("pct", 0)), float(g.get("service_pct", 0))
     taxable = subtotal - discount + fee
-    gp = gst_parts(subtotal, discount, amount_for(bg, pr["pro"]), fee, gst_pct, svc_pct)
+    pro_share = pro_part(subtotal, pr["commission_pct"])        # exactly the declared share of the price, before any coupon (a coupon is TezHelp's cost)
+    gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
     gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": amount_for(bg, pr["pro"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
 
 
 def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:
@@ -246,7 +253,9 @@ def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_p
 
 
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:
-    return amount_for(billable_grams(grams, cfg), kg_price(cfg, service, speed)["pro"])
+    """What the Pro earns for this weight: the declared % of the price of the whole order."""
+    e = kg_price(cfg, service, speed)
+    return pro_part(amount_for(billable_grams(grams, cfg), e["customer"]), e["commission_pct"])
 
 
 # ---------------------------------------------------------------- slots

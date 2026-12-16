@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 
-import { Pill, SERVICE, SPEED, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { api } from "@/src/api";
+import { Pill, SERVICE, SPEED, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
-import { Card, Chip, Empty, ErrorView, Loading, T } from "@/src/ui";
+import { Button, Card, Chip, Empty, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
 const PERIODS: [string, number][] = [["Today", 1], ["7 days", 7], ["30 days", 30], ["90 days", 90], ["All time", 0]];
 const COST = "#B7791F";
@@ -104,6 +105,35 @@ function Table({ head, rows }: { head: string[]; rows: (string | React.ReactNode
 
 const svcName = (k: string) => { const [s, p] = k.split("|"); return `${(SERVICE as any)[s] || s} · ${(SPEED as any)[p] || p}`; };
 
+const pct = (n: number) => `${Math.round(n * 100) / 100}%`;
+const share = (part: number, whole: number) => (whole > 0 ? Math.round((part * 10000) / whole) / 100 : 0);
+
+/** Where every rupee a customer paid goes: the government (GST), the Pros, and TezHelp (commission + Trust & Safety Fee). */
+function WhereItGoes({ t }: { t: any }) {
+  const { colors } = useTheme();
+  const total = t.customers_paid, gst = t.gst_billed, pro = t.pro_share, tez = t.tezhelp_kept;
+  const rows: [string, number, string, string][] = [
+    ["TezHelp", tez, colors.brandPrimary, "Commission + Trust & Safety Fees, after coupons"],
+    ["Pros", pro, colors.success, "Exactly the share you declared, per service"],
+    ["GST to the government", gst, COST, "Not TezHelp's money"],
+  ];
+  return (
+    <Card style={{ gap: space.md }} testID="where-it-goes">
+      <View><T v="h3">Where customers' money goes</T><T v="caption" color={colors.muted}>Customers paid {rupees(total)} on {t.orders} delivered {t.orders === 1 ? "order" : "orders"}</T></View>
+      <View style={{ flexDirection: "row", height: 22, borderRadius: 11, overflow: "hidden", backgroundColor: colors.border }}>
+        {rows.map(([l, v, c]) => (v > 0 ? <View key={l} style={{ flex: v, backgroundColor: c }} /> : null))}
+      </View>
+      {rows.map(([l, v, c, note]) => (
+        <View key={l} style={{ flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
+          <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: c }} />
+          <View style={{ flex: 1, minWidth: 140 }}><T weight="bold">{l}</T><T v="caption" color={colors.muted}>{note}</T></View>
+          <View style={{ alignItems: "flex-end" }}><T weight="extrabold" color={c}>{rupees(v)}</T><T v="caption" color={colors.muted}>{pct(share(v, total))} of what was paid</T></View>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------- overview
 export function OverviewSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
@@ -111,8 +141,8 @@ export function OverviewSection({ tick }: { tick: number }) {
   const rev = usePoll<any>(`/laundry/admin/revenue?days=${days}`, [tick, days], 30);
   const an = usePoll<any>(`/laundry/admin/analytics?days=${days}`, [tick, days], 30);
   const live = usePoll<any>("/laundry/admin/overview", [tick], 15);
-  if (!rev.data || !an.data) return rev.error ? <ErrorView message={rev.error} onRetry={rev.reload} /> : <Loading />;
-  const t = rev.data.totals, p = rev.data.previous, a = an.data;
+  if (!rev.data || !an.data) return rev.error || an.error ? <ErrorView message={(rev.error || an.error) as string} onRetry={() => { rev.reload(); an.reload(); }} /> : <Loading />;
+  const t = rev.data.totals, p = rev.data.previous, a = an.data, g = rev.data.gst;
   const k = live.data?.kpis;
   return (
     <View style={{ gap: space.lg }}>
@@ -126,21 +156,26 @@ export function OverviewSection({ tick }: { tick: number }) {
           <Kpi label="Pros online now" value={String(k.pros_online)} />
         </Grid>
       ) : null}
-      <T v="h2">Business</T>
+
+      <T v="h2">Money</T>
       <Grid>
-        <Kpi testID="ov-orders" label="Orders delivered" value={String(a.orders.delivered)} sub={`${a.orders.created} booked`} delta={p ? <Delta cur={t.orders} prev={p.orders} /> : null} />
-        <Kpi label="Sales billed" value={rupees(t.billed)} delta={<Delta cur={t.billed} prev={p?.billed} />} sub={`Average order ${rupees(t.avg_order)}`} />
-        <Kpi testID="ov-net" label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} sub={`${t.net_margin}% of sales`} />
-        <Kpi label="Paid to Pros" value={rupees(t.pro_share)} tone={colors.success} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} sub={`Plus ${rupees(t.tips)} in tips`} />
+        <Kpi testID="ov-orders" label="Orders delivered" value={String(a.orders.delivered)} sub={`${a.orders.created} booked · average ${rupees(t.avg_order)}`} delta={p ? <Delta cur={t.orders} prev={p.orders} /> : null} />
+        <Kpi testID="ov-paid" label="Customers paid" value={rupees(t.customers_paid)} sub="Everything, GST included" delta={<Delta cur={t.customers_paid} prev={p?.customers_paid} />} />
+        <Kpi testID="ov-net" label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} sub={`After offers, refunds and claims · ${t.net_margin}% of sales`} />
+        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} sub={`${pct(share(t.pro_share, t.billed))} of sales · plus ${rupees(t.tips)} tips`} />
+        <Kpi testID="ov-fees" label="Trust & Safety Fees" value={rupees(t.trust_fees)} tone={colors.brandPrimary} sub="All TezHelp revenue" />
+        <Kpi testID="ov-gst" label="GST still to pay" value={rupees(g.to_pay)} tone={g.to_pay ? COST : undefined} sub={`${rupees(t.gst_collected)} collected in this period`} />
       </Grid>
-      <Card style={{ gap: space.md }}>
-        <T v="h3">Who gets what from sales</T>
-        <Split a={t.tezhelp_commission} b={t.pro_share} aLabel="TezHelp" bLabel="Pros" aColor={colors.brandPrimary} bColor={colors.success} />
-      </Card>
+      <WhereItGoes t={t} />
       <Card style={{ gap: space.md }}>
         <T v="h3">Daily sales</T>
         <Bars rows={rev.data.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
       </Card>
+      <Grid>
+        <Kpi label="Owed to Pros right now" value={rupees(rev.data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
+        <Kpi label="Held in customer wallets" value={rupees(rev.data.wallet_balances)} tone={COST} sub="Topped up, not yet spent" />
+      </Grid>
+
       <T v="h2">Service quality</T>
       <Grid>
         <Kpi label="On time" value={a.quality.on_time_rate == null ? "n/a" : `${a.quality.on_time_rate}%`} sub={`${a.quality.late} late`} />
@@ -151,6 +186,57 @@ export function OverviewSection({ tick }: { tick: number }) {
       <T v="h2">Top areas</T>
       <Table head={["Pincode", "Orders", "Pros", "Waitlist"]} rows={a.areas.slice(0, 6).map((r: any) => [r.pincode, String(r.orders), String(r.pros), String(r.waitlist)])} />
     </View>
+  );
+}
+
+// ---------------------------------------------------------------- GST
+function GstCard({ data, reload }: { data: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const g = data.gst, t = data.totals;
+  const [amt, setAmt] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pay = async () => {
+    const paise = Math.round(Number(amt) * 100);
+    if (!(paise >= 100)) return toast("Enter the amount you paid, in rupees", "error");
+    if (paise > g.to_pay) return toast(`That is more than the GST still to pay (${rupees(g.to_pay)})`, "error");
+    setBusy(true);
+    try { await api("/laundry/admin/gst-payments", { method: "POST", body: { amount: paise, note } }); setAmt(""); setNote(""); toast("GST payment recorded"); reload(); }
+    catch (e: any) { toast(e.message, "error"); }
+    setBusy(false);
+  };
+  return (
+    <Card style={{ gap: space.md }} testID="gst-card">
+      <View><T v="h3">GST</T><T v="caption" color={colors.muted}>Collected from customers on top of the price. It is the government's money, not TezHelp revenue.</T></View>
+      <View style={{ backgroundColor: colors.sunSoft, borderRadius: radius.lg, padding: space.lg }}>
+        <T v="caption" weight="bold" color={colors.sunInk}>Still to pay the government</T>
+        <T style={{ fontSize: 30, lineHeight: 36 }} weight="extrabold" color={colors.sunInk} testID="gst-to-pay">{rupees(g.to_pay)}</T>
+        <T v="caption" color={colors.sunInk}>All GST collected so far, less what you have recorded as paid</T>
+      </View>
+      <View>
+        <Line label="GST collected in this period" value={rupees(t.gst_collected)} />
+        <Line label="GST paid in this period" value={rupees(t.gst_paid)} />
+      </View>
+      {g.months.length ? (
+        <>
+          <T weight="bold">By month</T>
+          <Table head={["Month", "Collected", "Paid"]} rows={g.months.map((m: any) => [m.month, rupees(m.collected), rupees(m.paid)])} />
+        </>
+      ) : null}
+      <T weight="bold">Record a GST payment</T>
+      <T v="caption" color={colors.muted}>After you pay on the GST portal, enter the amount so this number goes down.</T>
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <View style={{ width: 140 }}><Input keyboardType="numeric" placeholder="Amount (₹)" value={amt} onChangeText={setAmt} testID="gst-amount" /></View>
+        <View style={{ flex: 1, minWidth: 160 }}><Input placeholder="Note, e.g. November return" value={note} onChangeText={setNote} testID="gst-note" /></View>
+        <Button small title="Record" onPress={pay} disabled={busy || !g.to_pay} testID="gst-record" />
+      </View>
+      {g.payments.length ? (
+        <>
+          <T weight="bold">Payments recorded</T>
+          {g.payments.map((x: any) => <Line key={x.id} label={x.note || "GST payment"} note={istTime(x.at)} value={rupees(x.amount)} />)}
+        </>
+      ) : null}
+    </Card>
   );
 }
 
@@ -165,36 +251,39 @@ export function RevenueSection({ tick }: { tick: number }) {
     <View style={{ gap: space.lg }}>
       <Periods days={days} set={setDays} />
       <Grid>
-        <Kpi label="Sales billed" value={rupees(t.billed)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"}`} delta={<Delta cur={t.billed} prev={data.previous?.billed} />} testID="rev-billed" />
-        <Kpi label="TezHelp's share" value={rupees(t.tezhelp_commission)} tone={colors.brandPrimary} sub={`${t.take_rate}% of sales`} delta={<Delta cur={t.tezhelp_commission} prev={data.previous?.tezhelp_commission} />} testID="rev-commission" />
-        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`${t.billed ? Math.round((100 - t.take_rate) * 10) / 10 : 0}% of sales`} testID="rev-pro" />
-        <Kpi label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`After offers and refunds · ${t.net_margin}%`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
+        <Kpi label="Customers paid" value={rupees(t.customers_paid)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"} · GST included`} delta={<Delta cur={t.customers_paid} prev={data.previous?.customers_paid} />} testID="rev-paid" />
+        <Kpi label="TezHelp revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`After offers, refunds and claims · ${t.net_margin}%`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
+        <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`${pct(share(t.pro_share, t.billed))} of sales`} testID="rev-pro" />
+        <Kpi label="GST to pay" value={rupees(data.gst.to_pay)} tone={data.gst.to_pay ? COST : undefined} sub="Still owed to the government" testID="rev-gst" />
       </Grid>
 
-      <Card style={{ gap: space.md }}>
-        <T v="h3">Who gets what from every ₹100 billed</T>
-        <Split a={t.tezhelp_commission} b={t.pro_share} aLabel="TezHelp" bLabel="Pros" aColor={colors.brandPrimary} bColor={colors.success} />
-      </Card>
+      <WhereItGoes t={t} />
 
       <Card style={{ gap: 0 }} testID="rev-waterfall">
-        <T v="h3" style={{ marginBottom: 6 }}>From sales to TezHelp's net revenue</T>
-        <Line label="Sales billed to customers (before GST)" value={rupees(t.billed)} bold />
-        <Line indent label="Paid to Pros for the work" value={`− ${rupees(t.pro_share)}`} tone={colors.success} note="What Pros earned on delivered orders" />
-        <Line label="TezHelp's share of sales" value={rupees(t.tezhelp_commission)} bold tone={colors.brandPrimary} />
+        <T v="h3" style={{ marginBottom: 6 }}>TezHelp's revenue, line by line</T>
+        <Line label="Sales billed (price of the service, before GST)" value={rupees(t.billed)} bold />
+        <Line indent label="Paid to Pros for the work" value={`− ${rupees(t.pro_share)}`} tone={colors.success} note={`${pct(share(t.pro_share, t.billed))} of sales`} />
+        <Line label="TezHelp's commission" value={rupees(t.tezhelp_commission)} bold tone={colors.brandPrimary} note={`${t.take_rate}% of sales`} />
         <Line indent label="Plus Trust & Safety Fees" value={`+ ${rupees(t.trust_fees)}`} tone={colors.success} note="Flat fee per completed order, all TezHelp's" />
         <Line indent label="Coupon discounts" value={`− ${rupees(t.discounts)}`} tone={COST} />
+        <Line label="Kept from customers' payments" value={rupees(t.tezhelp_kept)} bold tone={colors.brandPrimary} />
         <Line indent label="Credits given (late, referral, goodwill)" value={`− ${rupees(t.credits_given)}`} tone={COST} />
         <Line indent label="Refunds" value={`− ${rupees(t.refunds)}`} tone={COST} />
         <Line indent label="Claims paid" value={`− ${rupees(t.claims)}`} tone={COST} />
         <Line label="TezHelp net revenue" value={rupees(t.tezhelp_net)} bold tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} />
       </Card>
 
+      <GstCard data={data} reload={reload} />
+
+      <T v="h2">The split you declared</T>
+      <T color={colors.muted}>What the customer pays per kg and how it is shared. The Pro's share is exactly this percentage of every order, to the paisa. Change it in Prices.</T>
+      <Table head={["Service", "Customer pays", "Pro gets", "TezHelp keeps"]} rows={data.declared.map((r: any) => [svcName(r.key), `${rupees(r.customer)}/kg`, `${pct(r.pro_pct)} · ${rupees(r.pro_rate)}/kg`, `${pct(r.tezhelp_pct)} · ${rupees(r.tezhelp_rate)}/kg`])} />
+
       <Grid>
         <Kpi label="Money received (Razorpay)" value={rupees(t.money_received)} sub="Wallet top-ups paid online" />
         <Kpi label="Held in customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub="Owed back to customers: topped up, not spent" />
-        <Kpi label="GST collected" value={rupees(t.gst_collected)} tone={COST} sub="Owed to the government, not TezHelp revenue" />
-        <Kpi label="Tips" value={rupees(t.tips)} tone={colors.success} sub="100% goes to Pros, not TezHelp revenue" />
         <Kpi label="Owed to Pros right now" value={rupees(data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
+        <Kpi label="Tips" value={rupees(t.tips)} tone={colors.success} sub="100% goes to Pros, not TezHelp revenue" />
       </Grid>
 
       <Card style={{ gap: space.md }}>
@@ -203,7 +292,7 @@ export function RevenueSection({ tick }: { tick: number }) {
       </Card>
 
       <T v="h2">By service</T>
-      <Table head={["Service", "Orders", "Sales", "TezHelp", "Pros"]} rows={data.by_service.map((r: any) => [svcName(r.key), String(r.orders), rupees(r.billed), `${rupees(r.tezhelp)} (${r.take_rate}%)`, rupees(r.pro_share)])} />
+      <Table head={["Service", "Orders", "Sales", "TezHelp", "Pros"]} rows={data.by_service.map((r: any) => [svcName(r.key), String(r.orders), rupees(r.billed), `${rupees(r.tezhelp)} (${r.take_rate}%)`, `${rupees(r.pro_share)} (${pct(r.pro_pct)})`])} />
       <T v="h2">By area</T>
       <Table head={["Pincode", "Orders", "Sales", "TezHelp", "Pros"]} rows={data.by_pincode.map((r: any) => [r.key, String(r.orders), rupees(r.billed), rupees(r.tezhelp), rupees(r.pro_share)])} />
       <T v="h2">Top earning Pros</T>
