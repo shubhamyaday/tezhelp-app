@@ -68,7 +68,8 @@ DEFAULT_CONFIG = {
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},
-    "cutoff": {"next_day": "20:00", "express": "11:00"},          # next_day: last time to book a next-morning slot; express: last time to book same-day
+    "cutoff": {"next_day": "23:55", "express": "11:00"},          # next_day: last time today to book for tomorrow (any slot, morning included); express: last time to book same-day
+    "slots_off": {"next_day": [], "express": []},                 # pickup slots (by start time) the admin has switched off; customers see them greyed out
     "advance_days": 15,                                          # how many days ahead a customer can book a pickup (today + this many)
     "dispatch_lead_hours": 24,                                   # an order booked further ahead than this is held, then offered to Pros this long before pickup
     "min_lead_minutes": {"next_day": 60, "express": 30},
@@ -276,14 +277,12 @@ def slots_for(cfg: dict, speed: str, at: Optional[datetime] = None) -> list:
             start = at_ist(d, s)
             if start - at < lead:
                 continue
-            morning = int(s.split(":")[0]) < 12
-            if speed == "next_day" and d == at.date() + timedelta(days=1) and morning and at >= at_ist(at.date(), cutoff):
-                continue                                # after 8pm the next-morning slots are closed
-            if speed == "next_day" and d == at.date() + timedelta(days=1) and not morning and at >= at_ist(at.date(), "23:00"):
-                continue
+            if speed == "next_day" and d == at.date() + timedelta(days=1) and at >= at_ist(at.date(), cutoff):
+                continue                                # tomorrow's slots (morning too) close at the cutoff, 11:55 pm by default
             gap = (d - at.date()).days
             name = "Today" if gap == 0 else "Tomorrow" if gap == 1 else d.strftime("%a %-d %b")
-            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d))})
+            on = s not in (cfg.get("slots_off") or {}).get(speed, [])
+            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d)), "available": on, "note": "" if on else "Not available right now"})
     return out
 
 

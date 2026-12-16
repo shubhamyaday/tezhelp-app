@@ -130,7 +130,7 @@ export function TaxRow({ amount, label = "Est. govt. taxes", title = "About taxe
 
 export const TAX_EXPLAINER = "Taxes are calculated on TezHelp service charges as per applicable government regulations and may vary based on the final amount. This excludes any taxes applicable on the service provider's charges. Please refer to your invoice for a complete breakdown.";
 
-export type Opt = { key: string; label: string; sub?: string; testID?: string; icon?: string };
+export type Opt = { key: string; label: string; sub?: string; testID?: string; icon?: string; disabled?: boolean };
 
 /** Choices laid out as an even grid of tiles that fill the width, instead of a ragged wrap of pills. An odd last tile stretches across the row. */
 export function OptionGrid({ items, value, onSelect, cols = 2, gap = space.sm, minHeight = 60 }: { items: Opt[]; value?: string | null; onSelect: (k: string) => void; cols?: number; gap?: number; minHeight?: number }) {
@@ -143,8 +143,8 @@ export function OptionGrid({ items, value, onSelect, cols = 2, gap = space.sm, m
         const wide = stretchLast && i === items.length - 1;
         return (
           <View key={it.key} style={{ width: wide ? "100%" : `${100 / cols}%`, padding: gap / 2 }}>
-            <Pressable testID={it.testID} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onSelect(it.key)}
-              style={{ minHeight, borderRadius: radius.md, borderWidth: 1.5, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary, alignItems: "center", justifyContent: "center", paddingVertical: space.sm, paddingHorizontal: space.sm, gap: 2 }}>
+            <Pressable testID={it.testID} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !!it.disabled }} disabled={it.disabled} onPress={() => onSelect(it.key)}
+              style={{ opacity: it.disabled ? 0.45 : 1, minHeight, borderRadius: radius.md, borderWidth: 1.5, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary, alignItems: "center", justifyContent: "center", paddingVertical: space.sm, paddingHorizontal: space.sm, gap: 2 }}>
               {it.icon ? <Icon name={it.icon as any} size={18} color={on ? colors.brandPrimary : colors.muted} /> : null}
               <T weight="bold" color={on ? colors.brandPrimary : colors.onSurface} style={{ textAlign: "center" }}>{it.label}</T>
               {it.sub ? <T v="caption" color={colors.muted} style={{ textAlign: "center" }}>{it.sub}</T> : null}

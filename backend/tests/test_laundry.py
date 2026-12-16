@@ -106,9 +106,11 @@ def test_slots_and_cutoffs():
     at = lambda h, m=0: datetime(2026, 12, 11, h, m, tzinfo=C.IST)
     days = sorted({s["date"] for s in C.slots_for(CFG, "next_day", at(18))})
     assert days[:2] == ["2026-12-11", "2026-12-12"] and days[-1] == "2026-12-26" and len(days) == 16        # today + 15 days ahead
-    after = C.slots_for(CFG, "next_day", at(20, 30))
-    assert all(int(s["start"][:2]) >= 17 for s in after if s["date"] == "2026-12-12")             # next-morning slots closed after 8pm
-    assert any(s["date"] == "2026-12-13" and s["start"] == "07:00" for s in after)                # ...but later mornings are open
+    late = C.slots_for(CFG, "next_day", at(23, 30))
+    assert [s["start"] for s in late if s["date"] == "2026-12-12"] == ["07:00", "09:00", "17:00", "19:00"]       # tomorrow morning is bookable until 11:55 pm
+    after = C.slots_for(CFG, "next_day", at(23, 56))
+    assert not any(s["date"] == "2026-12-12" for s in after)                                      # ...then tomorrow closes
+    assert any(s["date"] == "2026-12-13" and s["start"] == "07:00" for s in after)                # but later mornings are open
     assert C.slots_for(CFG, "express", at(11, 5))[0]["date"] == "2026-12-12"                      # express cut-off 11am: today is closed, tomorrow on is open
     ex = C.slots_for(CFG, "express", at(6, 0))
     assert [s["start"] for s in ex if s["date"] == "2026-12-11"] == ["07:00", "09:00"][-len([s for s in ex if s["date"] == "2026-12-11"]):] and max(s["date"] for s in ex) == "2026-12-26"
@@ -1455,5 +1457,28 @@ def test_every_booking_adds_up_order_value_less_discount_is_the_sale_split_into_
         s = await AD.orders_summary(ADMIN)
         assert s["booked_today"] == 1 and s["sale_today"] == 27400 and s["counts"]["delivered"] == 1
         assert rev["wallet_customers"] == 1 and rev["wallet_balances"] == await C.wallet_balance(cust["id"])
+    import asyncio
+    asyncio.run(go())
+
+
+def test_admin_can_switch_pickup_slots_off_and_customers_see_them_unavailable():
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(slots_off={"next_day": ["07:00", "99:99"], "express": []}), ADMIN)
+        cfg = await C.get_config()
+        assert cfg["slots_off"]["next_day"] == ["07:00"]                                         # only real slots are kept
+        sl = C.slots_for(cfg, "next_day", NOW)
+        assert all((not s["available"]) == (s["start"] == "07:00") for s in sl) and any(s["start"] == "07:00" for s in sl)
+        assert all(s["note"] for s in sl if not s["available"])
+        off = next(s for s in sl if s["start"] == "07:00" and s["date"] == sl[0]["date"] or s["start"] == "07:00")
+        await fund(cust, 500000)
+        with pytest.raises(HTTPException) as e:
+            await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=off["date"], slot_start="07:00"), req(), cust)
+        assert "no longer available" in e.value.detail
+        on = next(s for s in sl if s["available"])
+        assert (await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=on["date"], slot_start=on["start"]), req(), cust))["status"] == "booked"
+        await AD.put_cfg(AD.ConfigIn(slots_off={"next_day": [], "express": []}), ADMIN)         # switched back on
+        assert all(s["available"] for s in C.slots_for(await C.get_config(), "next_day", NOW))
     import asyncio
     asyncio.run(go())

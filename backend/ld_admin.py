@@ -638,6 +638,7 @@ class ConfigIn(BaseModel):
     default_capacity_grams: Optional[int] = None
     gst: Optional[dict] = None
     trust_fee: Optional[dict] = None
+    slots_off: Optional[dict] = None
 
 
 def _clean_coupon(c: dict, seen: set) -> dict:
@@ -720,6 +721,13 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     if "coupons" in sets:
         seen: set = set()
         sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]
+    if "slots_off" in sets:
+        cfg0 = await get_config()
+        off = {}
+        for sp in SPEEDS:
+            valid = {s for s, _ in cfg0["slots"][sp]}
+            off[sp] = [s for s in (sets["slots_off"].get(sp) or []) if s in valid]
+        sets["slots_off"] = off
     flat = {}
     for k, v in sets.items():
         if k in ("gst", "trust_fee"):

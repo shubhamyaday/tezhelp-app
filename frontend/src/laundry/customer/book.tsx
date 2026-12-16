@@ -112,7 +112,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.date === slot.date && s.start === slot.start)) setSlot(slots.data[0] || null); }, [slots.data]); // eslint-disable-line
+  useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
   useEffect(() => {
     let off = false;
     api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code: applied } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => {
@@ -292,7 +292,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
                 {dates.map((d, i) => {
                   const on = d === day, dt = new Date(d + "T12:00:00");
                   return (
-                    <Pressable key={d} testID={`date-${d}`} accessibilityRole="button" onPress={() => setSlot(byDate[d].find((x) => slot && x.start === slot.start) || byDate[d][0])}
+                    <Pressable key={d} testID={`date-${d}`} accessibilityRole="button" onPress={() => setSlot(byDate[d].find((x) => slot && x.start === slot.start && x.available !== false) || byDate[d].find((x) => x.available !== false) || null)}
                       style={{ minWidth: 72, alignItems: "center", paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.lg, borderWidth: 1.5, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandPrimary : colors.surface }}>
                       <T v="caption" weight="bold" color={on ? "#fff" : colors.muted}>{word(d, i)}</T>
                       <T weight="extrabold" color={on ? "#fff" : undefined} style={{ fontSize: 20, lineHeight: 24 }}>{dt.getDate()}</T>
@@ -306,7 +306,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
                 <T v="caption" color={colors.muted}>{new Date(day + "T12:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</T>
               </View>
               <OptionGrid cols={2} value={slot ? slot.date + slot.start : null} onSelect={(k) => setSlot(list.find((x) => x.date + x.start === k))}
-                items={list.map((x) => { const h = parseInt(x.start, 10); return { key: x.date + x.start, label: `${x.start} – ${x.end}`, sub: h < 12 ? t("Morning") : h < 16 ? t("Afternoon") : t("Evening"), testID: `slot-${x.date}-${x.start}` }; })} />
+                items={list.map((x) => { const h = parseInt(x.start, 10); return { key: x.date + x.start, disabled: x.available === false, label: `${x.start} – ${x.end}`, sub: x.available === false ? t("Not available") : h < 12 ? t("Morning") : h < 16 ? t("Afternoon") : t("Evening"), testID: `slot-${x.date}-${x.start}` }; })} />
               {dates.length > 2 ? <T v="caption" color={colors.muted}>{t("You can book up to 15 days ahead. A Pro is lined up closer to your pickup day.")}</T> : null}
             </View>
           );

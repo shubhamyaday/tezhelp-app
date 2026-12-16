@@ -31,7 +31,7 @@ export const FAQS: Faq[] = [
   { group: "Pricing and payment", q: "Do you have offers?", a: "Use code FIRSTWASH for ₹100 off your first order. Invite a friend and you both get ₹100 credit after their first delivered order." },
   { group: "Pricing and payment", q: "Should I tip?", a: "Tips are never required. If you want to, you can tip ₹20, ₹50, ₹100 or any amount after delivery, and 100% goes to your Laundry Pro." },
   { group: "Pickup and delivery", q: "When will you pick up and bring my clothes back?", a: "Pick a pickup slot when you book. Next-day orders come back by 8 pm the next day. Express orders come back by 9 pm the same day." },
-  { group: "Pickup and delivery", q: "How late can I book?", a: "For a next-morning pickup, book by 8 pm. For Express the same day, book by 11 am." },
+  { group: "Pickup and delivery", q: "How late can I book?", a: "For a next-day pickup, book by 11:55 pm the night before, morning slots included. For Express the same day, book by 11 am." },
   { group: "Pickup and delivery", q: "Does pickup and delivery cost extra?", a: "No. Pickup and delivery are free." },
   { group: "Pickup and delivery", q: "Do I need to be home?", a: "Someone should hand over the bag and receive it. Your Pro finds you using the exact map pin you set. At delivery your Pro takes a photo at the door, or asks for the 4-digit code the app shows you." },
   { group: "Pickup and delivery", q: "Can I change or cancel my order?", a: "You can cancel free of charge until your clothes are picked up. After that, call support." },

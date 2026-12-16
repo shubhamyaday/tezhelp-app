@@ -237,7 +237,7 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
         raise HTTPException(409, "NOT_SERVICEABLE")
     cfg = await get_config()
     slot = next((s for s in slots_for(cfg, body.speed) if s["date"] == body.slot_date and s["start"] == body.slot_start), None)
-    if not slot:
+    if not slot or not slot.get("available", True):
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     q = await _quote(user, body)
     oid = uid()
