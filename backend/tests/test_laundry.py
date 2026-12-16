@@ -1349,3 +1349,55 @@ def test_admin_sees_one_customer_in_full():
             await AD.customer_detail("nobody", ADMIN)
     import asyncio
     asyncio.run(go())
+
+
+def test_a_coupon_can_be_edited_and_its_minimum_order_applies():
+    async def go():
+        d = await setup()
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "SAVE50", "type": "flat", "amount": 5000, "per_user_limit": 1}]), ADMIN)
+        cfg = await C.get_config()
+        assert C.quote(cfg, "wash_fold", "next_day", 5000, code="SAVE50")["discount"] == 5000
+        # edit: now needs an order of Rs 500+, wash and iron only, and a different amount
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "SAVE50", "type": "flat", "amount": 7500, "min_order": 50000, "services": ["wash_iron"], "per_user_limit": 1}]), ADMIN)
+        cfg = await C.get_config()
+        assert [c["amount"] for c in cfg["coupons"]] == [7500] and len(cfg["coupons"]) == 1
+        with pytest.raises(HTTPException) as e:
+            C.quote(cfg, "wash_fold", "next_day", 5000, code="SAVE50")
+        assert "wash" in str(e.value.detail).lower() or "service" in str(e.value.detail).lower()
+        assert C.quote(cfg, "wash_iron", "next_day", 5000, code="SAVE50")["discount"] == 7500       # 5 kg of wash and iron is Rs 545, above the Rs 500 minimum
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "SAVE50", "type": "flat", "amount": 7500, "min_order": 90000, "per_user_limit": 1}]), ADMIN)
+        with pytest.raises(HTTPException) as e:
+            C.quote(await C.get_config(), "wash_fold", "next_day", 5000, code="SAVE50")
+        assert "at least Rs 900" in e.value.detail
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "SAVE50", "type": "flat", "amount": 7500, "per_user_limit": 1}]), ADMIN)      # cleared in the form = no minimum any more
+        assert C.quote(await C.get_config(), "wash_fold", "next_day", 5000, code="SAVE50")["discount"] == 7500
+    import asyncio
+    asyncio.run(go())
+
+
+def test_customer_is_shown_the_coupons_they_can_use_and_why_not_the_others():
+    async def go():
+        d = await setup()
+        await AD.put_cfg(AD.ConfigIn(coupons=[
+            {"code": "BIGSAVE", "type": "flat", "amount": 10000, "min_order": 90000, "public": True, "per_user_limit": 1},
+            {"code": "FIRST100", "type": "flat", "amount": 10000, "first_order_only": True, "public": True, "per_user_limit": 1},
+            {"code": "TEN", "type": "percent", "percent": 10, "public": True, "per_user_limit": 1},
+            {"code": "SECRET", "type": "flat", "amount": 5000, "public": False, "per_user_limit": 1},
+            {"code": "OLD", "type": "flat", "amount": 5000, "public": True, "active": False, "per_user_limit": 1}]), ADMIN)
+        cust, pro = await make_customer(d), await make_pro(d)
+        body = O.QuoteIn(service="wash_fold", speed="next_day", est_grams=5000)
+        r = await O.available_coupons(body, cust)
+        by = {x["code"]: x for x in r}
+        assert set(by) == {"BIGSAVE", "FIRST100", "TEN"}                                       # private and paused codes are not shown
+        assert by["FIRST100"]["eligible"] and by["FIRST100"]["saving"] == 10000
+        assert by["TEN"]["eligible"] and by["TEN"]["saving"] == 3450                           # 10% of Rs 345
+        assert not by["BIGSAVE"]["eligible"] and "at least Rs 900" in by["BIGSAVE"]["reason"]
+        assert [x["eligible"] for x in r] == sorted((x["eligible"] for x in r), reverse=True)     # usable ones come first
+        big = await O.available_coupons(O.QuoteIn(service="wash_fold", speed="next_day", est_grams=14000), cust)
+        assert {x["code"]: x["eligible"] for x in big}["BIGSAVE"]                               # 14 kg is Rs 966: now it qualifies
+        await fund(cust, 500000)
+        await O.book(O.OrderIn(service="wash_fold", speed="next_day", est_grams=5000, slot_date=C.slots_for(CFG, "next_day", NOW)[0]["date"], slot_start=C.slots_for(CFG, "next_day", NOW)[0]["start"], code="FIRST100"), req(), cust)
+        after = {x["code"] for x in await O.available_coupons(body, cust)}
+        assert "FIRST100" not in after and "TEN" in after                                      # used, or first-order only and no longer first: gone
+    import asyncio
+    asyncio.run(go())

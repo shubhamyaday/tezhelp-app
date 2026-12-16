@@ -104,16 +104,43 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const [quote, setQuote] = useState<any>(null);
   const [step, setStep] = useState<"pick" | "pay">("pick");
   const [notes, setNotes] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState("");          // what is typed in the box
+  const [applied, setApplied] = useState("");     // the code the price is worked out with, only after Apply
+  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [offers, setOffers] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.date === slot.date && s.start === slot.start)) setSlot(slots.data[0] || null); }, [slots.data]); // eslint-disable-line
   useEffect(() => {
     let off = false;
-    api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => { if (!off) { setQuote(null); setErr(e.message); } });
+    api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code: applied } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => {
+      if (off) return;
+      if (applied) { setApplied(""); setCodeMsg({ ok: false, text: e.message }); return; }       // the order changed so the code no longer fits (for example the minimum): drop it, say why, price without it
+      setQuote(null); setErr(e.message);
+    });
     return () => { off = true; };
-  }, [service, speed, kg, code, me.data?.credits, step]);
+  }, [service, speed, kg, applied, me.data?.credits, step]);
+  useEffect(() => {
+    if (step !== "pay") return;
+    let off = false;
+    api("/laundry/coupons/available", { body: { service, speed, est_grams: Math.round(kg * 1000) } }).then((r) => { if (!off) setOffers(r || []); }).catch(() => { if (!off) setOffers([]); });
+    return () => { off = true; };
+  }, [service, speed, kg, step, applied]);
+  const applyCode = async (given?: string) => {
+    const c = (given ?? code).trim().toUpperCase();
+    if (!c) return;
+    setChecking(true); setCodeMsg(null);
+    try {
+      const q = await api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code: c } });
+      setApplied(c); setCode(c); setQuote(q); setErr("");
+      setCodeMsg({ ok: true, text: q.discount ? t("{code} applied. You save {amt}.", { code: c, amt: rupees(q.discount) }) : t("{code} applied.", { code: c }) });
+      track("coupon_applied", { coupon: c });
+    } catch (e: any) { setCodeMsg({ ok: false, text: e.message }); }
+    setChecking(false);
+  };
+  const removeCode = () => { setApplied(""); setCode(""); setCodeMsg(null); };
 
   if (me.loading || prices.loading) return <Loading />;
   if (me.error && !me.data) return <ErrorView message={me.error} onRetry={me.reload} />;
@@ -142,7 +169,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         if (b == null) return;
         await me.reload();
       }
-      const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code } });
+      const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code: applied } });
       track("purchase", { transaction_id: o.id, value: Math.round((o.paid ?? o.quote?.payable ?? quote?.payable ?? 0) / 100), currency: "INR", items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });
       toast(t("Booked! Finding your Laundry Pro."));
       setStep("pick"); setCode(""); setNotes("");
@@ -155,7 +182,32 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       <View style={{ gap: space.lg }}>
         <T v="h1">{t("Almost done")}</T>
         <Input label={t("Care notes (optional)")} value={notes} onChangeText={setNotes} multiline placeholder={t("Delicate shirt, no bleach...")} testID="care-notes" />
-        <Input label={t("Coupon code")} value={code} onChangeText={(v) => setCode(v.toUpperCase())} autoCapitalize="characters" testID="coupon" placeholder="FIRSTWASH" />
+        <View style={{ gap: space.sm }}>
+          <Input label={t("Coupon code")} value={code} onChangeText={(v) => { setCode(v.toUpperCase()); setCodeMsg(null); }} autoCapitalize="characters" editable={!applied} testID="coupon" placeholder="FIRSTWASH" />
+          {applied ? (
+            <Button small variant="light" title={t("Remove coupon")} onPress={removeCode} testID="coupon-remove" />
+          ) : code.trim() ? (
+            <Button small title={t("Apply")} loading={checking} onPress={() => applyCode()} testID="coupon-apply" />
+          ) : null}
+          {codeMsg ? <T v="small" color={codeMsg.ok ? colors.success : colors.error} testID={codeMsg.ok ? "coupon-ok" : "coupon-error"}>{codeMsg.text}</T> : null}
+          {!applied && offers.length ? (
+            <View style={{ gap: space.sm }} testID="coupon-offers">
+              <T v="label" color={colors.muted}>{t("Offers for you")}</T>
+              {offers.map((o) => (
+                <Pressable key={o.code} testID={`offer-${o.code}`} accessibilityRole="button" disabled={!o.eligible || checking} onPress={() => applyCode(o.code)} style={{ opacity: o.eligible ? 1 : 0.6 }}>
+                  <Card style={{ gap: 2, borderColor: o.eligible ? colors.success : colors.border, borderWidth: 1.5, borderStyle: "dashed" }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+                      <T weight="extrabold" style={{ letterSpacing: 1 }}>{o.code}</T>
+                      {o.eligible ? <T weight="bold" color={colors.brandPrimary}>{t("Tap to apply")}</T> : null}
+                    </View>
+                    <T>{o.title}</T>
+                    {o.eligible ? <T v="caption" color={colors.success}>{t("You save {amt} on this order", { amt: rupees(o.saving) })}</T> : <T v="caption" color={colors.muted}>{o.reason}</T>}
+                  </Card>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
         {err ? <T color={colors.error} testID="book-error">{err}</T> : null}
         {quote ? (
           <Card style={{ gap: space.sm }}>

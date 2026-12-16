@@ -553,7 +553,8 @@ function TaxFeesCard({ data, reload }: { data: any; reload: () => void }) {
   );
 }
 
-const blank = { code: "", type: "flat", amount: "", percent: "", max_discount: "", usage_limit: "", per_user_limit: "1", budget: "", min_order: "", starts_at: "", expires_at: "", first_order_only: false, public: false, note: "" };
+const blank = { code: "", type: "flat", amount: "", percent: "", max_discount: "", usage_limit: "", per_user_limit: "1", budget: "", min_order: "", starts_at: "", expires_at: "", first_order_only: false, public: false, note: "", services: [] as string[] };
+const inRupees = (p: any) => (p ? String(Math.round(Number(p)) / 100) : "");
 
 function CouponsSection({ tick }: { tick: number }) {
   const { colors } = useTheme();
@@ -569,10 +570,15 @@ function CouponsSection({ tick }: { tick: number }) {
     ...(c.type === "flat" ? { amount: rs(c.amount) } : { percent: Number(c.percent), ...(c.max_discount ? { max_discount: rs(c.max_discount) } : {}) }),
     ...(c.usage_limit ? { usage_limit: Number(c.usage_limit) } : {}), ...(c.budget ? { budget: rs(c.budget) } : {}), ...(c.min_order ? { min_order: rs(c.min_order) } : {}),
     ...(c.starts_at ? { starts_at: c.starts_at } : {}), ...(c.expires_at ? { expires_at: c.expires_at } : {}),
+    ...(c.services?.length ? { services: c.services } : {}),
   });
   const stored = (cfg.data.coupons || []) as any[];
   const saveAll = async (list: any[], msg: string) => { try { await post("/config", { coupons: list }, "PUT"); toast(msg); setForm(null); reload(); cfg.reload(); } catch (e: any) { toast(e.message, "error"); } };
   const create = () => saveAll([...stored, toApi(form)], "Coupon added");
+  const save = () => saveAll(stored.map((x) => (x.code === form.code ? toApi(form) : x)), "Coupon updated");     // the whole coupon is replaced by what the form says, so a cleared limit really is cleared
+  const edit = (c: any) => setForm({ ...blank, editing: true, code: c.code, type: c.type || "flat", active: c.active ?? true, amount: inRupees(c.amount), percent: c.percent ? String(c.percent) : "", max_discount: inRupees(c.max_discount),
+    usage_limit: c.usage_limit ? String(c.usage_limit) : "", per_user_limit: String(c.per_user_limit || 1), budget: inRupees(c.budget), min_order: inRupees(c.min_order), starts_at: c.starts_at || "", expires_at: c.expires_at || "",
+    first_order_only: !!c.first_order_only, public: !!c.public, note: c.note || "", services: c.services || [] });
   const toggle = (c: any) => saveAll(stored.map((x) => (x.code === c.code ? { ...x, active: !(x.active ?? true) } : x)), c.active === false ? "Coupon resumed" : "Coupon paused");
   const show = async (code: string) => { try { setUses({ code, rows: await api(`/laundry/admin/coupons/${code}/uses`) }); } catch (e: any) { toast(e.message, "error"); } };
   const ok = form && /^[A-Za-z0-9]{3,20}$/.test(form.code.trim()) && (form.type === "flat" ? Number(form.amount) > 0 : Number(form.percent) > 0 && Number(form.percent) <= 100);
@@ -591,22 +597,24 @@ function CouponsSection({ tick }: { tick: number }) {
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <T weight="extrabold" style={{ fontSize: 18 }}>{c.code}</T><Pill text={label} color={tone} />
             </View>
-            <T weight="bold">{c.type === "percent" ? `${c.percent}% off${c.max_discount ? `, up to ${rupees(c.max_discount)}` : ""}` : `${rupees(c.amount)} off`}{c.first_order_only ? " · first order only" : ""}{c.min_order ? ` · min ${rupees(c.min_order)}` : ""}</T>
+            <T weight="bold">{c.type === "percent" ? `${c.percent}% off${c.max_discount ? `, up to ${rupees(c.max_discount)}` : ""}` : `${rupees(c.amount)} off`}{c.first_order_only ? " · first order only" : ""}{c.min_order ? ` · min order ${rupees(c.min_order)}` : ""}{c.services?.length ? ` · only ${c.services.map((s: string) => SERVICE[s] || s).join(", ")}` : ""}</T>
             <T v="caption" color={colors.muted}>
               {c.usage_limit ? `${c.uses} of ${c.usage_limit} uses` : `${c.uses} ${c.uses === 1 ? "use" : "uses"}`} · {c.customers} {c.customers === 1 ? "customer" : "customers"} · {rupees(c.spent)} given{c.budget ? ` of ${rupees(c.budget)}` : ""} · {c.per_user_limit || 1} per customer
             </T>
             {c.starts_at || c.expires_at ? <T v="caption" color={colors.muted}>{c.starts_at ? `From ${c.starts_at}` : ""}{c.starts_at && c.expires_at ? " " : ""}{c.expires_at ? `Until ${c.expires_at}` : ""}</T> : null}
             <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              <Button small variant="secondary" testID={`edit-${c.code}`} icon="pencil" title="Edit" onPress={() => edit(c)} />
               <Button small variant="secondary" testID={`uses-${c.code}`} title="Who used it" onPress={() => show(c.code)} />
               <Button small variant="outline" testID={`toggle-${c.code}`} title={c.active === false ? "Resume" : "Pause"} onPress={() => toggle(c)} />
             </View>
           </Card>
         );
       })}
-      <Sheet visible={!!form} onClose={() => setForm(null)} title="New coupon" testID="coupon-sheet">
+      <Sheet visible={!!form} onClose={() => setForm(null)} title={form?.editing ? `Edit ${form.code}` : "New coupon"} testID="coupon-sheet">
         {form ? (
           <View style={{ gap: space.md }}>
-            <Input label="Code (letters and numbers)" value={form.code} onChangeText={f("code")} autoCapitalize="characters" testID="cp-code" />
+            <Input label="Code (letters and numbers)" value={form.code} onChangeText={f("code")} autoCapitalize="characters" editable={!form.editing} testID="cp-code" />
+            {form.editing ? <T v="caption" color={colors.muted}>The code itself cannot change. Changes apply to new orders; orders already placed keep the discount they got.</T> : null}
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Chip label="Flat ₹ off" selected={form.type === "flat"} onPress={() => f("type")("flat")} testID="cp-type-flat" />
               <Chip label="% off" selected={form.type === "percent"} onPress={() => f("type")("percent")} testID="cp-type-percent" />
@@ -617,6 +625,16 @@ function CouponsSection({ tick }: { tick: number }) {
                 <View style={{ flex: 1 }}><Input label="Up to ₹ (optional)" value={form.max_discount} onChangeText={f("max_discount")} keyboardType="numeric" testID="cp-max" /></View>
               </View>
             )}
+            <T v="label" color={colors.muted}>CONDITIONS (leave blank for none)</T>
+            <View style={{ flexDirection: "row", gap: space.md }}>
+              <View style={{ flex: 1 }}><Input label="Minimum order ₹" value={form.min_order} onChangeText={f("min_order")} keyboardType="numeric" testID="cp-min" /></View>
+              <View style={{ flex: 1 }} />
+            </View>
+            <T v="caption" color={colors.muted}>The minimum is checked on the price of the laundry, before the coupon and before taxes and fees. Below it, the customer is told the code needs an order of at least this much.</T>
+            <T v="caption" weight="bold" color={colors.muted}>Works only for (none selected = every service)</T>
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              {Object.entries(SERVICE).map(([k, l]) => <Chip key={k} label={String(l)} selected={form.services.includes(k)} onPress={() => f("services")(form.services.includes(k) ? form.services.filter((x: string) => x !== k) : [...form.services, k])} testID={`cp-svc-${k}`} />)}
+            </View>
             <T v="label" color={colors.muted}>LIMITS (leave blank for no limit)</T>
             <View style={{ flexDirection: "row", gap: space.md }}>
               <View style={{ flex: 1 }}><Input label="Total uses" value={form.usage_limit} onChangeText={f("usage_limit")} keyboardType="numeric" testID="cp-limit" /></View>
@@ -624,7 +642,7 @@ function CouponsSection({ tick }: { tick: number }) {
             </View>
             <View style={{ flexDirection: "row", gap: space.md }}>
               <View style={{ flex: 1 }}><Input label="Total budget ₹" value={form.budget} onChangeText={f("budget")} keyboardType="numeric" testID="cp-budget" /></View>
-              <View style={{ flex: 1 }}><Input label="Minimum order ₹" value={form.min_order} onChangeText={f("min_order")} keyboardType="numeric" testID="cp-min" /></View>
+              <View style={{ flex: 1 }} />
             </View>
             <View style={{ flexDirection: "row", gap: space.md }}>
               <View style={{ flex: 1 }}><Input label="Starts (YYYY-MM-DD)" value={form.starts_at} onChangeText={f("starts_at")} placeholder="2026-12-15" testID="cp-start" /></View>
@@ -635,7 +653,7 @@ function CouponsSection({ tick }: { tick: number }) {
               <Chip label="Show code to customers" selected={form.public} onPress={() => f("public")(!form.public)} testID="cp-public" />
             </View>
             <Input label="Note for the team (optional)" value={form.note} onChangeText={f("note")} testID="cp-note" />
-            <Button testID="cp-save" title="Add coupon" disabled={!ok} onPress={create} />
+            <Button testID="cp-save" title={form.editing ? "Save changes" : "Add coupon"} disabled={!ok} onPress={form.editing ? save : create} />
           </View>
         ) : null}
       </Sheet>

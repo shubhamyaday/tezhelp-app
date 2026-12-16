@@ -177,6 +177,49 @@ async def quote_ep(body: QuoteIn, user: dict = Depends(customer_only)):
     return {**q, "wallet": bal, "shortfall": max(0, q["payable"] - bal)}
 
 
+def _coupon_headline(c: dict) -> str:
+    off = f"{c.get('percent'):g}% off" + (f", up to Rs {int(c['max_discount']) // 100}" if c.get("max_discount") else "") if c.get("type") == "percent" else f"Rs {int(c.get('amount', 0)) // 100} off"
+    bits = []
+    if c.get("min_order"):
+        bits.append(f"on orders of Rs {int(c['min_order']) // 100} or more")
+    if c.get("first_order_only"):
+        bits.append("first order only")
+    if c.get("services"):
+        bits.append("for " + " and ".join(SERVICE_NAMES.get(s, s) for s in c["services"]))
+    if c.get("expires_at"):
+        bits.append(f"valid till {datetime.fromisoformat(c['expires_at']).strftime('%-d %b')}")
+    return off + (" " + ", ".join(bits) if bits else "")
+
+
+SERVICE_NAMES = {"wash_fold": "wash and fold", "wash_iron": "wash and iron"}
+
+
+@orders_router.post("/coupons/available")
+async def available_coupons(body: QuoteIn, user: dict = Depends(customer_only)):
+    """The coupons this customer can see for the order they are building: the ones that work now first, the others with the reason they do not (a higher minimum, first order only, ...)."""
+    cfg = await get_config()
+    first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
+    try:
+        subtotal = quote(cfg, body.service, body.speed, body.est_grams)["subtotal"]
+    except HTTPException:
+        return []
+    out = []
+    for c in cfg["coupons"]:
+        if not c.get("public"):
+            continue
+        stats = await coupon_stats(c["code"], user["id"])
+        if coupon_state(c, stats) != "active" or stats["user_uses"] >= int(c.get("per_user_limit") or 1):
+            continue                                                    # not live, fully used, or this customer already used it: nothing to show
+        try:
+            d, why = check_coupon(c, subtotal, body.service, first, stats), ""
+        except HTTPException as e:
+            d, why = 0, str(e.detail)
+        if c.get("first_order_only") and not first:
+            continue                                                    # never available to this customer: do not tease it
+        out.append({"code": c["code"], "title": _coupon_headline(c), "note": c.get("note", ""), "eligible": not why, "saving": d, "reason": why})
+    return sorted(out, key=lambda x: (not x["eligible"], -x["saving"]))
+
+
 class OrderIn(QuoteIn):
     slot_date: str
     slot_start: str
