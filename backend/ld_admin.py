@@ -638,6 +638,7 @@ class ConfigIn(BaseModel):
     default_capacity_grams: Optional[int] = None
     gst: Optional[dict] = None
     trust_fee: Optional[dict] = None
+    pickup_drop: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -725,6 +726,12 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if not 0 <= amt <= 50000:
             raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
         sets["trust_fee"] = {"amount": amt}
+    if "pickup_drop" in sets:
+        p = sets["pickup_drop"]
+        amt, fa = int(p.get("amount", 0)), int(p.get("free_above", 34500))
+        if not 0 <= amt <= 100000 or not 0 <= fa <= 1000000:
+            raise HTTPException(400, "The pickup and drop charge is Rs 0 to Rs 1,000, free from an order value of up to Rs 10,000")
+        sets["pickup_drop"] = {"amount": amt, "free_above": fa}
     if "coupons" in sets:
         seen: set = set()
         sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]
@@ -765,7 +772,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["reschedule"] = {"enabled": bool(r.get("enabled", True)), "max_times": mt, "min_hours": mh}
     flat = {}
     for k, v in sets.items():
-        if k in ("gst", "trust_fee", "cancel", "reschedule"):
+        if k in ("gst", "trust_fee", "pickup_drop", "cancel", "reschedule"):
             for gk, gv in v.items():
                 flat[f"{k}.{gk}"] = gv
         elif k == "prices":

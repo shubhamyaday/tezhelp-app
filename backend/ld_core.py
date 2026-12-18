@@ -58,13 +58,16 @@ DEFAULT_CONFIG = {
     # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
     # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
     "trust_fee": {"amount": 0},
+    # Pickup & drop charge: a flat amount (paise) added when the order value (the price of the laundry, before any coupon, without fees and GST) is below `free_above`. Worked out on the estimate when booking and again on the actual weight in the final bill. 0 = never.
+    # It is charged like the Trust & Safety Fee: TezHelp revenue, GST on it, handed back if the order is cancelled.
+    "pickup_drop": {"amount": 10000, "free_above": 34500},
     # paise per kg of dry weight
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
         "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
         "wash_iron": {"next_day": {"customer": 10900, "commission_pct": 40}, "express": {"customer": 14900, "commission_pct": 50}},
     },
-    "min_grams": 5000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
+    "min_grams": 1000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},
@@ -239,7 +242,10 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
         if not c:
             raise HTTPException(400, "That code is not valid")
         discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
-    fee = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
+    trust = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
+    pdc = cfg.get("pickup_drop") or {}
+    pd = max(0, int(pdc.get("amount", 0))) if subtotal < int(pdc.get("free_above", 0)) else 0
+    fee = trust + pd                                            # both are flat charges that TezHelp keeps; `fee` is their sum so the ledger and GST treat them alike
     g = cfg.get("gst") or {}
     gst_pct, svc_pct = float(g.get("pct", 0)), float(g.get("service_pct", 0))
     taxable = subtotal - discount + fee
@@ -247,7 +253,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
     gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+            "fee": fee, "trust_fee": trust, "pickup_drop_fee": pd, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
 
 
 def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:

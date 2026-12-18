@@ -37,6 +37,24 @@ function Rules({ title, rows }: { title: string; rows: [string, string][] }) {
   );
 }
 
+// ---------------------------------------------------------------- pickup & drop charge
+function PickupDropCard({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [amt, setAmt] = useState(inRs(cfg.pickup_drop.amount));
+  const [free, setFree] = useState(inRs(cfg.pickup_drop.free_above));
+  return (
+    <Card style={{ gap: space.md }} testID="pickup-drop-card">
+      <T v="h3">Pickup & drop charge for small orders</T>
+      <T color={colors.muted}>A flat charge added to small orders. It is free once the order value (the price of the laundry, before any coupon, without the Trust & Safety Fee and GST) reaches the amount below. Customers see it on the booking screen and on the bill, and it is worked out again on the actual weight at pickup. It is TezHelp income, GST applies, and it goes back to the wallet if the order is cancelled. Set the charge to 0 to turn it off.</T>
+      <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+        <Field id="pd-amount" label="Charge" unit="₹, before GST" value={amt} set={setAmt} />
+        <Field id="pd-free" label="Free when order value is at least" unit="₹" value={free} set={setFree} hint="345 is the price of 5 kg of Wash + Fold, next-day" wide />
+      </View>
+      <Button testID="pd-save" title="Save pickup & drop charge" onPress={async () => { if (await save({ pickup_drop: { amount: rs(amt), free_above: rs(free) } }, "Pickup & drop charge saved")) reload(); }} />
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------- pickup slots
 function SlotsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
@@ -63,6 +81,7 @@ function SlotsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
           </View>
         </Card>
       ))}
+      <PickupDropCard cfg={cfg} reload={reload} />
       <Card style={{ gap: space.md }}>
         <T v="h3">Booking window</T>
         <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>

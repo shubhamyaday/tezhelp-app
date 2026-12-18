@@ -118,7 +118,7 @@ export function MoneyFlow({ m, title, note, testID }: { m: Money; title?: string
     <Card style={{ gap: 0 }} testID={testID || "money-flow"}>
       {title ? <T v="h3">{title}</T> : null}
       {note ? <T v="caption" color={colors.muted} style={{ marginBottom: 6 }}>{note}</T> : null}
-      <Line label="Order value" value={rupees(m.order_value)} note="Price of the laundry + Trust & Safety Fee" />
+      <Line label="Order value" value={rupees(m.order_value)} note="Price of the laundry + Trust & Safety and pickup & drop charges" />
       <Line indent label="Discount" value={`− ${rupees(m.discount)}`} tone={m.discount ? COST : undefined} note="TezHelp's cost" />
       <Line label="Sale amount" value={rupees(m.sale)} bold />
       {m.sale > 0 ? (

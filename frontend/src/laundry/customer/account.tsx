@@ -12,7 +12,7 @@ const FAQ: [string, string][] = [
   ["What can I not send?", "Leather, shoes, carpets and dry-clean-only clothes."],
   ["What if my clothes are late?", "Next-day orders get ₹50 credit. Express orders get the express extra refunded."],
   ["What if something goes wrong?", "Report it within 48 hours of delivery. We will wash again for free, or pay for damage up to ₹2,000."],
-  ["How is the price worked out?", "By the dry weight of your clothes, rounded up to the next half kilo. Minimum 5 kg. Pickup and delivery are free."],
+  ["How is the price worked out?", "By the dry weight of your clothes, rounded up to the next half kilo. Minimum 1 kg. Pickup and delivery are free on orders of ₹345 or more; smaller orders pay a flat ₹100."],
   ["Can I cancel?", "Yes, free of charge until your clothes are picked up."],
 ];
 

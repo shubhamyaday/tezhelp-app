@@ -71,7 +71,7 @@ export function IntroStack({ steps, cta, onDone, onBack, testID }: { steps: Intr
 }
 
 export const CUSTOMER_INTRO: IntroStep[] = [
-  { icon: "shirt", title: "Laundry done at home, near you", body: "TezHelp connects you with a trusted Laundry Pro from your own neighbourhood. You never leave the house.", points: ["Wash and fold, or wash and iron", "Next-day or same-day express", "Minimum order is just 5 kg"] },
+  { icon: "shirt", title: "Laundry done at home, near you", body: "TezHelp connects you with a trusted Laundry Pro from your own neighbourhood. You never leave the house.", points: ["Wash and fold, or wash and iron", "Next-day or same-day express", "Free pickup and delivery on orders of ₹345 or more"] },
   { icon: "scale", title: "Tell us what to wash", body: "Choose the service and a rough weight. A guess is fine: we weigh your clothes at pickup and charge only for the real weight." },
   { icon: "calendar-days", title: "Pick a day and a time", body: "Choose a 2-hour pickup slot, today or up to 15 days ahead. Planning a busy week? Book it in advance.", points: ["Pay from your wallet or by UPI", "Cancel before pickup if plans change"] },
   { icon: "truck", title: "Your Pro picks up and washes", body: "Your Pro collects the clothes, washes, dries and folds them. Follow every step in the app and chat with your Pro if you need to." },

@@ -97,7 +97,7 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 
 
 ## Minimum order and team email alerts
-- **Minimum order is 5 kg** (`min_grams` 5000 in `ld_core.DEFAULT_CONFIG`). Anything lighter is billed as 5 kg. The booking stepper starts at 5, and the terms, FAQ and landing copy say 5 kg. Terms policy revision bumped so the unedited default updates.
+- **Minimum billing is now 1 kg** (`min_grams` 1000; was 5 kg until the pickup & drop charge, see below). Small orders are billed by their real weight; the booking stepper starts at 1 kg.
 - **Email alerts** (`backend/ld_mail.py`): a plain-SMTP email goes to `NOTIFY_EMAIL` (default shubh28107@gmail.com) on every new booking and every new Laundry Pro registration. It is sent in the background and never blocks or fails a booking or sign-up. Nothing is sent until `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are set in `backend/.env` on the server (a Gmail app password works). Secrets stay on the server.
 - Email goes through **Resend over HTTPS** when `RESEND_API_KEY` is set (DigitalOcean blocks the SMTP ports, so Gmail SMTP cannot work from the droplet); plain SMTP remains as a fallback.
 
@@ -127,3 +127,8 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Reschedule: `reschedule {enabled, max_times, min_hours}`. The customer picks from open slots only. If a Pro had accepted, the job is released, the Pro is told and the order is offered again for the new time. Price and payment stay as they were.
 - Refunds always go to the wallet. The problem window, claim cap per order, item claim multiple, late credit and referral credit are editable in Settings.
 - Update the refund policy text under Policies and the FAQ line "free until pickup" if a fee or a shorter free window is set.
+
+## Pickup & drop charge
+- `pickup_drop {amount: 10000, free_above: 34500}` (paise, editable in Settings > Pickup slots). A flat Rs 100 is added when the order value is under Rs 345. Order value = price of the laundry before any coupon, excluding the Trust & Safety Fee and GST. Rs 345 or more is free (Rs 345 is 5 kg of Wash + Fold, next-day).
+- Worked out on the estimate when booking and again on the actual weight in the final bill, so a load that weighs more than guessed can drop the charge.
+- It is added into the quote's `fee` (with `pickup_drop_fee` and `trust_fee` shown separately), so it is TezHelp revenue, GST applies to it like the Trust & Safety Fee, and it goes back to the wallet on cancellation. The Pro's pay does not change.

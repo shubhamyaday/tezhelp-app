@@ -89,8 +89,10 @@ async def book(u, service="wash_fold", speed="next_day", kg=5000, code="", walle
 
 # ---------------------------------------------------------------- pure rules
 def test_prices_and_rounding():
-    q = C.quote(CFG, "wash_fold", "next_day", 3000)                 # under the 5 kg minimum
-    assert q["billable_grams"] == 5000 and q["subtotal"] == 5 * 6900
+    q = C.quote(CFG, "wash_fold", "next_day", 300)                  # under the 1 kg minimum
+    assert q["billable_grams"] == 1000 and q["subtotal"] == 6900
+    q = C.quote(CFG, "wash_fold", "next_day", 3200)                 # 3.2 kg -> 3.5 kg
+    assert q["billable_grams"] == 3500
     q = C.quote(CFG, "wash_iron", "express", 6200)                  # 6.2 kg -> 6.5 kg
     assert q["billable_grams"] == 6500 and q["subtotal"] == C.amount_for(6500, 14900)
     q = C.quote(CFG, "wash_fold", "next_day", 5000, first_order=True, code="firstwash")
@@ -575,7 +577,7 @@ def test_coupon_limits_tracking_and_release_on_cancel():
                 await book(c3, kg=5000, code=code)
             assert why in e.value.detail
         with pytest.raises(HTTPException) as e:
-            await book(c3, kg=4000, code="BIG")                                      # 5 kg is Rs 345: under the Rs 400 minimum order
+            await book(c3, kg=4000, code="BIG")                                      # 4 kg is Rs 276: under the Rs 400 minimum order
         assert "at least" in e.value.detail
         b1 = await book(c3, kg=10000, code="BIG")                                    # Rs 690: takes 5000 of the 7000 budget
         assert b1["quote"]["discount"] == 5000
@@ -1551,4 +1553,30 @@ def test_customer_can_reschedule_within_the_rules():
         with pytest.raises(HTTPException):
             await AD.put_cfg(AD.ConfigIn(cutoff={"next_day": "25:99"}), ADMIN)
     import asyncio
+    asyncio.run(go())
+
+
+def test_pickup_and_drop_charge_for_small_orders():
+    import asyncio
+    async def go():
+        await setup()
+        cfg = await C.get_config()
+        small = C.quote(cfg, "wash_fold", "next_day", 3000)                  # 3 kg = Rs 207, under Rs 345: Rs 100 charge, GST on it like the Trust & Safety Fee
+        assert small["billable_grams"] == 3000 and small["subtotal"] == 3 * 6900
+        assert small["pickup_drop_fee"] == 10000 and small["fee"] == 10000 and small["payable"] == small["subtotal"] + 10000 + small["gst"]
+        five = C.quote(cfg, "wash_fold", "next_day", 5000)                   # Rs 345 exactly is free
+        assert five["pickup_drop_fee"] == 0 and five["fee"] == 0
+        assert C.quote(cfg, "wash_fold", "next_day", 4500)["pickup_drop_fee"] == 10000
+        coupon = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")      # a coupon does not take the order below the line
+        assert coupon["pickup_drop_fee"] == 0
+        await AD.put_cfg(AD.ConfigIn(trust_fee={"amount": 2900}), ADMIN)    # both charges stack, the trust fee never counts toward the order value
+        both = C.quote(await C.get_config(), "wash_fold", "next_day", 4500)
+        assert both["fee"] == 12900 and both["trust_fee"] == 2900 and both["pickup_drop_fee"] == 10000
+        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 5000, "free_above": 50000}), ADMIN)
+        assert C.quote(await C.get_config(), "wash_fold", "next_day", 6000)["pickup_drop_fee"] == 5000
+        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 0, "free_above": 34500}), ADMIN)
+        assert C.quote(await C.get_config(), "wash_fold", "next_day", 2000)["pickup_drop_fee"] == 0
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 200000, "free_above": 34500}), ADMIN)
+        assert (await O.prices())["pickup_drop"] == {"amount": 0, "free_above": 34500}
     asyncio.run(go())
