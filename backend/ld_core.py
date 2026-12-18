@@ -58,9 +58,9 @@ DEFAULT_CONFIG = {
     # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
     # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
     "trust_fee": {"amount": 0},
-    # Pickup & drop charge: a flat amount (paise) added when the order value (the price of the laundry, before any coupon, without fees and GST) is below `free_above`. Worked out on the estimate when booking and again on the actual weight in the final bill. 0 = never.
+    # Pickup & drop charge: a flat amount (paise) added when the laundry weighs less than the weight set for that service and speed in `free_from_grams` (on the estimate when booking, then on the actual weight in the final bill). 0 = never.
     # It is charged like the Trust & Safety Fee: TezHelp revenue, GST on it, handed back if the order is cancelled.
-    "pickup_drop": {"amount": 10000, "free_above": 34500},
+    "pickup_drop": {"amount": 10000, "free_from_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}},
     # paise per kg of dry weight
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
@@ -244,7 +244,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
         discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
     trust = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
     pdc = cfg.get("pickup_drop") or {}
-    pd = max(0, int(pdc.get("amount", 0))) if subtotal < int(pdc.get("free_above", 0)) else 0
+    pd = max(0, int(pdc.get("amount", 0))) if grams < int(((pdc.get("free_from_grams") or {}).get(service) or {}).get(speed, 0)) else 0
     fee = trust + pd                                            # both are flat charges that TezHelp keeps; `fee` is their sum so the ledger and GST treat them alike
     g = cfg.get("gst") or {}
     gst_pct, svc_pct = float(g.get("pct", 0)), float(g.get("service_pct", 0))

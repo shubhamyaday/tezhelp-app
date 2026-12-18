@@ -1558,25 +1558,34 @@ def test_customer_can_reschedule_within_the_rules():
 
 def test_pickup_and_drop_charge_for_small_orders():
     import asyncio
+
     async def go():
         await setup()
         cfg = await C.get_config()
-        small = C.quote(cfg, "wash_fold", "next_day", 3000)                  # 3 kg = Rs 207, under Rs 345: Rs 100 charge, GST on it like the Trust & Safety Fee
+        small = C.quote(cfg, "wash_fold", "next_day", 3000)                  # 3 kg is under the 5 kg free-pickup weight: Rs 100 on top
         assert small["billable_grams"] == 3000 and small["subtotal"] == 3 * 6900
         assert small["pickup_drop_fee"] == 10000 and small["fee"] == 10000 and small["payable"] == small["subtotal"] + 10000 + small["gst"]
-        five = C.quote(cfg, "wash_fold", "next_day", 5000)                   # Rs 345 exactly is free
+        five = C.quote(cfg, "wash_fold", "next_day", 5000)                   # exactly 5 kg is free
         assert five["pickup_drop_fee"] == 0 and five["fee"] == 0
         assert C.quote(cfg, "wash_fold", "next_day", 4500)["pickup_drop_fee"] == 10000
-        coupon = C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")      # a coupon does not take the order below the line
-        assert coupon["pickup_drop_fee"] == 0
-        await AD.put_cfg(AD.ConfigIn(trust_fee={"amount": 2900}), ADMIN)    # both charges stack, the trust fee never counts toward the order value
+        assert C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")["pickup_drop_fee"] == 0     # a coupon does not matter, only the weight
+        await AD.put_cfg(AD.ConfigIn(trust_fee={"amount": 2900}), ADMIN)    # both charges stack
         both = C.quote(await C.get_config(), "wash_fold", "next_day", 4500)
         assert both["fee"] == 12900 and both["trust_fee"] == 2900 and both["pickup_drop_fee"] == 10000
-        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 5000, "free_above": 50000}), ADMIN)
-        assert C.quote(await C.get_config(), "wash_fold", "next_day", 6000)["pickup_drop_fee"] == 5000
-        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 0, "free_above": 34500}), ADMIN)
+        # each service and speed has its own weight
+        ff = {"wash_fold": {"next_day": 5000, "express": 8000}, "wash_iron": {"next_day": 3000, "express": 6000}}
+        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 5000, "free_from_grams": ff}), ADMIN)
+        cfg = await C.get_config()
+        assert C.quote(cfg, "wash_fold", "express", 7000)["pickup_drop_fee"] == 5000
+        assert C.quote(cfg, "wash_fold", "next_day", 7000)["pickup_drop_fee"] == 0
+        assert C.quote(cfg, "wash_iron", "next_day", 3000)["pickup_drop_fee"] == 0
+        assert C.quote(cfg, "wash_iron", "next_day", 2500)["pickup_drop_fee"] == 5000
+        assert C.quote(cfg, "wash_iron", "express", 5500)["pickup_drop_fee"] == 5000
+        assert (await O.prices())["pickup_drop"]["free_from_grams"]["wash_iron"]["express"] == 6000
+        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 0, "free_from_grams": ff}), ADMIN)
         assert C.quote(await C.get_config(), "wash_fold", "next_day", 2000)["pickup_drop_fee"] == 0
         with pytest.raises(HTTPException):
-            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 200000, "free_above": 34500}), ADMIN)
-        assert (await O.prices())["pickup_drop"] == {"amount": 0, "free_above": 34500}
+            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 200000, "free_from_grams": ff}), ADMIN)
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 10000, "free_from_grams": {"wash_fold": {"next_day": 50000, "express": 0}, "wash_iron": {"next_day": 0, "express": 0}}}), ADMIN)
     asyncio.run(go())

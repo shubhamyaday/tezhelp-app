@@ -4,7 +4,7 @@
  * Pro and admin screens) is marked noindex. Google runs this script when it renders the page.
  */
 const SITE = "https://app.tezhelp.com";
-const HOME = { title: "TezHelp | The smart way to do laundry in Gurugram", desc: "Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery on orders of Rs 345 or more, wash and fold or wash and iron by the kilo, back by 8 pm the next day or the same day with Express.", canon: "/" };
+const HOME = { title: "TezHelp | The smart way to do laundry in Gurugram", desc: "Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery on orders of 5 kg or more, wash and fold or wash and iron by the kilo, back by 8 pm the next day or the same day with Express.", canon: "/" };
 const PAGES: Record<string, { title: string; desc: string; canon: string }> = {
   "/": HOME,
   "/welcome": HOME,

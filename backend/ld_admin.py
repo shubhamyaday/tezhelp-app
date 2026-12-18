@@ -728,10 +728,11 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["trust_fee"] = {"amount": amt}
     if "pickup_drop" in sets:
         p = sets["pickup_drop"]
-        amt, fa = int(p.get("amount", 0)), int(p.get("free_above", 34500))
-        if not 0 <= amt <= 100000 or not 0 <= fa <= 1000000:
-            raise HTTPException(400, "The pickup and drop charge is Rs 0 to Rs 1,000, free from an order value of up to Rs 10,000")
-        sets["pickup_drop"] = {"amount": amt, "free_above": fa}
+        amt = int(p.get("amount", 0))
+        ff = {sv: {sp: int(((p.get("free_from_grams") or {}).get(sv) or {}).get(sp, 0)) for sp in SPEEDS} for sv in SERVICES}
+        if not 0 <= amt <= 100000 or any(not 0 <= g <= 30000 for d in ff.values() for g in d.values()):
+            raise HTTPException(400, "The pickup and drop charge is Rs 0 to Rs 1,000, and the free-from weight is 0 to 30 kg for each service and speed")
+        sets["pickup_drop"] = {"amount": amt, "free_from_grams": ff}
     if "coupons" in sets:
         seen: set = set()
         sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]

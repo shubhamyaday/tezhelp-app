@@ -275,7 +275,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (dry weight)")}</T>
         <Card style={{ gap: space.sm }}>
           <Stepper value={kg} onChange={setKg} min={1} max={30} step={0.5} />
-          {prices.data?.pickup_drop?.amount ? <T v="caption" color={quote?.pickup_drop_fee ? colors.error : colors.muted} testID="pd-hint">{t("Pickup & drop is {amt} on orders under {min}, and free above that.", { amt: rupees(prices.data.pickup_drop.amount), min: rupees(prices.data.pickup_drop.free_above) })}</T> : null}
+          {prices.data?.pickup_drop?.amount && prices.data.pickup_drop.free_from_grams?.[service]?.[speed] ? <T v="caption" color={quote?.pickup_drop_fee ? colors.error : colors.muted} testID="pd-hint">{quote?.pickup_drop_fee ? t("Under {kg} kg: {amt} pickup & drop charge added. Free from {kg} kg.", { kg: prices.data.pickup_drop.free_from_grams[service][speed] / 1000, amt: rupees(prices.data.pickup_drop.amount) }) : t("Pickup & drop is free from {kg} kg. Under that it is {amt}.", { kg: prices.data.pickup_drop.free_from_grams[service][speed] / 1000, amt: rupees(prices.data.pickup_drop.amount) })}</T> : null}
         </Card>
         <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum 1 kg.")}</T>
       </View>

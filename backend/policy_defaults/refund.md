@@ -13,7 +13,7 @@ If you would rather have unspent wallet money back in your bank account, email u
 | You cancel before pickup | Everything you paid for the order, including GST, the Trust & Safety Fee and any pickup and drop charge, back in your wallet, less a cancellation fee if one applies. The app shows any fee before you confirm; at present there is none. A coupon you used is released. Moving your pickup to a later time never costs anything. |
 | We cancel, or no Laundry Pro can take your order | Full refund of what you paid. |
 | Your clothes weigh less than you booked | You pay for the real weight. The difference, including the GST on it, goes to your wallet as soon as the clothes are weighed. |
-| Your clothes weigh less than ₹345 worth, so a pickup and drop charge applies, or the weight takes your order past ₹345 so it no longer does | The ₹100 pickup and drop charge (and its GST) is worked out again on the real weight. If it no longer applies, it is refunded to your wallet with the rest of the difference. If it newly applies, it is added to the bill. |
+| Your clothes weigh less than the free-pickup weight, or enough to reach it | The pickup and drop charge (currently ₹100, plus GST) is worked out again on the real weight. If it no longer applies, it is refunded to your wallet with the rest of the difference. If it newly applies, it is added to the bill. |
 | Your clothes weigh more than you booked | No refund applies. You pay the extra before delivery. |
 | Next-day order delivered late | A ₹50 credit in your wallet. |
 | Express order delivered late | The express extra is refunded to your wallet. |

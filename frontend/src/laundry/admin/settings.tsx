@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api } from "@/src/api";
-import { SPEED, istTime, rupees, usePoll } from "@/src/laundry/kit";
+import { SERVICE, SPEED, istTime, rupees, usePoll } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
@@ -41,16 +41,29 @@ function Rules({ title, rows }: { title: string; rows: [string, string][] }) {
 function PickupDropCard({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
   const [amt, setAmt] = useState(inRs(cfg.pickup_drop.amount));
-  const [free, setFree] = useState(inRs(cfg.pickup_drop.free_above));
+  const kgOf = (g: number) => String(g / 1000);
+  const [kg, setKg] = useState<Record<string, string>>(() => {
+    const o: Record<string, string> = {};
+    for (const sv of ["wash_fold", "wash_iron"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = kgOf(cfg.pickup_drop.free_from_grams?.[sv]?.[sp] ?? 0);
+    return o;
+  });
+  const body = () => {
+    const f: any = { wash_fold: {}, wash_iron: {} };
+    for (const k of Object.keys(kg)) { const [sv, sp] = k.split("."); f[sv][sp] = Math.round(Number(kg[k] || 0) * 1000); }
+    return { pickup_drop: { amount: rs(amt), free_from_grams: f } };
+  };
   return (
     <Card style={{ gap: space.md }} testID="pickup-drop-card">
-      <T v="h3">Pickup & drop charge for small orders</T>
-      <T color={colors.muted}>A flat charge added to small orders. It is free once the order value (the price of the laundry, before any coupon, without the Trust & Safety Fee and GST) reaches the amount below. Customers see it on the booking screen and on the bill, and it is worked out again on the actual weight at pickup. It is TezHelp income, GST applies, and it goes back to the wallet if the order is cancelled. Set the charge to 0 to turn it off.</T>
+      <T v="h3">Pickup & drop charge and minimum weight</T>
+      <T color={colors.muted}>Set the weight from which pickup and delivery are free, for each service and speed. A smaller order pays the flat charge below. Customers see it on the booking screen and on the bill, and it is checked again on the actual weight at pickup. It is TezHelp income, GST applies, and it goes back to the wallet if the order is cancelled. Set the charge to 0 to turn it off.</T>
+      <Field id="pd-amount" label="Pickup & drop charge" unit="₹, before GST" value={amt} set={setAmt} />
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-        <Field id="pd-amount" label="Charge" unit="₹, before GST" value={amt} set={setAmt} />
-        <Field id="pd-free" label="Free when order value is at least" unit="₹" value={free} set={setFree} hint="345 is the price of 5 kg of Wash + Fold, next-day" wide />
+        {Object.keys(kg).map((k) => {
+          const [sv, sp] = k.split(".");
+          return <Field key={k} id={`pd-kg-${sv}-${sp}`} label={`${(SERVICE as any)[sv]} · ${(SPEED as any)[sp]}`} unit="free from kg" value={kg[k]} set={(v) => setKg({ ...kg, [k]: v })} wide />;
+        })}
       </View>
-      <Button testID="pd-save" title="Save pickup & drop charge" onPress={async () => { if (await save({ pickup_drop: { amount: rs(amt), free_above: rs(free) } }, "Pickup & drop charge saved")) reload(); }} />
+      <Button testID="pd-save" title="Save" onPress={async () => { if (await save(body(), "Pickup & drop charge saved")) reload(); }} />
     </Card>
   );
 }
