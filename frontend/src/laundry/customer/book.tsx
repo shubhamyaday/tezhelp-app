@@ -100,6 +100,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const [service, setService] = useState("wash_fold");
   const [speed, setSpeed] = useState("next_day");
   const [kg, setKg] = useState(5);
+  const minKg = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
+  useEffect(() => { if (kg < minKg) setKg(minKg); }, [minKg]);
   const [slot, setSlot] = useState<any>(null);
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed, tick], 60);
   const [quote, setQuote] = useState<any>(null);
@@ -159,7 +161,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const sameAsLast = async () => {
     const l = await api("/laundry/orders/last").catch(() => null);
     if (!l) return toast(t("No earlier order yet"), "error");
-    setService(l.service); setSpeed(l.speed); setKg(Math.max(1, l.est_grams / 1000)); setNotes(l.care_notes || "");
+    setService(l.service); setSpeed(l.speed); setKg(l.est_grams / 1000); setNotes(l.care_notes || "");
   };
   const pay = async () => {
     if (!slot) return;
@@ -214,13 +216,13 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
           <Card style={{ gap: space.sm }}>
             <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
             <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
-            {quote.pickup_drop_fee ? <Row2 k={t("Pickup & drop charge")} v={rupees(quote.pickup_drop_fee)} /> : <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />}
+            <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
             {quote.discount ? <Row2 k={`${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
-            {quote.fee - (quote.pickup_drop_fee || 0) > 0 ? <Row2 k={t("Trust & Safety Fee")} v={rupees(quote.fee - (quote.pickup_drop_fee || 0))} /> : null}
+            {quote.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(quote.fee)} /> : null}
             {quote.gst ? <TaxRow amount={rupees(quote.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
             <View style={{ height: 1, backgroundColor: colors.border }} />
             <Row2 k={t("Estimated total")} v={rupees(quote.payable)} bold />
-            {quote.fee - (quote.pickup_drop_fee || 0) > 0 ? <T v="caption" color={colors.muted}>{t("The Trust & Safety Fee helps cover identity verification, safety screening, fraud prevention and order protection. It is refunded if you cancel.")}</T> : null}
+            {quote.fee ? <T v="caption" color={colors.muted}>{t("The Trust & Safety Fee helps cover identity verification, safety screening, fraud prevention and order protection. It is refunded if you cancel.")}</T> : null}
             <Row2 k={t("Wallet balance")} v={rupees(quote.wallet)} />
             {quote.shortfall > 0 ? <Row2 k={t("To add now")} v={rupees(quote.shortfall)} bold /> : null}
             <T v="caption" color={colors.muted}>{t("We weigh your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery.")}</T>
@@ -274,10 +276,9 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (dry weight)")}</T>
         <Card style={{ gap: space.sm }}>
-          <Stepper value={kg} onChange={setKg} min={1} max={30} step={0.5} />
-          {prices.data?.pickup_drop?.amount && prices.data.pickup_drop.free_from_grams?.[service]?.[speed] ? <T v="caption" color={quote?.pickup_drop_fee ? colors.error : colors.muted} testID="pd-hint">{quote?.pickup_drop_fee ? t("Under {kg} kg: {amt} pickup & drop charge added. Free from {kg} kg.", { kg: prices.data.pickup_drop.free_from_grams[service][speed] / 1000, amt: rupees(prices.data.pickup_drop.amount) }) : t("Pickup & drop is free from {kg} kg. Under that it is {amt}.", { kg: prices.data.pickup_drop.free_from_grams[service][speed] / 1000, amt: rupees(prices.data.pickup_drop.amount) })}</T> : null}
+          <Stepper value={kg} onChange={setKg} min={minKg} max={30} step={0.5} />
         </Card>
-        <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum 1 kg.")}</T>
+        <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum {kg} kg for this service.", { kg: minKg })}</T>
       </View>
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>

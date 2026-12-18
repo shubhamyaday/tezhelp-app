@@ -97,7 +97,7 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 
 
 ## Minimum order and team email alerts
-- **Minimum billing is now 1 kg** (`min_grams` 1000; was 5 kg until the pickup & drop charge, see below). Small orders are billed by their real weight; the booking stepper starts at 1 kg.
+- **Minimum order weight is now set for each service and speed** (see Minimum order weight below); `min_grams` is only the global floor.
 - **Email alerts** (`backend/ld_mail.py`): a plain-SMTP email goes to `NOTIFY_EMAIL` (default shubh28107@gmail.com) on every new booking and every new Laundry Pro registration. It is sent in the background and never blocks or fails a booking or sign-up. Nothing is sent until `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are set in `backend/.env` on the server (a Gmail app password works). Secrets stay on the server.
 - Email goes through **Resend over HTTPS** when `RESEND_API_KEY` is set (DigitalOcean blocks the SMTP ports, so Gmail SMTP cannot work from the droplet); plain SMTP remains as a fallback.
 
@@ -128,8 +128,7 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - Refunds always go to the wallet. The problem window, claim cap per order, item claim multiple, late credit and referral credit are editable in Settings.
 - Update the refund policy text under Policies and the FAQ line "free until pickup" if a fee or a shorter free window is set.
 
-## Pickup & drop charge
-- `pickup_drop {amount: 10000, free_from_grams: {service: {speed: 5000}}}` (paise and grams, editable in Settings > Pickup slots, one weight for each of Wash + Fold / Wash + Iron x Next-day / Express). A flat Rs 100 is added when the laundry weighs less than that option's weight; at or above it, pickup and drop is free. An earlier order-value rule (free from Rs 345) was dropped. Billing minimum stays 1 kg (`min_grams`).
-- Worked out on the estimate when booking and again on the actual weight in the final bill, so a load that weighs more than guessed can drop the charge.
-- It is added into the quote's `fee` (with `pickup_drop_fee` and `trust_fee` shown separately), so it is TezHelp revenue, GST applies to it like the Trust & Safety Fee, and it goes back to the wallet on cancellation. The Pro's pay does not change.
-- Customer-facing copy (website FAQ, welcome page, intro, account help, meta descriptions) and the default Terms (sections 4 and 7) and Refund Policy (cancel row, new re-weigh row) now state the Rs 100 charge under 5 kg (the default; the booking screen shows the live weight for the chosen service and speed), the 1 kg minimum, and that a cancellation fee, if ever set, is shown before confirming. `DEFAULT_REV` is 7, so policy pages the admin never edited update themselves on the next load. Pages the admin has edited keep their own text and must be updated by hand under Policies.
+## Minimum order weight (no pickup charge)
+- Pickup and delivery are free on every order. There is no pickup & drop charge (a Rs 100 charge was built, then dropped by the owner the same day).
+- `min_order_grams {service: {speed: grams}}` in config, default 5000 for all four options, editable in Settings > Pickup slots. The quote refuses a weight below it ("The minimum order for ... is N kg"), the booking stepper starts at it, and `/laundry/prices` returns it. A load that weighs less when the Pro weighs it is billed at the minimum (the final quote skips the check). `min_grams` (1000) stays as a global floor.
+- Website FAQ, welcome page, intro, account help and the default Terms (section 4) and Refund Policy (re-weigh row) say so. `DEFAULT_REV` is 9, so policy pages the admin never edited update themselves; edited pages must be changed by hand under Policies. The copy says "5 kg to start with"; if the admin changes a minimum, the app shows the live value but the static website and policy text still say 5 kg.

@@ -89,10 +89,10 @@ async def book(u, service="wash_fold", speed="next_day", kg=5000, code="", walle
 
 # ---------------------------------------------------------------- pure rules
 def test_prices_and_rounding():
-    q = C.quote(CFG, "wash_fold", "next_day", 300)                  # under the 1 kg minimum
-    assert q["billable_grams"] == 1000 and q["subtotal"] == 6900
-    q = C.quote(CFG, "wash_fold", "next_day", 3200)                 # 3.2 kg -> 3.5 kg
-    assert q["billable_grams"] == 3500
+    q = C.quote(CFG, "wash_fold", "next_day", 3000, enforce_min=False)       # a lighter load found at pickup is billed at the 5 kg minimum
+    assert q["billable_grams"] == 5000 and q["subtotal"] == 5 * 6900
+    with pytest.raises(HTTPException):                                       # but nobody can book under the minimum
+        C.quote(CFG, "wash_fold", "next_day", 3000)
     q = C.quote(CFG, "wash_iron", "express", 6200)                  # 6.2 kg -> 6.5 kg
     assert q["billable_grams"] == 6500 and q["subtotal"] == C.amount_for(6500, 14900)
     q = C.quote(CFG, "wash_fold", "next_day", 5000, first_order=True, code="firstwash")
@@ -577,7 +577,7 @@ def test_coupon_limits_tracking_and_release_on_cancel():
                 await book(c3, kg=5000, code=code)
             assert why in e.value.detail
         with pytest.raises(HTTPException) as e:
-            await book(c3, kg=4000, code="BIG")                                      # 4 kg is Rs 276: under the Rs 400 minimum order
+            await book(c3, kg=5000, code="BIG")                                      # 5 kg is Rs 345: under the Rs 400 minimum order
         assert "at least" in e.value.detail
         b1 = await book(c3, kg=10000, code="BIG")                                    # Rs 690: takes 5000 of the 7000 budget
         assert b1["quote"]["discount"] == 5000
@@ -1556,36 +1556,29 @@ def test_customer_can_reschedule_within_the_rules():
     asyncio.run(go())
 
 
-def test_pickup_and_drop_charge_for_small_orders():
+def test_minimum_order_weight_for_each_service_and_speed():
     import asyncio
 
     async def go():
         await setup()
         cfg = await C.get_config()
-        small = C.quote(cfg, "wash_fold", "next_day", 3000)                  # 3 kg is under the 5 kg free-pickup weight: Rs 100 on top
-        assert small["billable_grams"] == 3000 and small["subtotal"] == 3 * 6900
-        assert small["pickup_drop_fee"] == 10000 and small["fee"] == 10000 and small["payable"] == small["subtotal"] + 10000 + small["gst"]
-        five = C.quote(cfg, "wash_fold", "next_day", 5000)                   # exactly 5 kg is free
-        assert five["pickup_drop_fee"] == 0 and five["fee"] == 0
-        assert C.quote(cfg, "wash_fold", "next_day", 4500)["pickup_drop_fee"] == 10000
-        assert C.quote(cfg, "wash_fold", "next_day", 5000, first_order=True, code="FIRSTWASH")["pickup_drop_fee"] == 0     # a coupon does not matter, only the weight
-        await AD.put_cfg(AD.ConfigIn(trust_fee={"amount": 2900}), ADMIN)    # both charges stack
-        both = C.quote(await C.get_config(), "wash_fold", "next_day", 4500)
-        assert both["fee"] == 12900 and both["trust_fee"] == 2900 and both["pickup_drop_fee"] == 10000
-        # each service and speed has its own weight
-        ff = {"wash_fold": {"next_day": 5000, "express": 8000}, "wash_iron": {"next_day": 3000, "express": 6000}}
-        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 5000, "free_from_grams": ff}), ADMIN)
+        assert C.quote(cfg, "wash_fold", "next_day", 5000)["fee"] == 0               # pickup and delivery are free: no charge, whatever the weight
+        with pytest.raises(HTTPException) as e:
+            C.quote(cfg, "wash_fold", "next_day", 4500)
+        assert "minimum order" in e.value.detail and "5 kg" in e.value.detail
+        assert C.quote(cfg, "wash_fold", "next_day", 4500, enforce_min=False)["billable_grams"] == 5000     # a lighter load found at pickup is billed at the minimum
+        mo = {"wash_fold": {"next_day": 3000, "express": 8000}, "wash_iron": {"next_day": 5000, "express": 6000}}
+        await AD.put_cfg(AD.ConfigIn(min_order_grams=mo), ADMIN)
         cfg = await C.get_config()
-        assert C.quote(cfg, "wash_fold", "express", 7000)["pickup_drop_fee"] == 5000
-        assert C.quote(cfg, "wash_fold", "next_day", 7000)["pickup_drop_fee"] == 0
-        assert C.quote(cfg, "wash_iron", "next_day", 3000)["pickup_drop_fee"] == 0
-        assert C.quote(cfg, "wash_iron", "next_day", 2500)["pickup_drop_fee"] == 5000
-        assert C.quote(cfg, "wash_iron", "express", 5500)["pickup_drop_fee"] == 5000
-        assert (await O.prices())["pickup_drop"]["free_from_grams"]["wash_iron"]["express"] == 6000
-        await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 0, "free_from_grams": ff}), ADMIN)
-        assert C.quote(await C.get_config(), "wash_fold", "next_day", 2000)["pickup_drop_fee"] == 0
+        assert C.quote(cfg, "wash_fold", "next_day", 3000)["billable_grams"] == 3000
         with pytest.raises(HTTPException):
-            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 200000, "free_from_grams": ff}), ADMIN)
-        with pytest.raises(HTTPException):
-            await AD.put_cfg(AD.ConfigIn(pickup_drop={"amount": 10000, "free_from_grams": {"wash_fold": {"next_day": 50000, "express": 0}, "wash_iron": {"next_day": 0, "express": 0}}}), ADMIN)
+            C.quote(cfg, "wash_fold", "express", 7500)
+        assert C.quote(cfg, "wash_fold", "express", 8000)["billable_grams"] == 8000
+        assert C.quote(cfg, "wash_iron", "express", 6000)["subtotal"] == C.amount_for(6000, 14900)
+        assert C.pro_earning(cfg, "wash_fold", "express", 2000) == C.pro_earning(cfg, "wash_fold", "express", 8000)
+        p = await O.prices()
+        assert p["min_order_grams"]["wash_fold"]["express"] == 8000 and p["min_order_grams"]["wash_iron"]["next_day"] == 5000
+        for bad in ({"wash_fold": {"next_day": 100, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}, {"wash_fold": {"next_day": 40000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}):
+            with pytest.raises(HTTPException):
+                await AD.put_cfg(AD.ConfigIn(min_order_grams=bad), ADMIN)
     asyncio.run(go())

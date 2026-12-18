@@ -38,32 +38,29 @@ function Rules({ title, rows }: { title: string; rows: [string, string][] }) {
 }
 
 // ---------------------------------------------------------------- pickup & drop charge
-function PickupDropCard({ cfg, reload }: { cfg: any; reload: () => void }) {
+function MinWeightCard({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
-  const [amt, setAmt] = useState(inRs(cfg.pickup_drop.amount));
-  const kgOf = (g: number) => String(g / 1000);
   const [kg, setKg] = useState<Record<string, string>>(() => {
     const o: Record<string, string> = {};
-    for (const sv of ["wash_fold", "wash_iron"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = kgOf(cfg.pickup_drop.free_from_grams?.[sv]?.[sp] ?? 0);
+    for (const sv of ["wash_fold", "wash_iron"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = String((cfg.min_order_grams?.[sv]?.[sp] ?? 5000) / 1000);
     return o;
   });
   const body = () => {
     const f: any = { wash_fold: {}, wash_iron: {} };
     for (const k of Object.keys(kg)) { const [sv, sp] = k.split("."); f[sv][sp] = Math.round(Number(kg[k] || 0) * 1000); }
-    return { pickup_drop: { amount: rs(amt), free_from_grams: f } };
+    return { min_order_grams: f };
   };
   return (
-    <Card style={{ gap: space.md }} testID="pickup-drop-card">
-      <T v="h3">Pickup & drop charge and minimum weight</T>
-      <T color={colors.muted}>Set the weight from which pickup and delivery are free, for each service and speed. A smaller order pays the flat charge below. Customers see it on the booking screen and on the bill, and it is checked again on the actual weight at pickup. It is TezHelp income, GST applies, and it goes back to the wallet if the order is cancelled. Set the charge to 0 to turn it off.</T>
-      <Field id="pd-amount" label="Pickup & drop charge" unit="₹, before GST" value={amt} set={setAmt} />
+    <Card style={{ gap: space.md }} testID="min-weight-card">
+      <T v="h3">Minimum order weight</T>
+      <T color={colors.muted}>Pickup and delivery are free on every order. Customers cannot book below the weight set here for each service and speed, and the booking screen starts at it. A load that weighs less when the Pro weighs it is billed at this weight.</T>
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
         {Object.keys(kg).map((k) => {
           const [sv, sp] = k.split(".");
-          return <Field key={k} id={`pd-kg-${sv}-${sp}`} label={`${(SERVICE as any)[sv]} · ${(SPEED as any)[sp]}`} unit="free from kg" value={kg[k]} set={(v) => setKg({ ...kg, [k]: v })} wide />;
+          return <Field key={k} id={`min-kg-${sv}-${sp}`} label={`${(SERVICE as any)[sv]} · ${(SPEED as any)[sp]}`} unit="minimum kg" value={kg[k]} set={(v) => setKg({ ...kg, [k]: v })} wide />;
         })}
       </View>
-      <Button testID="pd-save" title="Save" onPress={async () => { if (await save(body(), "Pickup & drop charge saved")) reload(); }} />
+      <Button testID="min-save" title="Save minimum weights" onPress={async () => { if (await save(body(), "Minimum weights saved")) reload(); }} />
     </Card>
   );
 }
@@ -94,7 +91,7 @@ function SlotsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
           </View>
         </Card>
       ))}
-      <PickupDropCard cfg={cfg} reload={reload} />
+      <MinWeightCard cfg={cfg} reload={reload} />
       <Card style={{ gap: space.md }}>
         <T v="h3">Booking window</T>
         <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>

@@ -237,8 +237,8 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             raise HTTPException(400, "Enter the dry weight in kg")
         if not photo:
             raise HTTPException(400, "Take a photo of the scale")
-        sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg)})
-        q = quote(cfg, cur["service"], cur["speed"], grams)
+        sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg, cur["service"], cur["speed"])})
+        q = quote(cfg, cur["service"], cur["speed"], grams, enforce_min=False)
         base = cur["quote"]
         cpn = coupon_by_code(cfg, base.get("coupon", ""))
         disc = min(base.get("discount", 0), q["subtotal"])

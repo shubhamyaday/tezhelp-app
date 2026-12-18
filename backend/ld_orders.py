@@ -92,7 +92,7 @@ async def waitlist(body: WaitIn, request: Request):
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
-    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "pickup_drop": cfg["pickup_drop"],
+    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "min_order_grams": {sv: {sp: C.min_order_grams(cfg, sv, sp) for sp in SPEEDS} for sv in SERVICES},
             "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
@@ -200,7 +200,7 @@ async def available_coupons(body: QuoteIn, user: dict = Depends(customer_only)):
     cfg = await get_config()
     first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
     try:
-        subtotal = quote(cfg, body.service, body.speed, body.est_grams)["subtotal"]
+        subtotal = quote(cfg, body.service, body.speed, body.est_grams, enforce_min=False)["subtotal"]
     except HTTPException:
         return []
     out = []
@@ -536,10 +536,8 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     rows = [(f"{SERVICE_LABEL[o['service']]} ({o['speed'].replace('_', '-')}) {q['billable_grams'] / 1000:g} kg x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
     if q.get("discount"):
         rows.append((f"Discount {q.get('coupon', '')}", -q["discount"]))
-    if q.get("fee") - q.get("pickup_drop_fee", 0) > 0:
-        rows.append(("Trust & Safety Fee", q["fee"] - q.get("pickup_drop_fee", 0)))
-    if q.get("pickup_drop_fee"):
-        rows.append(("Pickup & drop charge (small order)", q["pickup_drop_fee"]))
+    if q.get("fee"):
+        rows.append(("Trust & Safety Fee", q["fee"]))
     shown = [(label, amt, True) for label, amt in rows]
     if q.get("gst"):
         shown.append(("Taxable value (before GST)", q.get("taxable", q["subtotal"] - q.get("discount", 0)), False))     # a sub-total: not added again

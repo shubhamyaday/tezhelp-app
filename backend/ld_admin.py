@@ -638,7 +638,7 @@ class ConfigIn(BaseModel):
     default_capacity_grams: Optional[int] = None
     gst: Optional[dict] = None
     trust_fee: Optional[dict] = None
-    pickup_drop: Optional[dict] = None
+    min_order_grams: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -726,13 +726,12 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if not 0 <= amt <= 50000:
             raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
         sets["trust_fee"] = {"amount": amt}
-    if "pickup_drop" in sets:
-        p = sets["pickup_drop"]
-        amt = int(p.get("amount", 0))
-        ff = {sv: {sp: int(((p.get("free_from_grams") or {}).get(sv) or {}).get(sp, 0)) for sp in SPEEDS} for sv in SERVICES}
-        if not 0 <= amt <= 100000 or any(not 0 <= g <= 30000 for d in ff.values() for g in d.values()):
-            raise HTTPException(400, "The pickup and drop charge is Rs 0 to Rs 1,000, and the free-from weight is 0 to 30 kg for each service and speed")
-        sets["pickup_drop"] = {"amount": amt, "free_from_grams": ff}
+    if "min_order_grams" in sets:
+        m = sets["min_order_grams"]
+        mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, 0))) for sp in SPEEDS} for sv in SERVICES}
+        if any(not 500 <= g <= 30000 for d in mo.values() for g in d.values()):
+            raise HTTPException(400, "The minimum order is 0.5 kg to 30 kg for each service and speed")
+        sets["min_order_grams"] = mo
     if "coupons" in sets:
         seen: set = set()
         sets["coupons"] = [_clean_coupon(c, seen) for c in sets["coupons"]]
@@ -773,7 +772,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["reschedule"] = {"enabled": bool(r.get("enabled", True)), "max_times": mt, "min_hours": mh}
     flat = {}
     for k, v in sets.items():
-        if k in ("gst", "trust_fee", "pickup_drop", "cancel", "reschedule"):
+        if k in ("gst", "trust_fee", "cancel", "reschedule"):
             for gk, gv in v.items():
                 flat[f"{k}.{gk}"] = gv
         elif k == "prices":

@@ -15,13 +15,13 @@ import { useWide } from "@/src/useWide";
 
 const STEPS: [string, string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
   ["01", "calendar-check", "Book", "Pick wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet.", "brand"],
-  ["02", "truck", "Pickup", "A Laundry Pro from your area collects the bag at the time you chose. Pickup is free on orders of 5 kg or more.", "aqua"],
+  ["02", "truck", "Pickup", "A Laundry Pro from your area collects the bag at the time you chose. Pickup is free on every order.", "aqua"],
   ["03", "scale", "Weighing", "They weigh your dry clothes on a scale and send you the photo. You pay for the real weight.", "sun"],
   ["04", "package-check", "Delivery", "Clean, folded clothes by 8\u00A0pm the next day. Express orders come back the same day.", "lilac"],
 ];
 const COMMIT: [string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
   ["badge-check", "You can see who has your clothes", "The name, rating and level of your Laundry Pro are on the order. You rate every order.", "aqua"],
-  ["hand-coins", "No subscription", "You pay by the kilo. Pickup and delivery are free on orders of 5 kg or more.", "sun"],
+  ["hand-coins", "No subscription", "You pay by the kilo. Pickup and delivery are free on every order.", "sun"],
   ["refresh-cw", "A problem with your order", "Tell us within 48 hours. We wash it again for free, or pay for damage up to ₹2,000.", "brand"],
   ["clock", "A late delivery", "Next-day orders that arrive late get ₹50 credit. Late express orders get the express extra back.", "lilac"],
 ];
@@ -57,7 +57,7 @@ function PriceCards() {
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum 1 kg. Pickup and drop is free on orders of 5 kg or more. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum order 5 kg to start with. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
     </View>
   );
 }
@@ -112,7 +112,7 @@ export default function Welcome() {
             <View style={{ flex: 1 }}>
               <View style={[{ backgroundColor: colors.card, borderRadius: radius.xxl, padding: space.xl, borderWidth: 1, borderColor: colors.aquaMid }, elevation.lg]}>
                 <HairlineFigure figure="basket" plate={colors.card} ink={colors.brandInk} label={t("A wire laundry basket that tilts toward your pointer")} />
-                <View style={{ position: "absolute", left: -20, top: 36 }}><Chip icon="truck" label={t("Free pickup from 5 kg")} accent="aqua" /></View>
+                <View style={{ position: "absolute", left: -20, top: 36 }}><Chip icon="truck" label={t("Free pickup and delivery")} accent="aqua" /></View>
                 <View style={{ position: "absolute", right: -16, bottom: 48 }}><Chip icon="clock" label={t("Back by 8 pm")} accent="sun" /></View>
               </View>
             </View>
@@ -122,7 +122,7 @@ export default function Welcome() {
 
       {/* prices */}
       <Band tone="aqua">
-        <Head accent="aqua" label="Prices" title="You pay by the kilo." sub="Pickup and delivery are free on orders of 5 kg or more. Smaller orders pay a flat ₹100 pickup and drop charge." />
+        <Head accent="aqua" label="Prices" title="You pay by the kilo." sub="Pickup and delivery are free on every order." />
         <PriceCards />
       </Band>
 
@@ -146,7 +146,7 @@ export default function Welcome() {
       <Testimonials />
       <FaqSection />
 
-      <CtaBand title="Check your pincode, then book a pickup." sub="Free pickup and delivery on orders of 5 kg or more. You pay by the kilo." button="Start your order" buttonTestID="start-order-2" onPress={startOrder} />
+      <CtaBand title="Check your pincode, then book a pickup." sub="Free pickup and delivery. You pay by the kilo." button="Start your order" buttonTestID="start-order-2" onPress={startOrder} />
       <SiteFooter />
     </ScrollView>
   );

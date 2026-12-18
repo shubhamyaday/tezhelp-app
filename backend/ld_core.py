@@ -58,9 +58,8 @@ DEFAULT_CONFIG = {
     # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
     # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
     "trust_fee": {"amount": 0},
-    # Pickup & drop charge: a flat amount (paise) added when the laundry weighs less than the weight set for that service and speed in `free_from_grams` (on the estimate when booking, then on the actual weight in the final bill). 0 = never.
-    # It is charged like the Trust & Safety Fee: TezHelp revenue, GST on it, handed back if the order is cancelled.
-    "pickup_drop": {"amount": 10000, "free_from_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}},
+    # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
+    "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}},
     # paise per kg of dry weight
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
@@ -133,10 +132,16 @@ async def get_config() -> dict:
 
 
 # ---------------------------------------------------------------- weight and price
-def billable_grams(grams: int, cfg: dict) -> int:
-    """Dry weight rounded up to the next half kilo, never below the minimum charge."""
+def min_order_grams(cfg: dict, service: str = "", speed: str = "") -> int:
+    """The least weight an order of this service and speed can be (and is billed at)."""
+    v = ((cfg.get("min_order_grams") or {}).get(service) or {}).get(speed)
+    return max(int(cfg["min_grams"]), int(v)) if v else int(cfg["min_grams"])
+
+
+def billable_grams(grams: int, cfg: dict, service: str = "", speed: str = "") -> int:
+    """Dry weight rounded up to the next half kilo, never below the minimum charge for this service and speed."""
     step = cfg["round_grams"]
-    return max(cfg["min_grams"], int(math.ceil(max(grams, 0) / step) * step))
+    return max(min_order_grams(cfg, service, speed), int(math.ceil(max(grams, 0) / step) * step))
 
 
 def kg_price(cfg: dict, service: str, speed: str) -> dict:
@@ -227,13 +232,16 @@ async def coupon_stats(code: str, user_id: Optional[str] = None) -> dict:
     return {"uses": uses, "user_uses": mine, "spent": spent}
 
 
-def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None) -> dict:
+def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None, enforce_min: bool = True) -> dict:
     if service not in SERVICES or speed not in SPEEDS:
         raise HTTPException(400, "Choose a service and a speed")
     if grams < 1 or grams > cfg["max_grams"]:
         raise HTTPException(400, f"Weight must be up to {cfg['max_grams'] // 1000} kg")
+    mn = min_order_grams(cfg, service, speed)
+    if enforce_min and grams < mn:
+        raise HTTPException(400, f"The minimum order for {SERVICE_LABEL[service]}, {speed.replace('_', '-')} is {mn / 1000:g} kg")
     pr = kg_price(cfg, service, speed)
-    bg = billable_grams(grams, cfg)
+    bg = billable_grams(grams, cfg, service, speed)
     subtotal = amount_for(bg, pr["customer"])
     discount, applied = 0, ""
     code = (code or "").strip().upper()
@@ -243,9 +251,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
             raise HTTPException(400, "That code is not valid")
         discount, applied = check_coupon(c, subtotal, service, first_order, cstats or {}, at), c["code"].upper()
     trust = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
-    pdc = cfg.get("pickup_drop") or {}
-    pd = max(0, int(pdc.get("amount", 0))) if grams < int(((pdc.get("free_from_grams") or {}).get(service) or {}).get(speed, 0)) else 0
-    fee = trust + pd                                            # both are flat charges that TezHelp keeps; `fee` is their sum so the ledger and GST treat them alike
+    fee = trust
     g = cfg.get("gst") or {}
     gst_pct, svc_pct = float(g.get("pct", 0)), float(g.get("service_pct", 0))
     taxable = subtotal - discount + fee
@@ -253,7 +259,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
     gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "fee": fee, "trust_fee": trust, "pickup_drop_fee": pd, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
 
 
 def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:
@@ -269,7 +275,7 @@ def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_p
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:
     """What the Pro earns for this weight: the declared % of the price of the whole order."""
     e = kg_price(cfg, service, speed)
-    return pro_part(amount_for(billable_grams(grams, cfg), e["customer"]), e["commission_pct"])
+    return pro_part(amount_for(billable_grams(grams, cfg, service, speed), e["customer"]), e["commission_pct"])
 
 
 # ---------------------------------------------------------------- slots
