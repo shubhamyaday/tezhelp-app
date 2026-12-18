@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
+import { minWeightText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, T, toast } from "@/src/ui";
 
@@ -12,7 +12,7 @@ const FAQ: [string, string][] = [
   ["What can I not send?", "Leather, shoes, carpets and dry-clean-only clothes."],
   ["What if my clothes are late?", "Next-day orders get ₹50 credit. Express orders get the express extra refunded."],
   ["What if something goes wrong?", "Report it within 48 hours of delivery. We will wash again for free, or pay for damage up to ₹2,000."],
-  ["How is the price worked out?", "By the dry weight of your clothes, rounded up to the next half kilo. Minimum 5 kg to start with, shown as you book. Pickup and delivery are free on every order. Minimum order is 5 kg to start with, shown as you book."],
+  ["How is the price worked out?", "By the dry weight of your clothes, rounded up to the next half kilo. Minimum order {min}. Pickup and delivery are free on every order. Minimum order is 5 kg to start with, shown as you book."],
   ["Can I cancel?", "Yes, free of charge until your clothes are picked up. You can also move your pickup to a later time instead. If a cancellation fee ever applies, the app shows it before you confirm."],
 ];
 
@@ -48,7 +48,7 @@ export function AccountTab() {
       </Card>
       <View style={{ gap: space.sm }}>
         <T v="h2">{t("Help")}</T>
-        {FAQ.map(([q, a]) => <Card key={q} style={{ gap: 4 }}><T weight="bold">{t(q)}</T><T color={colors.muted}>{t(a)}</T></Card>)}
+        {FAQ.map(([q, a]) => <Card key={q} style={{ gap: 4 }}><T weight="bold">{t(q)}</T><T color={colors.muted}>{t(a, { min: minWeightText(prices.data) })}</T></Card>)}
         <Button variant="outline" icon="phone" title={`${t("Call support")} ${prices.data?.support_phone ?? ""}`} onPress={() => Linking.openURL(`tel:${(prices.data?.support_phone || "").replace(/\s/g, "")}`)} />
       </View>
       <Button testID="logout" variant="danger" title={t("Log out")} onPress={async () => { await signOut(); router.replace("/"); }} />

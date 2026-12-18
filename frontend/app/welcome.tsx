@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/src/i18n";
-import { rupees, usePoll } from "@/src/laundry/kit";
+import { minWeightText, rupees, usePoll } from "@/src/laundry/kit";
 import { FaqSection, PincodeCheck, ProsSection, Testimonials } from "@/src/laundry/landing/sections";
 import { Band, Chip, CtaBand, FeatureCard, Head, NavBar, Panel, SiteFooter, gradient } from "@/src/laundry/landing/template";
 import { elevation, palette, radius, space, type, useTheme } from "@/src/theme";
@@ -57,7 +57,7 @@ function PriceCards() {
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum order 5 kg to start with. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.")}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.", { min: minWeightText(prices.data) })}</T>
     </View>
   );
 }

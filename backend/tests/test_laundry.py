@@ -1558,10 +1558,13 @@ def test_customer_can_reschedule_within_the_rules():
 
 def test_minimum_order_weight_for_each_service_and_speed():
     import asyncio
+    import ld_policies as PL
 
     async def go():
         await setup()
         cfg = await C.get_config()
+        page = (await PL.page_public("terms")).body.decode()
+        assert "{{min_weight}}" not in page and "currently" not in page.split("minimum order weight")[1][:80] and "(5 kg)" in page      # the policy shows the live minimum
         assert C.quote(cfg, "wash_fold", "next_day", 5000)["fee"] == 0               # pickup and delivery are free: no charge, whatever the weight
         with pytest.raises(HTTPException) as e:
             C.quote(cfg, "wash_fold", "next_day", 4500)
@@ -1576,6 +1579,8 @@ def test_minimum_order_weight_for_each_service_and_speed():
         assert C.quote(cfg, "wash_fold", "express", 8000)["billable_grams"] == 8000
         assert C.quote(cfg, "wash_iron", "express", 6000)["subtotal"] == C.amount_for(6000, 14900)
         assert C.pro_earning(cfg, "wash_fold", "express", 2000) == C.pro_earning(cfg, "wash_fold", "express", 8000)
+        page = (await PL.page_public("terms")).body.decode()                 # change the setting and the policy follows
+        assert "Wash + Fold, express: 8 kg" in page and "Wash + Fold, next-day: 3 kg" in page and "(5 kg)" not in page
         p = await O.prices()
         assert p["min_order_grams"]["wash_fold"]["express"] == 8000 and p["min_order_grams"]["wash_iron"]["next_day"] == 5000
         for bad in ({"wash_fold": {"next_day": 100, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}, {"wash_fold": {"next_day": 40000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}}):

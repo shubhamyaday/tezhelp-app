@@ -28,7 +28,7 @@ admin_policy_router = APIRouter(prefix="/api/laundry/admin/policies")
 COMPANY = "TezHelp Hospitality"
 CORE = {"terms": ("Terms of Service", "2026-12-11"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-12")}
 LETTER = {"terms": "T", "privacy": "P", "refund": "R"}
-DEFAULT_REV = 9          # bump when the built-in text changes; pages the admin has never edited are brought up to date
+DEFAULT_REV = 10          # bump when the built-in text changes; pages the admin has never edited are brought up to date
 MAX_BODY = 60000
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 
@@ -100,6 +100,20 @@ def _date_text(d: str) -> str:
         return d
 
 
+def min_weight_text(cfg: dict) -> str:
+    """The minimum order weight for the policy text: one figure when every service and speed shares it, otherwise each one."""
+    vals = {(sv, sp): C.min_order_grams(cfg, sv, sp) for sv in SERVICES for sp in SPEEDS}
+    kg = lambda g: f"{g / 1000:g} kg"
+    if len(set(vals.values())) == 1:
+        return kg(next(iter(vals.values())))
+    return "; ".join(f"{SERVICE_LABEL[sv]}, {sp.replace('_', '-')}: {kg(g)}" for (sv, sp), g in vals.items())
+
+
+def fill(md: str, cfg: dict) -> str:
+    """Put the live figures into a policy: {{min_weight}} becomes the minimum order weight set in the admin Settings."""
+    return (md or "").replace("{{min_weight}}", min_weight_text(cfg))
+
+
 def block(title: str, md: str, effective: str) -> str:
     """What sits inside the page: the title, the effective line, and the body."""
     return f'<h1>{_html.escape(title)}</h1><p class="muted">{COMPANY} &middot; Effective {_html.escape(_date_text(effective))}</p>\n{render_md(md)}'
@@ -160,8 +174,8 @@ async def _nav() -> list:
     return out
 
 
-def _published(d: dict) -> dict:
-    return {"key": d["key"], "title": d["published_title"], "version": d["version"], "effective": d["effective"], "html": block(d["published_title"], d["published"], d["effective"])}
+def _published(d: dict, cfg: dict) -> dict:
+    return {"key": d["key"], "title": d["published_title"], "version": d["version"], "effective": d["effective"], "html": block(d["published_title"], fill(d["published"], cfg), d["effective"])}
 
 
 # ---------------------------------------------------------------- public
@@ -179,7 +193,7 @@ async def read_public(key: str):
     d = await _get(key)
     if not d or not d.get("published"):
         raise HTTPException(404, "Page not found")
-    return JSONResponse(_published(d), headers={"Cache-Control": "public, max-age=60"})
+    return JSONResponse(_published(d, await C.get_config()), headers={"Cache-Control": "public, max-age=60"})
 
 
 @policy_router.get("/{key}/page")
@@ -187,7 +201,7 @@ async def page_public(key: str):
     d = await _get(key)
     if not d or not d.get("published"):
         raise HTTPException(404, "Page not found")
-    return HTMLResponse(page(d["published_title"], _published(d)["html"], await _nav()), headers={"Cache-Control": "public, max-age=60"})
+    return HTMLResponse(page(d["published_title"], _published(d, await C.get_config())["html"], await _nav()), headers={"Cache-Control": "public, max-age=60"})
 
 
 # ---------------------------------------------------------------- admin
@@ -240,7 +254,7 @@ class PreviewIn(BaseModel):
 @admin_policy_router.post("/preview")
 async def preview(body: PreviewIn, admin: dict = Depends(admin_only)):
     eff = body.effective or ist(now()).date().isoformat()
-    return {"html": block(body.title.strip() or "Preview", body.body, eff)}
+    return {"html": block(body.title.strip() or "Preview", fill(body.body, await C.get_config()), eff)}
 
 
 class PublishIn(BaseModel):

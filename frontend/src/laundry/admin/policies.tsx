@@ -31,7 +31,9 @@ A new line inside a paragraph stays on its own line.
 
 | Situation | What you get |
 |---|---|
-| Cancel before pickup | Full refund |`;
+| Cancel before pickup | Full refund |
+
+Write {{min_weight}} where the minimum order weight belongs. It shows the figures set in Settings and changes when you change them.`;
 
 function Editor({ pkey, onBack }: { pkey: string; onBack: () => void }) {
   const { colors } = useTheme();

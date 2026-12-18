@@ -21,6 +21,21 @@ export const STATUS_LABEL: Record<string, string> = {
 export const STATUS_TONE: Record<string, string> = { booked: "#B7791F", assigned: "#8E7CC3", picked_up: "#8E7CC3", washing: "#8E7CC3", ready: "#8E7CC3", out_for_delivery: "#C2335C", delivered: "#2F7D5B", closed: "#2F7D5B", cancelled: "#B42318", claim_open: "#B7791F" };
 
 /** Live-ish data: loads now and again every `every` seconds (the app polls instead of holding a socket open). */
+/** The minimum order weight as one phrase: "5 kg", or "3 kg to 8 kg" when the services and speeds differ. It follows what the admin sets in Settings. */
+export function minWeightText(prices: any): string {
+  const m = prices?.min_order_grams;
+  const all: number[] = m ? Object.values(m).flatMap((d: any) => Object.values(d) as number[]) : [];
+  if (!all.length) return "5 kg";
+  const lo = Math.min(...all) / 1000, hi = Math.max(...all) / 1000;
+  return lo === hi ? `${lo} kg` : `${lo} kg to ${hi} kg depending on the service and speed`;
+}
+
+/** The same phrase, read from the live prices. */
+export function useMinWeight(): string {
+  const prices = usePoll<any>("/laundry/prices", [], 600);
+  return minWeightText(prices.data);
+}
+
 export function usePoll<T>(path: string, deps: any[] = [], every = 8): { data: T | null; error: string; reload: () => Promise<void>; loading: boolean } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
