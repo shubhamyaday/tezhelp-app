@@ -20,7 +20,7 @@ export function OrdersTab({ tick, onBook }: { tick: number; onBook: () => void }
   const { data, error, reload } = usePoll<any[]>("/laundry/orders", [tick], 10);
   if (!data && !error) return <Loading />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
-  if (!data!.length) return <Empty icon="shirt" title={t("No orders yet")} text={t("Book your first wash. Pickup and delivery are free.")} action={<Button title={t("Book a wash")} onPress={onBook} />} />;
+  if (!data!.length) return <Empty icon="shirt" title={t("No orders yet")} text={t("Book your first wash. Pickup and delivery are free on orders of ₹345 or more.")} action={<Button title={t("Book a wash")} onPress={onBook} />} />;
   return (
     <View style={{ gap: space.md }}>
       <T v="h1">{t("Your orders")}</T>

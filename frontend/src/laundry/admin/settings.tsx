@@ -126,7 +126,7 @@ function CancelTab({ cfg, reload }: { cfg: any; reload: () => void }) {
         {feeP > 0 ? <T v="caption" color={colors.muted}>A cancellation fee is not charged GST in the books. Check with your CA before turning this on, and update the refund policy text under Policies so it matches.</T> : null}
       </Card>
       <Rules title="What happens when an order is cancelled" rows={[
-        ["Money", "What the customer paid, including the Trust & Safety Fee, goes back to their wallet, less any cancellation fee above. Wallet money can be used on the next order."],
+        ["Money", "What the customer paid, including the Trust & Safety Fee and any pickup & drop charge, goes back to their wallet, less any cancellation fee above. Wallet money can be used on the next order."],
         ["Coupon", "A coupon used on the order is given back, so it counts as unused."],
         ["Pro", "An assigned Pro is told the job is cancelled. Any open job offers are withdrawn."],
         ["After pickup", "The customer cannot cancel in the app. They contact support, and you can cancel or refund from the order in Orders & dispatch. Admin cancellations never charge a fee."],

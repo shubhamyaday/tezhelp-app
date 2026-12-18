@@ -23,11 +23,11 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="theme-color" content="#C2335C" />
         <meta name="facebook-domain-verification" content="08hgiagttnntrvcuqz28tyt3lnfbmy" />
         <link rel="manifest" href="/manifest.webmanifest" />
-        <meta name="description" content="The smart way to do laundry. Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express." />
+        <meta name="description" content="The smart way to do laundry. Book a verified Laundry Pro near you in Gurugram. Free pickup and delivery on orders of Rs 345 or more, wash and fold from Rs 69 a kg, back by 8 pm next day or same day with Express." />
         <meta property="og:site_name" content="TezHelp" />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="TezHelp | The smart way to do laundry in Gurugram" />
-        <meta property="og:description" content="Book a verified Laundry Pro near you. They collect, wash, fold or iron, and bring it back. Free pickup and delivery, pay by the kilo." />
+        <meta property="og:description" content="Book a verified Laundry Pro near you. They collect, wash, fold or iron, and bring it back. Free pickup and delivery on orders of Rs 345 or more, pay by the kilo." />
         <meta property="og:image" content="/brand/tezhelp-logo-stacked.png" />
         <ScrollViewStyleReset />
         <style
