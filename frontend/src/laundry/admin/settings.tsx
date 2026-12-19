@@ -214,6 +214,13 @@ const SVCS = ["wash_fold", "wash_iron"];
 
 function AmbassadorsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
+  // The app can be live a few minutes before the server update that adds the program: say so instead of failing.
+  if (!cfg.ambassador) return <Card style={{ gap: space.sm }} testID="ambassadors-waiting"><T v="h3">Ambassador program</T><T color={colors.muted}>The server is still updating to the version with the Ambassador program. Wait a few minutes, then reload this page.</T><Button title="Reload" onPress={reload} /></Card>;
+  return <AmbassadorsBody cfg={cfg} reload={reload} />;
+}
+
+function AmbassadorsBody({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
   const pa = cfg.ambassador;
   const list = usePoll<any>("/laundry/admin/ambassadors", [cfg], 30);
   const [on, setOn] = useState<boolean>(pa.enabled);
