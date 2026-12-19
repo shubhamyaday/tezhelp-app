@@ -310,6 +310,9 @@ async def settle_weighing(o: dict, at):
     db = C._db()
     paid, final = o.get("paid", 0), o["final"]["payable"]
     cid = o["customer_id"]
+    if o.get("source") == "pilot":                     # paid outside the app: the admin records what is received or given back
+        await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"balance_due": max(0, final - paid), "due_at": iso(at)}})
+        return
     if paid > final:
         diff = paid - final
         await C.post("settle_refund", o["id"], [(f"order_paid:{o['id']}", diff, 0), (f"cust_credit:{cid}", 0, diff)])
@@ -329,6 +332,8 @@ async def finish_delivery(o: dict, pro: dict, at):
     cid, pid = o["customer_id"], pro["id"]
     cost = o.get("pro_earning", 0)
     paid = o.get("paid", 0)
+    if o.get("source") == "pilot":
+        paid = min(paid, q["payable"])                 # anything paid over stays in the order's account until the admin records the refund
     waived = max(0, q["payable"] - paid)          # an extra the customer never paid, waived by TezHelp: it is TezHelp's cost
     # what the customer paid for this order becomes TezHelp's sales; the Pro's share is set aside for her
     ents = [(f"order_paid:{o['id']}", paid, 0), ("marketing", q.get("discount", 0) + waived, 0), ("revenue", 0, q["subtotal"]), ("revenue", cost, 0), (f"pro_payable:{pid}", 0, cost)]

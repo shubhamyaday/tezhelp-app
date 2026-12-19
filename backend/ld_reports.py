@@ -95,8 +95,10 @@ async def revenue_totals(start, end) -> dict:
             claims += d
         elif k == "tip" and a.startswith("pro_payable"):
             tips += c
-        elif k == "topup" and a == "gateway":
+        elif k in ("topup", "pilot_payment", "pilot_refund_undo") and a == "gateway":
             cash += d
+        elif k in ("pilot_refund", "pilot_payment_undo") and a == "gateway":
+            cash -= c
     commission = billed - pro
     net = commission + fees + cancel_fees - disc - credits - refunds - claims
     kept = commission + fees + cancel_fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims

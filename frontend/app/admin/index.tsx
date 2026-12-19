@@ -8,13 +8,14 @@ import { Logo } from "@/src/laundry/kit";
 import { FreshBanner, NotificationsSection, useAdminFeed } from "@/src/laundry/admin/notifications";
 import { PoliciesSection } from "@/src/laundry/admin/policies";
 import { AnalyticsSection, OverviewSection, RevenueSection } from "@/src/laundry/admin/reports";
+import { PilotSection } from "@/src/laundry/admin/pilot";
 import { SettingsSection } from "@/src/laundry/admin/settings";
 import { AreasSection, ClaimsSection, CustomersSection, LiveOps, MoneySection, OrdersSection, PricesSection, ProsSection } from "@/src/laundry/admin/sections";
 import { space, useTheme } from "@/src/theme";
 import { useWide } from "@/src/useWide";
 import { Button, Chip, T } from "@/src/ui";
 
-const SECTIONS = [["notifications", "Notifications"], ["overview", "Overview"], ["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["revenue", "Revenue"], ["analytics", "Analytics"], ["money", "Money ledger"], ["prices", "Prices & offers"], ["settings", "Settings"], ["policies", "Policies"]] as const;
+const SECTIONS = [["notifications", "Notifications"], ["overview", "Overview"], ["ops", "Live Ops"], ["orders", "Orders & dispatch"], ["pilot", "Pilot"], ["pros", "Pros"], ["customers", "Customers"], ["areas", "Areas"], ["claims", "Claims"], ["revenue", "Revenue"], ["analytics", "Analytics"], ["money", "Money ledger"], ["prices", "Prices & offers"], ["settings", "Settings"], ["policies", "Policies"]] as const;
 
 /** The TezHelp laundry admin dashboard. */
 export default function Admin() {
@@ -45,6 +46,7 @@ export default function Admin() {
       {section === "overview" ? <OverviewSection tick={tick} /> : null}
       {section === "ops" ? <LiveOps tick={tick} open={open} /> : null}
       {section === "orders" ? <OrdersSection tick={tick} focus={focus} clear={() => setFocus("")} /> : null}
+      {section === "pilot" ? <PilotSection tick={tick} go={go} /> : null}
       {section === "pros" ? <ProsSection tick={tick} /> : null}
       {section === "customers" ? <CustomersSection tick={tick} open={open} /> : null}
       {section === "areas" ? <AreasSection tick={tick} /> : null}

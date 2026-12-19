@@ -1,5 +1,5 @@
 import React from "react";
-import { ScrollView, View } from "react-native";
+import { Linking, Platform, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -79,6 +79,7 @@ export default function Welcome() {
   const { colors } = useTheme();
   const { t } = useT();
   const router = useRouter();
+  const pilot = usePoll<any>("/laundry/pilot/info", [], 600);
   const wide = useWide(900);
   const startOrder = () => router.push({ pathname: "/auth/login", params: { next: "/home" } });
   const i = wide ? 1 : 0;
@@ -105,6 +106,7 @@ export default function Welcome() {
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
               <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
+              {pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => (Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url))} /> : null}
             </View>
             <PincodeCheck onOrder={startOrder} />
           </View>

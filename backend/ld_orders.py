@@ -394,11 +394,12 @@ async def redeem_coupon(cfg: dict, q: dict, oid: str, user: dict) -> str:
 async def cancel_order(o: dict, actor: dict, note: str, fee: int = 0):
     db = C._db()
     await db.ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"status": "released", "released_at": iso(now())}})
-    if o.get("paid"):          # what the customer paid goes back into their wallet, less any cancellation fee the rules charge (never more than was paid)
+    pilot = o.get("source") == "pilot"          # a pilot customer has no wallet: what was received stays on the order until the admin records the refund
+    if o.get("paid") and not pilot:          # what the customer paid goes back into their wallet, less any cancellation fee the rules charge (never more than was paid)
         fee = max(0, min(int(fee), int(o["paid"])))
         await post("cancel_refund", o["id"], [(f"order_paid:{o['id']}", o["paid"], 0), (f"cust_credit:{o['customer_id']}", 0, o["paid"] - fee), ("cancel_fee_revenue", 0, fee)])
     await db.ld_offers.update_many({"order_id": o["id"], "status": "pending"}, {"$set": {"status": "cancelled"}})
-    await move(o, "cancelled", actor, note, {"paid": 0, "balance_due": 0})
+    await move(o, "cancelled", actor, note, {"balance_due": 0} if pilot else {"paid": 0, "balance_due": 0})
     if o.get("pro_id"):
         p = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0})
         if p:

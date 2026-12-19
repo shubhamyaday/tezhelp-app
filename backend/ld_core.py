@@ -61,6 +61,9 @@ DEFAULT_CONFIG = {
     # Ambassador program: selected customers get free kilos every calendar month on next-day orders, then a lower per-kilo price. Off until the admin switches it on.
     # `free_grams` and `rate` (paise a kilo) are per service. `valid_days` is how long a new ambassador stays one. The free kilos are TezHelp's cost, booked like a coupon.
     "ambassador": {"enabled": False, "valid_days": 90, "free_grams": {"wash_fold": 20000, "wash_iron": 10000}, "rate": {"wash_fold": 5200, "wash_iron": 5200}},
+    # Pilot: orders taken over WhatsApp or from a public link, paid by a UPI QR that the admin marks as paid. `whatsapp` is the business number with country code.
+    "pilot": {"whatsapp": "", "upi_id": "", "payee": "TezHelp", "site_url": "https://app.tezhelp.com", "api_url": "https://api.tezhelp.com",
+              "greeting": "Hi TezHelp! I would like to book a laundry pickup.\n\nName:\nAddress (house no, area, pincode):\nService (Wash + Fold or Wash + Iron):\nApprox. weight in kg:\nPickup date and time:\n\nOr book in a minute without logging in: {order_link}"},
     # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
     "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}},
     # paise per kg of the weight taken at pickup

@@ -1689,3 +1689,110 @@ def test_orders_picked_up_before_the_change_are_still_weighed_after_folding():
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         assert cur["status"] == "ready" and cur["final_grams"] == 5000
     asyncio.run(go())
+
+
+def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        R.C.now = C.now
+        pro = await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(pilot={"whatsapp": "+91 98765 43210", "upi_id": "tezhelp@okhdfcbank", "payee": "TezHelp"}), ADMIN)
+        cfg = await C.get_config()
+        assert cfg["pilot"]["whatsapp"] == "919876543210"
+        info = await PI.info()
+        assert info["whatsapp_url"].startswith("https://wa.me/919876543210?text=Hi%20TezHelp") and "app.tezhelp.com/order" in info["whatsapp_url"]
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        body = PI.PilotOrderIn(name="Ravi Kumar", mobile="98111 22233", flat="B-12", address="Sector 50, Gurugram", pincode=PIN, service="wash_fold", speed="next_day", est_grams=6000, slot_date=sl["date"], slot_start=sl["start"])
+        # no Pro is offered a pilot order: the admin assigns it
+        pub = await PI.place_order(body, req())
+        assert pub["payable"] == 6 * 6900 and pub["track_url"].endswith("/t/" + pub["token"]) and pub["qr_url"].endswith(f"/track/{pub['token']}/qr.png")
+        o = await d.ld_orders.find_one({"no": pub["no"]}, {"_id": 0})
+        assert o["source"] == "pilot" and o["status"] == "booked" and o["customer_mobile"] == "+919811122233" and o["balance_due"] == 6 * 6900 and o["paid"] == 0
+        assert (await D.advance(o["id"]))["action"] == "manual" and not await P.offers(pro)
+        # the customer's tracking page: unpaid, with a UPI link and a QR
+        t = await PI.track(pub["token"], req())
+        assert t["pay_state"] == "pending" and t["money"]["due"] == 6 * 6900 and t["upi_link"].startswith("upi://pay?pa=tezhelp@okhdfcbank") and "am=414.00" in t["upi_link"] and t["qr_url"]
+        png = await PI.qr_png(pub["token"], req())
+        assert png.body[:8] == b"\x89PNG\r\n\x1a\n"
+        with pytest.raises(HTTPException):
+            await PI.track("short", req())
+        # admin records the payment received on the QR
+        row = await PI.record_payment(o["id"], PI.PayIn(kind="payment", amount=6 * 6900, ref="UTR123"), ADMIN)
+        assert row["money"]["due"] == 0 and row["money"]["paid"] == 6 * 6900
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == 0
+        assert (await PI.track(pub["token"], req()))["pay_state"] == "paid" and not (await PI.track(pub["token"], req()))["upi_link"]
+        # the admin assigns a Pro and the job runs as usual; the Pro weighs it at the door and it is heavier: the extra is due
+        await AD.assign(o["id"], AD.AssignIn(pro_id=pro["id"]), ADMIN)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        await P.do_step(raw, pro, "collect", grams=7000, photo="/f/s.jpg")
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["balance_due"] == 7 * 6900 - 6 * 6900 and cur["paid"] == 6 * 6900
+        for s in ("sort", "wash", "dry", "fold"):
+            await P.do_step(raw, pro, s)
+        with pytest.raises(HTTPException) as e:
+            await P.do_step(raw, pro, "out")                                         # waits for the customer's extra payment
+        assert "pay" in e.value.detail.lower()
+        tt = await PI.track(pub["token"], req())
+        assert tt["pay_state"] == "pending" and tt["money"]["due"] == 6900 and tt["weighed_grams"] == 7000 and "am=69.00" in tt["upi_link"]
+        await PI.record_payment(o["id"], PI.PayIn(kind="payment", amount=6900), ADMIN)
+        await P.do_step(raw, pro, "out")
+        t2 = await PI.track(pub["token"], req())
+        assert t2["status"] == "out_for_delivery" and len(t2["delivery_code"]) == 4 and t2["timeline"][5]["done"] and not t2["timeline"][6]["done"]
+        await P.do_step(raw, pro, "deliver", otp=t2["delivery_code"])
+        assert (await C.trial_balance())["balanced"] and (await C.balance(f"order_paid:{o['id']}")) == 0
+        assert (await PI.track(pub["token"], req()))["status"] == "delivered"
+        rev = (await R.revenue(30, ADMIN))["totals"]
+        assert rev["money_received"] == 7 * 6900 and rev["billed"] == 7 * 6900
+        lst = await PI.list_orders(ADMIN)
+        assert lst["orders"][0]["no"] == pub["no"] and lst["orders"][0]["pro_name"] == "Sunita"
+        assert all(c["mobile"].startswith("pilot:") is False for c in await AD.customers("", ADMIN))     # pilot customers are not in the customer list
+    asyncio.run(go())
+
+
+def test_pilot_refund_undo_cancel_and_validation():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(pilot={"upi_id": "tezhelp@okhdfcbank"}), ADMIN)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        mk = lambda **kw: PI.PilotOrderIn(**{"name": "Meena", "mobile": "9811100077", "flat": "7", "address": "DLF Phase 3", "pincode": PIN, "service": "wash_fold", "speed": "next_day", "est_grams": 5000, "slot_date": sl["date"], "slot_start": sl["start"], **kw})
+        a = await PI.admin_create(mk(), ADMIN)                                      # the admin took this one over WhatsApp
+        assert a["channel"] == "whatsapp" and a["money"]["due"] == 5 * 6900
+        # same mobile again: the same guest customer, a new order
+        b = await PI.admin_create(mk(), ADMIN)
+        assert (await d.ld_orders.find_one({"id": a["id"]}))["customer_id"] == (await d.ld_orders.find_one({"id": b["id"]}))["customer_id"]
+        assert await d.users.count_documents({"pilot_mobile": "9811100077"}) == 1
+        # overpay, refund, undo
+        r = await PI.record_payment(a["id"], PI.PayIn(kind="payment", amount=40000), ADMIN)
+        assert r["money"]["refund_due"] == 40000 - 5 * 6900 and r["money"]["due"] == 0
+        r = await PI.record_payment(a["id"], PI.PayIn(kind="refund", amount=5500, ref="UPI back"), ADMIN)
+        assert r["money"]["refund_due"] == 0 and r["money"]["paid"] == 34500
+        r = await PI.record_payment(a["id"], PI.PayIn(kind="undo"), ADMIN)
+        assert r["money"]["paid"] == 40000 and r["money"]["refund_due"] == 5500
+        with pytest.raises(HTTPException):
+            await PI.record_payment(a["id"], PI.PayIn(kind="refund", amount=50000), ADMIN)
+        # cancelling keeps what was received until the admin sends it back
+        await AD.cancel(a["id"], AD.NoteIn(note="changed mind"), ADMIN)
+        row = next(x for x in (await PI.list_orders(ADMIN))["orders"] if x["id"] == a["id"])
+        assert row["status"] == "cancelled" and row["money"]["refund_due"] == 40000 and row["money"]["due"] == 0
+        await PI.record_payment(a["id"], PI.PayIn(kind="refund", amount=40000), ADMIN)
+        assert (await C.balance(f"order_paid:{a['id']}")) == 0 and (await C.trial_balance())["balanced"]
+        assert (await PI.track((await d.ld_orders.find_one({"id": a["id"]}))["track_token"], req()))["cancelled"]
+        # bad input and settings
+        for bad in (dict(mobile="12345"), dict(pincode="12"), dict(slot_start="03:00"), dict(est_grams=1000), dict(service="x")):
+            with pytest.raises(Exception):
+                await PI.place_order(mk(**bad), req())
+        with pytest.raises(HTTPException):
+            await PI.place_order(mk(pincode="110001"), req())                       # no Pro there
+        for bad in ({"upi_id": "nope"}, {"whatsapp": "123"}, {"site_url": "ftp://x"}):
+            with pytest.raises(HTTPException):
+                await AD.put_cfg(AD.ConfigIn(pilot=bad), ADMIN)
+        assert (await PI.info())["whatsapp_url"] == ""
+    asyncio.run(go())

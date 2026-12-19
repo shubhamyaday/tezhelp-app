@@ -1,0 +1,70 @@
+import React, { useEffect, useState } from "react";
+import { View } from "react-native";
+
+import { api } from "@/src/api";
+import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { SlotPicker } from "@/src/laundry/customer/slotpicker";
+import { space, useTheme } from "@/src/theme";
+import { Button, Card, Chip, Input, T, toast } from "@/src/ui";
+
+/** The order form used for a pilot order: on the public /order page (no login) and in the admin when taking an order over WhatsApp. */
+export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?: boolean }) {
+  const { colors } = useTheme();
+  const prices = usePoll<any>("/laundry/prices", [], 600);
+  const [f, setF] = useState({ name: "", mobile: "", flat: "", address: "", landmark: "", pincode: "", care_notes: "" });
+  const [service, setService] = useState("wash_fold");
+  const [speed, setSpeed] = useState("next_day");
+  const [kg, setKg] = useState(5);
+  const [slot, setSlot] = useState<any>(null);
+  const [quote, setQuote] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed], 60);
+  const min = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
+  const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
+  useEffect(() => { if (kg < min) setKg(min); }, [min]); // eslint-disable-line
+  useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
+  useEffect(() => {
+    let live = true;
+    api("/laundry/pilot/quote", { method: "POST", body: { service, speed, est_grams: Math.round(kg * 1000) }, auth: false }).then((q) => live && (setQuote(q), setErr(""))).catch((e) => live && (setQuote(null), setErr(e.message)));
+    return () => { live = false; };
+  }, [service, speed, kg]);
+  const submit = async () => {
+    if (!slot) return setErr("Pick a pickup time");
+    setBusy(true); setErr("");
+    try {
+      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start };
+      const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
+      toast("Order placed"); onDone(r);
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <View style={{ gap: space.md }} testID="pilot-form">
+      <Input label="Name" value={f.name} onChangeText={set("name")} testID="pf-name" />
+      <Input label="Mobile number (10 digits)" value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" maxLength={14} testID="pf-mobile" />
+      <Input label="House / flat number" value={f.flat} onChangeText={set("flat")} testID="pf-flat" />
+      <Input label="Area and city" value={f.address} onChangeText={set("address")} testID="pf-address" />
+      <Input label="Landmark (optional)" value={f.landmark} onChangeText={set("landmark")} testID="pf-landmark" />
+      <Input label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} testID="pf-pincode" />
+      <T weight="bold">Service</T>
+      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+        {Object.entries(SERVICE).map(([k, l]) => <Chip key={k} label={l} selected={service === k} onPress={() => setService(k)} testID={`pf-service-${k}`} />)}
+        {Object.entries(SPEED).map(([k, l]) => <Chip key={k} label={l} selected={speed === k} onPress={() => setSpeed(k)} testID={`pf-speed-${k}`} />)}
+      </View>
+      <T weight="bold">Approximate weight</T>
+      <Stepper value={kg} onChange={setKg} min={min} max={60} step={1} />
+      <T v="caption" color={colors.muted}>Minimum {kgText(min * 1000)}. We weigh your clothes at your door and bill the actual weight.</T>
+      <T weight="bold">Pickup time</T>
+      <SlotPicker slots={slots.data || []} value={slot} onChange={setSlot} />
+      <Input label="Care notes (optional)" value={f.care_notes} onChangeText={set("care_notes")} testID="pf-notes" />
+      {quote ? (
+        <Card tone="sage" style={{ gap: 2 }} testID="pf-quote">
+          <T weight="extrabold" style={{ fontSize: 22 }}>{rupees(quote.payable)}</T>
+          <T v="caption" color={colors.muted}>For about {kg} kg, including taxes. Free pickup and delivery. The final amount follows the weight we measure.</T>
+        </Card>
+      ) : null}
+      {err ? <T color={"#C0392B"} testID="pf-error">{err}</T> : null}
+      <Button title={admin ? "Place order" : "Place my order"} onPress={submit} loading={busy} testID="pf-submit" />
+    </View>
+  );
+}

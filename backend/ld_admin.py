@@ -353,7 +353,7 @@ async def pro_special(pid: str, body: SpecialGrantIn, admin: dict = Depends(admi
 # ---------------------------------------------------------------- customers
 @admin_router.get("/customers")
 async def customers(q: str = "", admin: dict = Depends(admin_only)):
-    f = {"role": "customer"}
+    f = {"role": "customer", "status": {"$ne": "guest"}}
     if q.strip():
         f["$or"] = [{"mobile": {"$regex": q.strip()}}, {"name": {"$regex": q.strip(), "$options": "i"}}]
     out = []
@@ -640,6 +640,7 @@ class ConfigIn(BaseModel):
     trust_fee: Optional[dict] = None
     min_order_grams: Optional[dict] = None
     ambassador: Optional[dict] = None
+    pilot: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -727,6 +728,19 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if not 0 <= amt <= 50000:
             raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
         sets["trust_fee"] = {"amount": amt}
+    if "pilot" in sets:
+        m = sets["pilot"]
+        cur = (await C.get_config())["pilot"]
+        out = {k: str(m.get(k, cur[k])).strip() for k in cur}
+        digits = "".join(ch for ch in out["whatsapp"] if ch.isdigit())
+        if out["whatsapp"] and not 10 <= len(digits) <= 15:
+            raise HTTPException(400, "Enter the WhatsApp number with country code, for example 919876543210")
+        out["whatsapp"] = digits
+        if out["upi_id"] and not re.fullmatch(r"[\w.\-]{2,}@[A-Za-z0-9]{2,}", out["upi_id"]):
+            raise HTTPException(400, "Enter a UPI ID such as tezhelp@okhdfcbank")
+        if len(out["payee"]) > 40 or len(out["greeting"]) > 800 or not all(out[k].startswith(("http://", "https://")) for k in ("site_url", "api_url")):
+            raise HTTPException(400, "Check the payee name, the message and the website addresses")
+        sets["pilot"] = out
     if "ambassador" in sets:
         m = sets["ambassador"]
         cur = (await C.get_config())["ambassador"]
@@ -782,7 +796,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["reschedule"] = {"enabled": bool(r.get("enabled", True)), "max_times": mt, "min_hours": mh}
     flat = {}
     for k, v in sets.items():
-        if k in ("gst", "trust_fee", "cancel", "reschedule", "ambassador"):
+        if k in ("gst", "trust_fee", "cancel", "reschedule", "ambassador", "pilot"):
             for gk, gv in v.items():
                 flat[f"{k}.{gk}"] = gv
         elif k == "prices":
