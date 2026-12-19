@@ -135,6 +135,19 @@ async def info():
     return {"mode": cfg["pilot"].get("mode", "login"), "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
 
 
+@pilot_router.get("/rates")
+async def rates():
+    """Per kilo price including GST for each service and speed: the change in the payable amount for 10 more kilos, divided by 10 (so a flat fee is left out)."""
+    cfg = await get_config()
+    out = {}
+    for sv in SERVICES:
+        out[sv] = {}
+        for sp in SPEEDS:
+            a, b = quote(cfg, sv, sp, 10000, enforce_min=False)["payable"], quote(cfg, sv, sp, 20000, enforce_min=False)["payable"]
+            out[sv][sp] = round((b - a) / 10)
+    return {"per_kg": out, "fee": quote(cfg, "wash_fold", "next_day", 10000, enforce_min=False).get("fee", 0)}
+
+
 class PilotQuoteIn(BaseModel):
     service: str
     speed: str

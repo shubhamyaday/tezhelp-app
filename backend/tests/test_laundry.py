@@ -1798,6 +1798,8 @@ def test_pilot_refund_undo_cancel_and_validation():
             with pytest.raises(HTTPException):
                 await AD.put_cfg(AD.ConfigIn(pilot=bad), ADMIN)
         assert (await PI.info())["whatsapp_url"] == ""
+        rt = await PI.rates()
+        assert rt["per_kg"]["wash_fold"]["next_day"] >= cfg["prices"]["wash_fold"]["next_day"]["customer"] and rt["per_kg"]["wash_iron"]["express"] > 0
         assert (await PI.info())["mode"] == "login"                                 # the full login flow stays until the admin switches
         await AD.put_cfg(AD.ConfigIn(pilot={"mode": "pilot"}), ADMIN)
         assert (await PI.info())["mode"] == "pilot" and (await C.get_config())["pilot"]["upi_id"] == "tezhelp@okhdfcbank"

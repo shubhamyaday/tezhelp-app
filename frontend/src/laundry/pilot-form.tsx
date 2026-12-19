@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
 import { currentFix } from "@/src/utils/location";
 import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
-import { space, useTheme } from "@/src/theme";
-import { Button, Card, Chip, Input, T, toast } from "@/src/ui";
+import { radius, space, useTheme } from "@/src/theme";
+import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
 
 /** The order form used for a pilot order: on the public /order page (no login) and in the admin when taking an order over WhatsApp. */
 export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?: boolean }) {
@@ -23,6 +23,8 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed], 60);
+  const rates = usePoll<any>("/laundry/pilot/rates", [], 600);
+  const perKg = (sv: string, sp: string) => { const r = rates.data?.per_kg?.[sv]?.[sp]; return r == null ? "" : rupees(r); };
   const min = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
   const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
   useEffect(() => { if (kg < min) setKg(min); }, [min]); // eslint-disable-line
@@ -58,9 +60,23 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       <T v="caption" color={colors.muted}>{pin ? "Your Laundry Pro will open this location in Maps to find you." : "Optional. Helps your Laundry Pro find your door."}</T>
       <Input label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} testID="pf-pincode" />
       <T weight="bold">Service</T>
-      <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-        {Object.entries(SERVICE).map(([k, l]) => <Chip key={k} label={l} selected={service === k} onPress={() => setService(k)} testID={`pf-service-${k}`} />)}
-        {Object.entries(SPEED).map(([k, l]) => <Chip key={k} label={l} selected={speed === k} onPress={() => setSpeed(k)} testID={`pf-speed-${k}`} />)}
+      <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+        {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"]] as const).map(([k, sub, ic]) => (
+          <Card key={k} testID={`pf-service-${k}`} onPress={() => setService(k)} style={{ flex: 1, minWidth: 150, gap: 6, borderColor: service === k ? colors.brandPrimary : colors.border, borderWidth: service === k ? 2 : 1, backgroundColor: service === k ? colors.brandTertiary : colors.surfaceSecondary }}>
+            <Icon name={ic as any} size={28} color={colors.brandPrimary} />
+            <T v="h3">{SERVICE[k]}</T>
+            <T color={colors.muted}>{sub}</T>
+            <T weight="extrabold" style={{ fontSize: 18 }}>{perKg(k, speed)}<T color={colors.muted}> /kg incl. GST</T></T>
+          </Card>
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
+        {(["next_day", "express"] as const).map((sp) => (
+          <Pressable key={sp} testID={`pf-speed-${sp}`} onPress={() => setSpeed(sp)} style={{ flex: 1, minHeight: 56, borderRadius: radius.md - 2, alignItems: "center", justifyContent: "center", backgroundColor: speed === sp ? colors.surfaceSecondary : "transparent" }}>
+            <T weight="bold" color={speed === sp ? colors.brandPrimary : colors.muted}>{sp === "next_day" ? "Next-day" : "Express"} · {perKg(service, sp)}/kg</T>
+            <T v="caption" color={colors.muted}>{sp === "next_day" ? "Back by 8 pm next day" : "Back by 9 pm today"}</T>
+          </Pressable>
+        ))}
       </View>
       <T weight="bold">Approximate weight</T>
       <Stepper value={kg} onChange={setKg} min={min} max={60} step={1} />
