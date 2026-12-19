@@ -31,7 +31,7 @@ export const META_PIXEL_ID = (process.env.EXPO_PUBLIC_META_PIXEL_ID || "22117593
 
 const META_EVENT: Record<string, string> = {
   find_location: "FindLocation", generate_lead: "Lead", sign_up: "CompleteRegistration", begin_checkout: "InitiateCheckout",
-  add_payment_info: "AddPaymentInfo", purchase: "Purchase", pro_application: "SubmitApplication",
+  add_payment_info: "AddPaymentInfo", purchase: "Purchase", pro_application: "SubmitApplication", whatsapp_click: "Contact",
 };
 
 const staff = () => typeof window !== "undefined" && /^\/admin/.test(window.location.pathname);
@@ -69,9 +69,29 @@ export const track = (event: string, params?: Record<string, any>) => {
     if (typeof p.value === "number") p.currency = p.currency || "INR";
     const id = p.transaction_id ? String(p.transaction_id) : undefined;
     delete p.transaction_id;
+    delete p.new_customer;
     fb("track", meta, p, id);          // the order id doubles as Meta's event ID, so a later server-side copy is not counted twice
+    if (event === "purchase" && params?.new_customer) fb("trackCustom", "FirstPurchase", p, id ? `first-${id}` : undefined);   // a separate event for new customers, so ads can be credited for them and not for regulars
   }
 };
+
+const ATTR_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"];
+/** Where the visitor came from. The first visit with ad tags wins and is kept for 30 days, so an order placed later is still credited to the ad. */
+export function attribution(): Record<string, string> {
+  try {
+    const now = Date.now();
+    const q = new URLSearchParams(window.location.search);
+    const fresh: Record<string, string> = {};
+    for (const k of ATTR_KEYS) { const v = q.get(k); if (v) fresh[k] = v.slice(0, 100); }
+    const saved = JSON.parse(window.localStorage.getItem("tz_attr") || "null");
+    if (Object.keys(fresh).length && !(saved && now - saved.at < 30 * 86400000 && !fresh.fbclid)) {
+      window.localStorage.setItem("tz_attr", JSON.stringify({ at: now, v: fresh }));
+      return fresh;
+    }
+    return saved && now - saved.at < 30 * 86400000 ? saved.v : {};
+  } catch { return {}; }
+}
+if (typeof window !== "undefined") attribution();                  // save the tags on the very first page load
 
 export const trackPage = (path: string) => {
   if (staff()) return;

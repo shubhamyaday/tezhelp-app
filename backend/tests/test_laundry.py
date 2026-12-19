@@ -1828,13 +1828,15 @@ def test_pilot_coupon_applies_and_is_limited_per_customer():
         assert [c["code"] for c in await PI.coupons(qi(), req())] == ["PILOT50"]
         with pytest.raises(HTTPException):
             await PI.place_order(mk(code="NOPE"), req())
-        a = await PI.place_order(mk(code="PILOT50"), req())
+        a = await PI.place_order(mk(code="PILOT50", attribution={"utm_source": "facebook", "utm_campaign": "launch", "fbclid": "abc", "evil": "x"}), req())
         o = await d.ld_orders.find_one({"no": a["no"]}, {"_id": 0})
+        assert a["new_customer"] is True and a["id"] == o["id"] and o["attribution"] == {"utm_source": "facebook", "utm_campaign": "launch", "fbclid": "abc"}
         assert o["coupon"] == "PILOT50" and o["balance_due"] == o["quote"]["payable"] == plain["payable"] - 5000
         assert await d.ld_coupon_uses.count_documents({"code": "PILOT50", "status": "used"}) == 1
         # the same customer cannot use it again, and it is no longer offered to them
         with pytest.raises(HTTPException):
             await PI.place_order(mk(code="PILOT50"), req())
+        assert (await d.ld_orders.find_one({"customer_id": o["customer_id"]}))["new_customer"] is True
         assert await PI.coupons(qi(mobile="9811100088"), req()) == []
         again = await PI.pilot_quote(qi(code="PILOT50", mobile="9811100088"), req())
         assert again["payable"] == plain["payable"] and again["coupon_error"]

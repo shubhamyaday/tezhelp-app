@@ -159,3 +159,6 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 
 ## Ordering mode (Settings > Ordering)
 `pilot.mode` is `login` (default) or `pilot`. In pilot mode the website's Start your order buttons open `/order`, the hero Log in button is hidden and Order on WhatsApp shows. The nav Log in link stays for Pros and admins. Switching back restores the login flow; no data changes.
+
+## Pilot order tracking (Meta Pixel and GA4)
+The public `/order` form sends `begin_checkout` (once, on the first thing typed) and, when the order is placed, `purchase` with `transaction_id` = order id, `value` = the payable amount in rupees after any coupon, and `new_customer`. New customers also fire a Meta custom event `FirstPurchase` (event id `first-<order id>`). Admin-created orders never fire events. "Order on WhatsApp" fires `whatsapp_click` (Meta: Contact). utm tags and fbclid are saved in the browser for 30 days and stored on the order (`attribution`), shown in the new-order email. Not built: Conversions API from the server.

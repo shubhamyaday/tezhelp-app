@@ -3,6 +3,7 @@ import { Linking, Platform, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { minWeightText, rupees, usePoll } from "@/src/laundry/kit";
 import { FaqSection, PincodeCheck, ProsSection, Testimonials } from "@/src/laundry/landing/sections";
@@ -107,7 +108,7 @@ export default function Welcome() {
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
               {!pilotOn ? <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} /> : null}
-              {pilotOn && pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => (Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url))} /> : null}
+              {pilotOn && pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => { track("whatsapp_click", { source: "welcome" }); Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url); }} /> : null}
             </View>
             <PincodeCheck onOrder={startOrder} />
           </View>

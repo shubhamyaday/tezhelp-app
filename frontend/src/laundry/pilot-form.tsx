@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
+import { attribution, track } from "@/src/analytics";
 import { currentFix } from "@/src/utils/location";
 import { SERVICE, SPEED, Row2, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
@@ -30,7 +31,11 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
   const rates = usePoll<any>("/laundry/pilot/rates", [], 600);
   const perKg = (sv: string, sp: string) => { const r = rates.data?.per_kg?.[sv]?.[sp]; return r == null ? "" : rupees(r); };
   const min = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
-  const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
+  const started = useRef(false);
+  const set = (k: string) => (v: string) => {
+    if (!started.current && v && !admin) { started.current = true; track("begin_checkout", { value: Math.round((quote?.payable || 0) / 100), currency: "INR" }); }     // once, on the first thing typed
+    setF({ ...f, [k]: v });
+  };
   useEffect(() => { if (kg < min) setKg(min); }, [min]); // eslint-disable-line
   useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
   const mobile = f.mobile.replace(/\D/g, "").slice(-10);
@@ -60,9 +65,11 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
     if (!slot) return setErr("Pick a pickup time");
     setBusy(true); setErr("");
     try {
-      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, code: applied, ...(pin || {}) };
+      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, code: applied, attribution: admin ? {} : attribution(), ...(pin || {}) };
       const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
-      toast("Order placed"); onDone(r);
+      toast("Order placed");
+      if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });   // once, only for orders customers place themselves
+      onDone(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   return (

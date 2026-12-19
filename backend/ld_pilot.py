@@ -28,6 +28,7 @@ except ModuleNotFoundError:
 pilot_router = APIRouter(prefix="/api/laundry/pilot")
 admin_pilot_router = APIRouter(prefix="/api/laundry/admin/pilot")
 
+ATTR_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid")
 STAGES = [("booked", "Order received"), ("assigned", "Laundry Pro assigned"), ("picked_up", "Clothes collected and weighed"), ("washing", "Being washed and folded"),
           ("ready", "Ready for delivery"), ("out_for_delivery", "On the way to you"), ("delivered", "Delivered")]
 STAGE_AT = {k: i for i, (k, _) in enumerate(STAGES)}
@@ -86,6 +87,7 @@ class PilotOrderIn(BaseModel):
     slot_date: str
     slot_start: str
     code: str = Field(default="", max_length=30)
+    attribution: dict = Field(default_factory=dict)        # utm tags and fbclid from the ad that brought the customer
     care_notes: str = Field(default="", max_length=300)
     lat: Optional[float] = None                    # the customer's shared location: the Pro opens it in Maps
     lng: Optional[float] = None
@@ -121,6 +123,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     slot = next((s for s in slots_for(cfg, b.speed) if s["date"] == b.slot_date and s["start"] == b.slot_start), None) if b.speed in SPEEDS else None
     if not slot or not slot.get("available", True):
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
+    attr = {k: str(v)[:100] for k, v in list(b.attribution.items())[:8] if k in ATTR_KEYS and v}
     u = await guest_for(b.name, m10)
     first, stats = await _coupon_ctx(u["id"], b.code)
     q = quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
@@ -133,11 +136,11 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
          "care_notes": b.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now()),
-         "source": "pilot", "channel": channel, "track_token": secrets.token_urlsafe(16), "pilot_payments": []}
+         "source": "pilot", "channel": channel, "attribution": attr, "new_customer": first, "track_token": secrets.token_urlsafe(16), "pilot_payments": []}
     await db.ld_orders.insert_one(dict(o))
     who = {"role": "admin" if actor else "customer", "id": (actor or u)["id"], "name": (actor or {}).get("name", b.name)}
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": who["role"], "actor_id": who["id"], "actor_name": who["name"], "note": f"Pilot order ({channel})"})
-    M.fire(f"New pilot order {o['no']}: {b.est_grams / 1000:g} kg, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {b.speed}\nPickup: {slot['label']}\nPayment is pending. Assign a Pro from Pilot in the admin.")
+    M.fire(f"New pilot order {o['no']}: {b.est_grams / 1000:g} kg, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {b.speed}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPayment is pending. Assign a Pro from Pilot in the admin.")
     return o
 
 
@@ -220,7 +223,7 @@ async def place_order(b: PilotOrderIn, request: Request):
     rate_limit(request, "pilot_order", 8, 3600)
     o = await create_order(b, "link")
     cfg = await get_config()
-    return {"no": o["no"], "token": o["track_token"], "payable": o["quote"]["payable"], **urls(cfg, o)}
+    return {"id": o["id"], "no": o["no"], "token": o["track_token"], "payable": o["quote"]["payable"], "new_customer": o["new_customer"], **urls(cfg, o)}
 
 
 def _timeline(o: dict) -> list:
@@ -275,7 +278,7 @@ async def _row(o: dict, cfg: dict) -> dict:
     u = urls(cfg, o)
     return {"id": o["id"], "no": o["no"], "name": o["customer_name"], "mobile": o["customer_mobile"], "flat": o["flat"], "address": o["address"], "pincode": o["pincode"], "service": o["service"], "speed": o["speed"],
             "est_grams": o["est_grams"], "billed_grams": q.get("billable_grams"), "slot": o["slot"]["label"], "status": o["status"], "pro_name": (pro or {}).get("name", ""), "channel": o.get("channel", ""),
-            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "coupon": o.get("coupon", ""), "discount": (o.get("final") or o["quote"]).get("discount", 0), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
+            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "coupon": o.get("coupon", ""), "source_tag": (o.get("attribution") or {}).get("utm_campaign") or (o.get("attribution") or {}).get("utm_source") or "", "discount": (o.get("final") or o["quote"]).get("discount", 0), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
 
 
 @admin_pilot_router.get("/orders")
