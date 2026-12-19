@@ -189,7 +189,8 @@ async def discount_spend(db, totals: dict, rows: list, disc_by_order: dict, orde
             continue
         d = disc_by_order.get(e["ref"], 0)
         if d:
-            b = by_code[(orders.get(e["ref"]) or {}).get("coupon") or "Other"]
+            o = orders.get(e["ref"]) or {}
+            b = by_code[o.get("coupon") or ("Ambassador program" if ((o.get("final") or o.get("quote") or {}).get("ambassador") or {}).get("discount") else "Other")]
             b["orders"] += 1
             b["spent"] += d
             b["sales"] += e["credit"]

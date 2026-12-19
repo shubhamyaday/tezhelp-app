@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { minWeightText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
+import { SERVICE, kgText, minWeightText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, T, toast } from "@/src/ui";
 
@@ -23,6 +23,7 @@ export function AccountTab() {
   const { user, signOut } = useAuth();
   const { data: me } = usePoll<any>("/laundry/me", [], 60);
   const prices = usePoll<any>("/laundry/prices", [], 600);
+  const amb = usePoll<any>("/laundry/ambassador", [], 120).data;
   return (
     <View style={{ gap: space.lg }}>
       <T v="h1">{user?.name}</T>
@@ -32,6 +33,19 @@ export function AccountTab() {
           <T v="label" color={colors.muted}>{t("ADDRESS")}</T>
           <T weight="bold">{me.flat}</T>
           <T color={colors.muted}>{me.address} · {me.pincode}</T>
+        </Card>
+      ) : null}
+      {amb?.active ? (
+        <Card tone="sage" style={{ gap: space.sm }} testID="ambassador-card">
+          <T v="label" color={colors.muted}>{t("TEZHELP AMBASSADOR")}</T>
+          <T weight="bold">{t("Free next-day laundry every month")}</T>
+          {Object.keys(amb.free_grams).map((sv) => (
+            <View key={sv} style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <T>{(SERVICE as any)[sv]}</T>
+              <T weight="bold" testID={`amb-left-${sv}`}>{t("{left} of {all} free left", { left: kgText(amb.left_grams[sv] ?? 0), all: kgText(amb.free_grams[sv]) })}</T>
+            </View>
+          ))}
+          <T v="caption" color={colors.muted}>{t("After the free kilos, next-day orders are {rate} a kilo. Free kilos start again on {date}. Your benefit is valid until {until}.", { rate: rupees(Math.min(...(Object.values(amb.rate) as number[]))), date: new Date(amb.resets_on).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "Asia/Kolkata" }), until: new Date(amb.valid_until).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) })}</T>
         </Card>
       ) : null}
       {me ? (

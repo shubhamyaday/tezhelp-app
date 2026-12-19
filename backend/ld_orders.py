@@ -89,6 +89,18 @@ async def waitlist(body: WaitIn, request: Request):
     return {"ok": True}
 
 
+@orders_router.get("/ambassador")
+async def my_ambassador(user: dict = Depends(customer_only)):
+    """The signed-in customer's ambassador benefit: how many free kilos are left this month for each service, and until when it is valid."""
+    cfg = await get_config()
+    amb = await C.ambassador_context(user["id"], cfg)
+    if not amb:
+        return {"active": False}
+    pa, row = cfg["ambassador"], amb["row"]
+    a, b = C.month_bounds()
+    return {"active": True, "valid_until": row["expires_at"], "resets_on": iso(b), "free_grams": pa["free_grams"], "left_grams": amb["free_left"], "rate": pa["rate"]}
+
+
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
@@ -167,7 +179,8 @@ async def _quote(user: dict, b: QuoteIn) -> dict:
     cfg = await get_config()
     first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
     stats = await coupon_stats(b.code, user["id"]) if (b.code or "").strip() else None
-    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
+    amb = await C.ambassador_context(user["id"], cfg)
+    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats, amb=amb)
 
 
 @orders_router.post("/quote")

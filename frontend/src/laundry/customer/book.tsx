@@ -100,6 +100,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const [service, setService] = useState("wash_fold");
   const [speed, setSpeed] = useState("next_day");
   const [kg, setKg] = useState(5);
+  const amb = usePoll<any>("/laundry/ambassador", [], 60);
+  const ambOn = !!amb.data?.active && speed === "next_day";
   const minKg = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
   useEffect(() => { if (kg < minKg) setKg(minKg); }, [minKg]);
   const [slot, setSlot] = useState<any>(null);
@@ -144,6 +146,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
     setChecking(false);
   };
   const removeCode = () => { setApplied(""); setCode(""); setCodeMsg(null); };
+  useEffect(() => { if (ambOn && (applied || code)) removeCode(); }, [ambOn]);
 
   if (me.loading || prices.loading) return <Loading />;
   if (me.error && !me.data) return <ErrorView message={me.error} onRetry={me.reload} />;
@@ -185,6 +188,12 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       <View style={{ gap: space.lg }}>
         <T v="h1">{t("Almost done")}</T>
         <Input label={t("Care notes (optional)")} value={notes} onChangeText={setNotes} multiline placeholder={t("Delicate shirt, no bleach...")} testID="care-notes" />
+        {ambOn ? (
+          <Card tone="sage" style={{ gap: 2 }} testID="ambassador-note">
+            <T weight="bold">{t("Your Ambassador benefit is on")}</T>
+            <T color={colors.muted}>{t("Free kilos first, then {rate} a kilo. It cannot be combined with a coupon.", { rate: rupees(amb.data.rate?.[service] ?? 0) })}</T>
+          </Card>
+        ) : (
         <View style={{ gap: space.sm }}>
           <Input label={t("Coupon code")} value={code} onChangeText={(v) => { setCode(v.toUpperCase()); setCodeMsg(null); }} autoCapitalize="characters" editable={!applied} testID="coupon" placeholder="FIRSTWASH" />
           {applied ? (
@@ -211,13 +220,15 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
             </View>
           ) : null}
         </View>
+        )}
         {err ? <T color={colors.error} testID="book-error">{err}</T> : null}
         {quote ? (
           <Card style={{ gap: space.sm }}>
             <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
             <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
             <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
-            {quote.discount ? <Row2 k={`${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
+            {quote.discount ? <Row2 k={quote.ambassador ? t("Ambassador benefit") : `${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
+            {quote.ambassador ? <T v="caption" color={colors.muted} testID="ambassador-split">{t("{free} free, {paid} at {rate} a kilo. {left} free left this month after this order.", { free: kgText(quote.ambassador.free_grams), paid: kgText(quote.ambassador.paid_grams), rate: rupees(quote.ambassador.rate), left: kgText(quote.ambassador.free_left) })}</T> : null}
             {quote.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(quote.fee)} /> : null}
             {quote.gst ? <TaxRow amount={rupees(quote.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
             <View style={{ height: 1, backgroundColor: colors.border }} />

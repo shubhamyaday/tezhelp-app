@@ -1,6 +1,6 @@
 """Laundry Pro side: sign-up, online switch, offers, the 7-step job, earnings and withdraw. Prefix /api/laundry/pro."""
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -238,10 +238,16 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         if not photo:
             raise HTTPException(400, "Take a photo of the scale")
         sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg, cur["service"], cur["speed"])})
-        q = quote(cfg, cur["service"], cur["speed"], grams, enforce_min=False)
         base = cur["quote"]
+        amb = None
+        if base.get("ambassador"):                       # the free kilos are worked out again on the real weight, from what the month had left when this order was placed
+            made = datetime.fromisoformat(cur["created_at"])
+            amb = await C.ambassador_context(cur["customer_id"], cfg, made, exclude=cur["id"])
+            if amb is None:                              # the programme was switched off or expired since: keep what the customer was promised at booking
+                amb = {"free_left": {cur["service"]: base["ambassador"]["free_grams"]}, "rate": {cur["service"]: base["ambassador"]["rate"]}}
+        q = quote(cfg, cur["service"], cur["speed"], grams, enforce_min=False, amb=amb)
         cpn = coupon_by_code(cfg, base.get("coupon", ""))
-        disc = min(base.get("discount", 0), q["subtotal"])
+        disc = q["discount"] if amb else min(base.get("discount", 0), q["subtotal"])
         if cpn and cpn.get("type") == "percent":          # a percentage follows the real weight; a budget-limited code never grows past what was reserved at booking
             disc = min(coupon_discount(cpn, q["subtotal"]), base.get("discount", 0) if cpn.get("budget") else q["subtotal"])
         if base.get("coupon"):

@@ -58,6 +58,9 @@ DEFAULT_CONFIG = {
     # Trust & Safety Fee: a flat amount (paise) charged once on each order that is accepted and completed, to help cover identity checks, safety screening, fraud prevention and order protection.
     # It is paid at booking with the rest and handed back if the order is cancelled. It is TezHelp revenue (the Pro gets none of it) and GST applies to it. 0 means no fee.
     "trust_fee": {"amount": 0},
+    # Ambassador program: selected customers get free kilos every calendar month on next-day orders, then a lower per-kilo price. Off until the admin switches it on.
+    # `free_grams` and `rate` (paise a kilo) are per service. `valid_days` is how long a new ambassador stays one. The free kilos are TezHelp's cost, booked like a coupon.
+    "ambassador": {"enabled": False, "valid_days": 90, "free_grams": {"wash_fold": 20000, "wash_iron": 10000}, "rate": {"wash_fold": 5200, "wash_iron": 5200}},
     # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
     "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}},
     # paise per kg of dry weight
@@ -232,7 +235,7 @@ async def coupon_stats(code: str, user_id: Optional[str] = None) -> dict:
     return {"uses": uses, "user_uses": mine, "spent": spent}
 
 
-def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None, enforce_min: bool = True) -> dict:
+def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None, enforce_min: bool = True, amb: Optional[dict] = None) -> dict:
     if service not in SERVICES or speed not in SPEEDS:
         raise HTTPException(400, "Choose a service and a speed")
     if grams < 1 or grams > cfg["max_grams"]:
@@ -245,7 +248,15 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     subtotal = amount_for(bg, pr["customer"])
     discount, applied = 0, ""
     code = (code or "").strip().upper()
-    if code:
+    ambassador = None
+    if amb and speed == "next_day":                              # the ambassador benefit: free kilos first, then the ambassador rate
+        free_g = max(0, min(bg, int((amb.get("free_left") or {}).get(service, 0))))
+        rate = min(int(pr["customer"]), int((amb.get("rate") or {}).get(service, pr["customer"])))
+        discount = subtotal - amount_for(bg - free_g, rate)
+        ambassador = {"free_grams": free_g, "paid_grams": bg - free_g, "rate": rate, "discount": discount, "free_left": max(0, int((amb.get("free_left") or {}).get(service, 0)) - free_g)}
+        if code:
+            raise HTTPException(400, "Your ambassador benefit cannot be combined with a coupon. Remove the code to use the benefit.")
+    elif code:
         c = coupon_by_code(cfg, code)
         if not c:
             raise HTTPException(400, "That code is not valid")
@@ -259,7 +270,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
     gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
-            "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+            "ambassador": ambassador, "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
 
 
 def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:
@@ -412,6 +423,44 @@ async def trial_balance() -> dict:
 # A customer's wallet is the ledger account cust_credit:<id>. Card and UPI money (Razorpay) only ever goes INTO the wallet; orders, extra
 # charges and tips are then paid FROM the wallet. Refunds and credits go back into the wallet.
 _wallet_locks: dict = {}
+
+
+def month_bounds(at: Optional[datetime] = None) -> tuple:
+    """Start and end (UTC) of the Indian calendar month that `at` falls in. Ambassador free kilos start again on the 1st."""
+    a = ist(at or now())
+    first = at_ist(a.date().replace(day=1), "00:00")
+    nxt = a.date().replace(day=28) + timedelta(days=4)
+    return first, at_ist(nxt.replace(day=1), "00:00")
+
+
+async def ambassador_row(cid: str, at: Optional[datetime] = None) -> Optional[dict]:
+    """The customer's ambassador record if they are an active ambassador at `at`. None when the program is off, or not valid."""
+    t = iso(at or now())
+    return await _db().ld_ambassadors.find_one({"customer_id": cid, "active": True, "starts_at": {"$lte": t}, "expires_at": {"$gt": t}}, {"_id": 0})
+
+
+async def ambassador_used(cid: str, at: Optional[datetime] = None, exclude: str = "") -> dict:
+    """Free grams already used this month, per service, by orders that are still on (a cancelled order gives its kilos back)."""
+    a, b = month_bounds(at)
+    used: dict = {}
+    async for o in _db().ld_orders.find({"customer_id": cid, "status": {"$ne": "cancelled"}, "created_at": {"$gte": iso(a), "$lt": iso(b)}, "id": {"$ne": exclude}}, {"_id": 0, "service": 1, "quote.ambassador": 1, "final.ambassador": 1}):
+        amb = (o.get("final") or o.get("quote") or {}).get("ambassador") or {}
+        if amb.get("free_grams"):
+            used[o["service"]] = used.get(o["service"], 0) + int(amb["free_grams"])
+    return used
+
+
+async def ambassador_context(cid: str, cfg: dict, at: Optional[datetime] = None, exclude: str = "") -> Optional[dict]:
+    """What quote() needs for an ambassador: the free grams left this month for each service and the ambassador rate. None for everyone else."""
+    pa = cfg.get("ambassador") or {}
+    if not pa.get("enabled"):
+        return None
+    row = await ambassador_row(cid, at)
+    if not row:
+        return None
+    used = await ambassador_used(cid, at, exclude)
+    free = {sv: max(0, int(pa["free_grams"].get(sv, 0)) - used.get(sv, 0)) for sv in SERVICES}
+    return {"free_left": free, "rate": {sv: int(pa["rate"].get(sv, 0)) for sv in SERVICES}, "row": row, "used": used}
 
 
 async def wallet_balance(cid: str) -> int:

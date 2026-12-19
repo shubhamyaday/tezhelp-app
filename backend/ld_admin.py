@@ -639,6 +639,7 @@ class ConfigIn(BaseModel):
     gst: Optional[dict] = None
     trust_fee: Optional[dict] = None
     min_order_grams: Optional[dict] = None
+    ambassador: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -726,6 +727,15 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if not 0 <= amt <= 50000:
             raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
         sets["trust_fee"] = {"amount": amt}
+    if "ambassador" in sets:
+        m = sets["ambassador"]
+        cur = (await C.get_config())["ambassador"]
+        out = {"enabled": bool(m.get("enabled", cur["enabled"])), "valid_days": int(m.get("valid_days", cur["valid_days"])),
+               "free_grams": {sv: int((m.get("free_grams") or cur["free_grams"]).get(sv, 0)) for sv in SERVICES},
+               "rate": {sv: int((m.get("rate") or cur["rate"]).get(sv, 0)) for sv in SERVICES}}
+        if not 1 <= out["valid_days"] <= 3650 or any(not 0 <= g <= 1000000 for g in out["free_grams"].values()) or any(not 100 <= r <= 100000 for r in out["rate"].values()):
+            raise HTTPException(400, "Valid for 1 to 3,650 days, up to 1,000 free kg a month, and a rate of Rs 1 to Rs 1,000 a kg")
+        sets["ambassador"] = out
     if "min_order_grams" in sets:
         m = sets["min_order_grams"]
         mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, 0))) for sp in SPEEDS} for sv in SERVICES}
@@ -772,7 +782,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["reschedule"] = {"enabled": bool(r.get("enabled", True)), "max_times": mt, "min_hours": mh}
     flat = {}
     for k, v in sets.items():
-        if k in ("gst", "trust_fee", "cancel", "reschedule"):
+        if k in ("gst", "trust_fee", "cancel", "reschedule", "ambassador"):
             for gk, gv in v.items():
                 flat[f"{k}.{gk}"] = gv
         elif k == "prices":
@@ -844,3 +854,82 @@ async def loop():
         except Exception:
             logger.exception("laundry loop failed")
         await asyncio.sleep(LOOP_SECONDS)
+
+
+# ---------------------------------------------------------------- ambassadors
+class AmbassadorIn(BaseModel):
+    mobile: str = Field(min_length=10, max_length=15)
+    valid_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    note: str = Field(default="", max_length=200)
+
+
+class AmbassadorEdit(BaseModel):
+    active: Optional[bool] = None
+    add_days: Optional[int] = Field(default=None, ge=1, le=3650)        # extend the expiry by this many days
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
+async def _ambassador_view(row: dict, cfg: dict) -> dict:
+    now_t = iso(C.now())
+    free = cfg["ambassador"]["free_grams"]
+    used = await C.ambassador_used(row["customer_id"])
+    valid = row["active"] and row["starts_at"] <= now_t < row["expires_at"]
+    return {**row, "status": "expired" if row["expires_at"] <= now_t else ("on" if row["active"] else "paused"), "valid_now": bool(valid),
+            "used_grams": {sv: used.get(sv, 0) for sv in SERVICES}, "left_grams": {sv: max(0, int(free.get(sv, 0)) - used.get(sv, 0)) for sv in SERVICES}}
+
+
+@admin_router.get("/ambassadors")
+async def list_ambassadors(admin: dict = Depends(admin_only)):
+    cfg = await C.get_config()
+    rows = [r async for r in C._db().ld_ambassadors.find({}, {"_id": 0}).sort("created_at", -1).limit(500)]
+    return {"program": cfg["ambassador"], "ambassadors": [await _ambassador_view(r, cfg) for r in rows]}
+
+
+@admin_router.post("/ambassadors")
+async def add_ambassador(body: AmbassadorIn, admin: dict = Depends(admin_only)):
+    """Make a customer an ambassador from now, for the number of days set in Settings unless a different number is given."""
+    db = C._db()
+    digits = "".join(ch for ch in body.mobile if ch.isdigit())[-10:]
+    u = await db.users.find_one({"mobile": {"$regex": f"{re.escape(digits)}$"}, "role": "customer"}, {"_id": 0, "pin_hash": 0}) if len(digits) == 10 else None
+    if not u:
+        raise HTTPException(404, "No customer has that mobile number")
+    cfg = await C.get_config()
+    days = body.valid_days or int(cfg["ambassador"]["valid_days"])
+    t = C.now()
+    existing = await db.ld_ambassadors.find_one({"customer_id": u["id"]}, {"_id": 0})
+    if existing and existing["active"] and existing["expires_at"] > iso(t):
+        raise HTTPException(409, "That customer is already an ambassador. Extend them instead.")
+    row = {"id": uid(), "customer_id": u["id"], "name": u.get("name", ""), "mobile": u.get("mobile", digits), "active": True, "starts_at": iso(t), "expires_at": iso(t + timedelta(days=days)),
+           "valid_days": days, "note": body.note.strip(), "created_at": iso(t), "created_by": admin.get("name", "admin")}
+    if existing:
+        await db.ld_ambassadors.update_one({"customer_id": u["id"]}, {"$set": {k: v for k, v in row.items() if k != "id"}})
+        row["id"] = existing["id"]
+    else:
+        await db.ld_ambassadors.insert_one(dict(row))
+    await audit(admin, "ambassador_add", "ld_ambassador", row["id"], {"customer": u["id"], "days": days})
+    await notify(u["id"], "ambassador", "You are a TezHelp Ambassador", "You now get free next-day laundry every month. See your benefit in Account.", "/account")
+    return await _ambassador_view(row, cfg)
+
+
+@admin_router.post("/ambassadors/{aid}")
+async def edit_ambassador(aid: str, body: AmbassadorEdit, admin: dict = Depends(admin_only)):
+    db = C._db()
+    row = await db.ld_ambassadors.find_one({"id": aid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Ambassador not found")
+    sets: dict = {}
+    if body.active is not None:
+        sets["active"] = body.active
+    if body.add_days:
+        expired = row["expires_at"] <= iso(C.now())
+        base = C.now() if expired else datetime.fromisoformat(row["expires_at"])      # an expired ambassador is extended from today
+        sets["expires_at"] = iso(base + timedelta(days=body.add_days))
+        if expired:
+            sets["starts_at"] = iso(C.now())
+    if body.note is not None:
+        sets["note"] = body.note.strip()
+    if not sets:
+        raise HTTPException(400, "Nothing to change")
+    await db.ld_ambassadors.update_one({"id": aid}, {"$set": sets})
+    await audit(admin, "ambassador_edit", "ld_ambassador", aid, {k: v for k, v in sets.items() if k != "note"})
+    return await _ambassador_view({**row, **sets}, await C.get_config())

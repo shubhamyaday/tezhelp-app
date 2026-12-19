@@ -28,7 +28,7 @@ admin_policy_router = APIRouter(prefix="/api/laundry/admin/policies")
 COMPANY = "TezHelp Hospitality"
 CORE = {"terms": ("Terms of Service", "2026-12-11"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-12")}
 LETTER = {"terms": "T", "privacy": "P", "refund": "R"}
-DEFAULT_REV = 10          # bump when the built-in text changes; pages the admin has never edited are brought up to date
+DEFAULT_REV = 11          # bump when the built-in text changes; pages the admin has never edited are brought up to date
 MAX_BODY = 60000
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 
@@ -109,9 +109,19 @@ def min_weight_text(cfg: dict) -> str:
     return "; ".join(f"{SERVICE_LABEL[sv]}, {sp.replace('_', '-')}: {kg(g)}" for (sv, sp), g in vals.items())
 
 
+def ambassador_text(cfg: dict) -> str:
+    """The ambassador benefit in words, from the figures in Settings."""
+    a = cfg.get("ambassador") or {}
+    kg = lambda g: f"{g / 1000:g} kg"
+    free = " and ".join(f"{kg(a['free_grams'][sv])} of {SERVICE_LABEL[sv]}" for sv in SERVICES if a.get("free_grams", {}).get(sv))
+    rates = {a["rate"][sv] for sv in SERVICES if a.get("rate", {}).get(sv)}
+    rate = f"Rs {min(rates) / 100:g} a kilo" if len(rates) == 1 else "the ambassador rate shown in the app"
+    return f"{free or 'no free kilos'} free each month, then {rate}"
+
+
 def fill(md: str, cfg: dict) -> str:
     """Put the live figures into a policy: {{min_weight}} becomes the minimum order weight set in the admin Settings."""
-    return (md or "").replace("{{min_weight}}", min_weight_text(cfg))
+    return (md or "").replace("{{min_weight}}", min_weight_text(cfg)).replace("{{ambassador_benefit}}", ambassador_text(cfg))
 
 
 def block(title: str, md: str, effective: str) -> str:

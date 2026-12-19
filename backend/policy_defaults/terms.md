@@ -24,6 +24,8 @@ Next-day orders are returned by 8 pm the next day. Express orders are returned b
 
 Payments are processed by our payment provider using the methods shown in the app. We do not store your card, UPI or bank details. Coupons and referral rewards have the conditions shown in the app and may be changed or withdrawn. Tips are optional and go to your Laundry Pro.
 
+The TezHelp Ambassador program is by invitation. While an ambassador's period is valid, their next-day orders include {{ambassador_benefit}}. Free kilos are counted per calendar month in Indian time and do not carry over. They apply to next-day orders only, are used first on each order, and cannot be combined with a coupon. If you cancel an order, its free kilos go back to your month. We may change the program, or end an ambassador's period, at any time; orders already booked and kilos already used are not affected. The app shows your free kilos left and the date your period ends under Account.
+
 ## 7. Cancellation and refunds
 
 You can cancel an order from the app before pickup, and you can move your pickup to a later time instead (the app shows how many times and until when). If we charge a cancellation fee, the app shows the amount before you confirm and it is taken from your refund; at present there is none. If we cancel an order or cannot provide the service, you get a full refund. Refunds are added to your TezHelp wallet straight away, and unspent wallet money can be returned to your original payment method on request. The full details are in our [Refund Policy](/refund.html), which is part of these terms.

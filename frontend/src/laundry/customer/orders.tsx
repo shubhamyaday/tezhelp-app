@@ -177,7 +177,7 @@ export function OrderDetail({ id }: { id: string }) {
 
       <Card style={{ gap: space.sm }}>
         <Row2 k={`${kgText(q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
-        {q.discount ? <Row2 k={`${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
+        {q.discount ? <Row2 k={q.ambassador ? t("Ambassador benefit") : `${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
         {q.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(q.fee)} /> : null}
         {q.gst ? <TaxRow amount={rupees(q.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
         {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}

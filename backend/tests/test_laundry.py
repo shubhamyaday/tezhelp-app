@@ -1587,3 +1587,85 @@ def test_minimum_order_weight_for_each_service_and_speed():
             with pytest.raises(HTTPException):
                 await AD.put_cfg(AD.ConfigIn(min_order_grams=bad), ADMIN)
     asyncio.run(go())
+
+
+def test_ambassador_free_kilos_each_month_then_ambassador_rate():
+    import asyncio
+
+    async def go():
+        d = await setup()
+        cust, other, pro = await make_customer(d), await make_customer(d, "9811111112"), await make_pro(d)
+        # switched off: a customer who is an ambassador on paper gets nothing
+        await AD.add_ambassador(AD.AmbassadorIn(mobile=cust["mobile"]), ADMIN)
+        assert (await book(cust, kg=5000))["quote"]["ambassador"] is None
+        assert (await O.my_ambassador(cust)) == {"active": False}
+        await AD.put_cfg(AD.ConfigIn(ambassador={"enabled": True}), ADMIN)
+        cfg = await C.get_config()
+        assert cfg["ambassador"]["free_grams"] == {"wash_fold": 20000, "wash_iron": 10000} and cfg["ambassador"]["rate"]["wash_fold"] == 5200
+        me = await O.my_ambassador(cust)
+        assert me["active"] and me["left_grams"]["wash_fold"] == 20000          # the order placed while the programme was off used none
+        # a 15 kg order is free
+        o1 = await book(cust, kg=15000)
+        q1 = o1["quote"]
+        assert q1["ambassador"]["free_grams"] == 15000 and q1["payable"] == 0 and q1["discount"] == 15 * 6900 and o1["paid"] == 0
+        # 10 kg more: 5 kg are left of the 20 kg, the other 5 kg are at the ambassador rate
+        o2 = await book(cust, kg=10000)
+        assert o2["quote"]["ambassador"]["free_grams"] == 5000 and o2["quote"]["subtotal"] - o2["quote"]["discount"] == 5 * 5200 and o2["paid"] == 5 * 5200
+        # cancelling gives the free kilos back
+        await O.cancel(o1["id"], cust)
+        o3 = await book(cust, kg=20000)
+        assert o3["quote"]["ambassador"]["free_grams"] == 15000 and o3["quote"]["ambassador"]["paid_grams"] == 5000     # 20 kg minus the 5 kg o2 still holds
+        assert o3["paid"] == 5 * 5200
+        await O.cancel(o3["id"], cust)
+        # express orders and a coupon do not mix with the benefit
+        assert (await book(cust, speed="express", kg=5000))["quote"]["ambassador"] is None
+        with pytest.raises(HTTPException) as e:
+            await book(cust, kg=5000, code="FIRSTWASH")
+        assert "ambassador" in e.value.detail.lower()
+        # wash + iron has its own 10 kg
+        oi = await book(cust, service="wash_iron", kg=12000)
+        assert oi["quote"]["ambassador"]["free_grams"] == 10000 and oi["quote"]["ambassador"]["paid_grams"] == 2000
+        # someone who is not an ambassador pays the regular price
+        assert (await book(other, kg=5000))["quote"]["ambassador"] is None
+        # the admin list shows what each ambassador has used
+        lst = await AD.list_ambassadors(ADMIN)
+        row = lst["ambassadors"][0]
+        assert row["valid_now"] and row["used_grams"]["wash_fold"] == 5000 and row["left_grams"]["wash_iron"] == 0
+        # expiry, pause and extension
+        aid = row["id"]
+        await d.ld_ambassadors.update_one({"id": aid}, {"$set": {"expires_at": C.iso(C.now() - C.timedelta(days=1))}})
+        assert (await O.my_ambassador(cust)) == {"active": False} and (await book(cust, kg=5000))["quote"]["ambassador"] is None
+        ext = await AD.edit_ambassador(aid, AD.AmbassadorEdit(add_days=30), ADMIN)
+        assert ext["valid_now"] and ext["status"] == "on"
+        paused = await AD.edit_ambassador(aid, AD.AmbassadorEdit(active=False), ADMIN)
+        assert paused["status"] == "paused" and (await O.my_ambassador(cust)) == {"active": False}
+        with pytest.raises(HTTPException):
+            await AD.add_ambassador(AD.AmbassadorIn(mobile="9000000000"), ADMIN)             # not a customer
+        for bad in ({"rate": {"wash_fold": 50, "wash_iron": 5200}}, {"valid_days": 0}, {"free_grams": {"wash_fold": 5000000, "wash_iron": 0}}):
+            with pytest.raises(HTTPException):
+                await AD.put_cfg(AD.ConfigIn(ambassador=bad), ADMIN)
+        assert (await C.trial_balance())["balanced"]
+        import ld_policies as PL
+        page = (await PL.page_public("terms")).body.decode()
+        assert "{{ambassador_benefit}}" not in page and "20 kg of Wash + Fold and 10 kg of Wash + Iron free each month, then Rs 52 a kilo" in page
+    asyncio.run(go())
+
+
+def test_ambassador_final_bill_follows_the_real_weight():
+    import asyncio
+
+    async def go():
+        d = await setup()
+        R.C.now = C.now
+        cust, pro = await make_customer(d), await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(ambassador={"enabled": True, "free_grams": {"wash_fold": 8000, "wash_iron": 10000}}), ADMIN)
+        await AD.add_ambassador(AD.AmbassadorIn(mobile=cust["mobile"]), ADMIN)
+        o = await deliver(d, cust, pro, 11000)                      # booked 5 kg (free), weighed 11 kg: 8 kg free, 3 kg at Rs 52
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        f = raw["final"]
+        assert raw["status"] in ("delivered", "closed") and f["ambassador"]["free_grams"] == 8000 and f["ambassador"]["paid_grams"] == 3000
+        assert f["subtotal"] - f["discount"] == 3 * 5200 and f["payable"] == 3 * 5200 + f["gst"]
+        assert (await C.trial_balance())["balanced"]
+        sp = (await R.revenue(30, ADMIN))["discount_spend"]
+        assert sp["discounts"] == f["discount"] and any(r.get("code") == "Ambassador program" for r in sp["by_coupon"])
+    asyncio.run(go())

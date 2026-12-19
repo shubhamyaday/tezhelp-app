@@ -2,11 +2,11 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api } from "@/src/api";
-import { SERVICE, SPEED, istTime, rupees, usePoll } from "@/src/laundry/kit";
+import { SERVICE, SPEED, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
-const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"]];
+const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"], ["ambassadors", "Ambassadors"]];
 const rs = (v: string) => Math.round(Number(v || 0) * 100);
 const inRs = (p: any) => String(Math.round(Number(p || 0)) / 100);
 
@@ -209,6 +209,75 @@ function RefundsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
   );
 }
 
+// ---------------------------------------------------------------- ambassadors
+const SVCS = ["wash_fold", "wash_iron"];
+
+function AmbassadorsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const pa = cfg.ambassador;
+  const list = usePoll<any>("/laundry/admin/ambassadors", [cfg], 30);
+  const [on, setOn] = useState<boolean>(pa.enabled);
+  const [days, setDays] = useState(String(pa.valid_days));
+  const [kg, setKg] = useState<Record<string, string>>({ wash_fold: String(pa.free_grams.wash_fold / 1000), wash_iron: String(pa.free_grams.wash_iron / 1000) });
+  const [rate, setRate] = useState<Record<string, string>>({ wash_fold: inRs(pa.rate.wash_fold), wash_iron: inRs(pa.rate.wash_iron) });
+  const [mobile, setMobile] = useState("");
+  const [addDays, setAddDays] = useState("");
+  const [busy, setBusy] = useState("");
+  const act = async (path: string, body: any, ok: string) => {
+    setBusy(path);
+    try { await api(path, { method: "POST", body }); toast(ok); await list.reload(); return true; } catch (e: any) { toast(e.message, "error"); return false; } finally { setBusy(""); }
+  };
+  const rows: any[] = list.data?.ambassadors || [];
+  return (
+    <View style={{ gap: space.lg }} testID="ambassadors-tab">
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Ambassador program</T>
+        <T color={colors.muted}>Selected customers get free next-day kilos every calendar month, then a lower price per kilo. It covers next-day orders only; express is charged at the regular price. It cannot be combined with a coupon. The free kilos and the price cut are TezHelp's cost and show under Discount spend. The Pro is paid on the full regular price.</T>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <Chip testID="amb-on" label="Program ON" selected={on} onPress={() => setOn(true)} />
+          <Chip testID="amb-off" label="Program OFF" selected={!on} onPress={() => setOn(false)} />
+        </View>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          {SVCS.map((sv) => <Field key={`f${sv}`} id={`amb-kg-${sv}`} label={`Free each month · ${(SERVICE as any)[sv]}`} unit="kg" value={kg[sv]} set={(v) => setKg({ ...kg, [sv]: v })} wide />)}
+        </View>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          {SVCS.map((sv) => <Field key={`r${sv}`} id={`amb-rate-${sv}`} label={`After the free kilos · ${(SERVICE as any)[sv]}`} unit="₹ per kg" value={rate[sv]} set={(v) => setRate({ ...rate, [sv]: v })} wide />)}
+        </View>
+        <Field id="amb-days" label="A new ambassador stays one for" unit="days" value={days} set={setDays} hint="You can set a different length when you add someone, and extend later" wide />
+        <Button testID="amb-save" title="Save program" onPress={async () => { if (await save({ ambassador: { enabled: on, valid_days: Number(days), free_grams: Object.fromEntries(SVCS.map((s) => [s, Math.round(Number(kg[s] || 0) * 1000)])), rate: Object.fromEntries(SVCS.map((s) => [s, rs(rate[s])])) } }, "Ambassador program saved")) reload(); }} />
+        {!pa.enabled ? <T v="caption" color={colors.error}>The program is off. Ambassadors you add below get nothing until you switch it on and save.</T> : null}
+      </Card>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Add an ambassador</T>
+        <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
+          <View style={{ flexGrow: 1, flexBasis: 220 }}><Input label="Customer mobile number" value={mobile} onChangeText={setMobile} keyboardType="phone-pad" placeholder="10 digit number" testID="amb-mobile" /></View>
+          <Field id="amb-add-days" label="Valid for" unit={`days, blank = ${pa.valid_days}`} value={addDays} set={setAddDays} />
+        </View>
+        <Button testID="amb-add" title="Make ambassador" loading={busy === "/laundry/admin/ambassadors"} onPress={async () => { if (await act("/laundry/admin/ambassadors", { mobile: mobile.trim(), ...(addDays.trim() ? { valid_days: Number(addDays) } : {}) }, "Ambassador added")) { setMobile(""); setAddDays(""); } }} />
+      </Card>
+      <Card style={{ gap: space.md }}>
+        <T v="h3">{`Ambassadors (${rows.length})`}</T>
+        {list.error ? <ErrorView message={list.error} onRetry={list.reload} /> : null}
+        {!rows.length && !list.error ? <T color={colors.muted}>No ambassadors yet.</T> : null}
+        {rows.map((r) => (
+          <Card key={r.id} tone="sage" style={{ gap: space.sm }} testID={`amb-row-${r.mobile.slice(-10)}`}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.sm, flexWrap: "wrap" }}>
+              <T weight="bold">{r.name || "Customer"} · {r.mobile}</T>
+              <T weight="bold" color={r.status === "on" ? colors.success : colors.error}>{r.status === "on" ? "Active" : r.status === "paused" ? "Paused" : "Expired"}</T>
+            </View>
+            <T color={colors.muted}>{`Valid until ${istTime(r.expires_at)} (started ${istTime(r.starts_at)})`}</T>
+            {SVCS.map((sv) => <T key={sv}>{`${(SERVICE as any)[sv]}: ${kgText(r.used_grams[sv] || 0)} used, ${kgText(r.left_grams[sv] || 0)} left this month`}</T>)}
+            <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
+              <Button small variant="light" testID={`amb-extend-${r.mobile.slice(-10)}`} title={`Extend ${pa.valid_days} days`} onPress={() => act(`/laundry/admin/ambassadors/${r.id}`, { add_days: pa.valid_days }, "Extended")} />
+              <Button small variant={r.active ? "outline" : "light"} testID={`amb-toggle-${r.mobile.slice(-10)}`} title={r.active ? "Pause" : "Resume"} onPress={() => act(`/laundry/admin/ambassadors/${r.id}`, { active: !r.active }, r.active ? "Paused" : "Resumed")} />
+            </View>
+          </Card>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
 /** One place for the rules of the app: pickup slots, cancelling, rescheduling and refunds. */
 export function SettingsSection({ tick }: { tick: number }) {
   const [tab, setTab] = useState("slots");
@@ -225,6 +294,7 @@ export function SettingsSection({ tick }: { tick: number }) {
         {tab === "cancel" ? <CancelTab {...props} /> : null}
         {tab === "reschedule" ? <RescheduleTab {...props} /> : null}
         {tab === "refunds" ? <RefundsTab {...props} /> : null}
+        {tab === "ambassadors" ? <AmbassadorsTab {...props} /> : null}
       </View>
     </View>
   );
