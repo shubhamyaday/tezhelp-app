@@ -20,6 +20,10 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
   const [quote, setQuote] = useState<any>(null);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
+  const [code, setCode] = useState("");
+  const [applied, setApplied] = useState("");
+  const [codeErr, setCodeErr] = useState("");
+  const [offers, setOffers] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed], 60);
@@ -29,11 +33,23 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
   const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
   useEffect(() => { if (kg < min) setKg(min); }, [min]); // eslint-disable-line
   useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
+  const mobile = f.mobile.replace(/\D/g, "").slice(-10);
+  const body = { service, speed, est_grams: Math.round(kg * 1000), code: applied, mobile: mobile.length === 10 ? mobile : "" };
   useEffect(() => {
     let live = true;
-    api("/laundry/pilot/quote", { method: "POST", body: { service, speed, est_grams: Math.round(kg * 1000) }, auth: false }).then((q) => live && (setQuote(q), setErr(""))).catch((e) => live && (setQuote(null), setErr(e.message)));
+    api("/laundry/pilot/quote", { method: "POST", body, auth: false }).then((q) => {
+      if (!live) return;
+      setQuote(q); setErr("");
+      if (q.coupon_error) { setCodeErr(q.coupon_error); setApplied(""); } else if (applied) setCodeErr("");
+    }).catch((e) => live && (setQuote(null), setErr(e.message)));
     return () => { live = false; };
-  }, [service, speed, kg]);
+  }, [service, speed, kg, applied, mobile]); // eslint-disable-line
+  useEffect(() => {
+    let live = true;
+    api("/laundry/pilot/coupons", { method: "POST", body: { ...body, code: "" }, auth: false }).then((r) => live && setOffers(r)).catch(() => live && setOffers([]));
+    return () => { live = false; };
+  }, [service, speed, kg, mobile]); // eslint-disable-line
+  const apply = (c: string) => { const v = c.trim().toUpperCase(); setCode(v); setCodeErr(""); setApplied(v); };
   const locate = async () => {
     setLocating(true);
     const fix = await currentFix(12000);
@@ -44,7 +60,7 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
     if (!slot) return setErr("Pick a pickup time");
     setBusy(true); setErr("");
     try {
-      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, ...(pin || {}) };
+      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, code: applied, ...(pin || {}) };
       const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
       toast("Order placed"); onDone(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -84,11 +100,30 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       <T weight="bold">Pickup time</T>
       <SlotPicker slots={slots.data || []} value={slot} onChange={setSlot} />
       <Input label="Care notes (optional)" value={f.care_notes} onChangeText={set("care_notes")} testID="pf-notes" />
+      <T weight="bold">Coupon code</T>
+      <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
+        <View style={{ flex: 1 }}><Input label="Have a code?" value={code} onChangeText={(v) => { setCode(v.toUpperCase()); if (applied) setApplied(""); }} autoCapitalize="characters" testID="pf-code" /></View>
+        {applied ? <Button variant="outline" title="Remove" onPress={() => { setApplied(""); setCode(""); setCodeErr(""); }} testID="pf-code-remove" /> : <Button title="Apply" onPress={() => code.trim() && apply(code)} testID="pf-code-apply" />}
+      </View>
+      {codeErr ? <T color="#C0392B" testID="pf-code-error">{codeErr}</T> : null}
+      {quote?.coupon && applied ? <T weight="bold" color={colors.success} testID="pf-code-ok">{quote.coupon} applied. You save {rupees(quote.discount)}.</T> : null}
+      {offers.filter((o) => o.code !== applied).slice(0, 3).map((o) => (
+        <Card key={o.code} onPress={o.eligible ? () => apply(o.code) : undefined} testID={`pf-offer-${o.code}`} style={{ gap: 2, opacity: o.eligible ? 1 : 0.65, borderStyle: "dashed", borderWidth: 1.5, borderColor: colors.brandPrimary }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+            <T weight="extrabold" color={colors.brandPrimary}>{o.code}</T>
+            {o.eligible ? <T weight="bold" color={colors.brandPrimary}>Tap to apply · save {rupees(o.saving)}</T> : null}
+          </View>
+          <T>{o.title}</T>
+          {o.note ? <T v="caption" color={colors.muted}>{o.note}</T> : null}
+          {!o.eligible ? <T v="caption" color={colors.muted}>{o.reason}</T> : null}
+        </Card>
+      ))}
       {quote ? (
         <Card style={{ gap: space.sm }} testID="pf-quote">
           <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
           <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
           <Row2 k="Pickup and delivery" v="Free" color={colors.success} />
+          {quote.discount ? <Row2 k={`Coupon ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
           {quote.fee ? <Row2 k="Trust & Safety Fee" v={rupees(quote.fee)} /> : null}
           {quote.gst ? <Row2 k="Est. govt. taxes" v={rupees(quote.gst)} /> : null}
           <View style={{ height: 1, backgroundColor: colors.border }} />

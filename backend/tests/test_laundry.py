@@ -1806,3 +1806,39 @@ def test_pilot_refund_undo_cancel_and_validation():
         with pytest.raises(HTTPException):
             await AD.put_cfg(AD.ConfigIn(pilot={"mode": "both"}), ADMIN)
     asyncio.run(go())
+
+
+def test_pilot_coupon_applies_and_is_limited_per_customer():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "PILOT50", "type": "flat", "amount": 5000, "per_user_limit": 1, "public": True, "first_order_only": True, "min_order": 20000, "active": True}]), ADMIN)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        mk = lambda **kw: PI.PilotOrderIn(**{"name": "Kiran", "mobile": "9811100088", "flat": "9", "address": "DLF Phase 3", "pincode": PIN, "service": "wash_fold", "speed": "next_day", "est_grams": 5000, "slot_date": sl["date"], "slot_start": sl["start"], **kw})
+        qi = lambda **kw: PI.PilotQuoteIn(**{"service": "wash_fold", "speed": "next_day", "est_grams": 5000, **kw})
+        plain = await PI.pilot_quote(qi(), req())
+        ok = await PI.pilot_quote(qi(code="pilot50"), req())
+        assert ok["coupon"] == "PILOT50" and ok["discount"] == 5000 and ok["payable"] == plain["payable"] - 5000 and "coupon_error" not in ok
+        bad = await PI.pilot_quote(qi(code="NOPE"), req())                       # an unknown code leaves the bill as it was and says why
+        assert bad["payable"] == plain["payable"] and bad["coupon_error"]
+        assert [c["code"] for c in await PI.coupons(qi(), req())] == ["PILOT50"]
+        with pytest.raises(HTTPException):
+            await PI.place_order(mk(code="NOPE"), req())
+        a = await PI.place_order(mk(code="PILOT50"), req())
+        o = await d.ld_orders.find_one({"no": a["no"]}, {"_id": 0})
+        assert o["coupon"] == "PILOT50" and o["balance_due"] == o["quote"]["payable"] == plain["payable"] - 5000
+        assert await d.ld_coupon_uses.count_documents({"code": "PILOT50", "status": "used"}) == 1
+        # the same customer cannot use it again, and it is no longer offered to them
+        with pytest.raises(HTTPException):
+            await PI.place_order(mk(code="PILOT50"), req())
+        assert await PI.coupons(qi(mobile="9811100088"), req()) == []
+        again = await PI.pilot_quote(qi(code="PILOT50", mobile="9811100088"), req())
+        assert again["payable"] == plain["payable"] and again["coupon_error"]
+        # a code that was released by cancelling can be used again
+        await AD.cancel(o["id"], AD.NoteIn(note="x"), ADMIN)
+        assert (await PI.pilot_quote(qi(code="PILOT50", mobile="9811100088"), req()))["discount"] == 5000
+    asyncio.run(go())

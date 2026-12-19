@@ -14,12 +14,14 @@ try:
     from backend.ld_core import *  # noqa
     from backend import ld_core as C
     from backend import ld_mail as M
+    from backend import ld_orders as O
     from backend.core import rate_limit
     from backend.partners import admin_only
 except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
     import ld_mail as M
+    import ld_orders as O
     from core import rate_limit
     from partners import admin_only
 
@@ -83,6 +85,7 @@ class PilotOrderIn(BaseModel):
     est_grams: int = Field(ge=1, le=60000)
     slot_date: str
     slot_start: str
+    code: str = Field(default="", max_length=30)
     care_notes: str = Field(default="", max_length=300)
     lat: Optional[float] = None                    # the customer's shared location: the Pro opens it in Maps
     lng: Optional[float] = None
@@ -99,6 +102,13 @@ async def guest_for(name: str, m10: str) -> dict:
     return u
 
 
+async def _coupon_ctx(customer_id: Optional[str], code: str):
+    """Is this a first order, and how much has the code been used (by everyone and by this customer)."""
+    first = not (customer_id and await C._db().ld_orders.find_one({"customer_id": customer_id, "status": {"$ne": "cancelled"}}))
+    stats = await C.coupon_stats(code, customer_id) if (code or "").strip() else None
+    return first, stats
+
+
 async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = None, *, check_area: bool = True) -> dict:
     db = C._db()
     cfg = await get_config()
@@ -111,14 +121,17 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     slot = next((s for s in slots_for(cfg, b.speed) if s["date"] == b.slot_date and s["start"] == b.slot_start), None) if b.speed in SPEEDS else None
     if not slot or not slot.get("available", True):
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
-    q = quote(cfg, b.service, b.speed, b.est_grams)
     u = await guest_for(b.name, m10)
+    first, stats = await _coupon_ctx(u["id"], b.code)
+    q = quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
     oid = uid()
+    if q["coupon"]:                                                 # same limits as in the app: per-customer, total uses, budget, first order
+        await O.redeem_coupon(cfg, q, oid, {"id": u["id"], "name": b.name.strip(), "mobile": f"+91{m10}"})
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": u["id"], "customer_name": b.name.strip(), "customer_mobile": f"+91{m10}", "pincode": b.pincode, "flat": b.flat.strip(),
          "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": lat, "lng": lng, "service": b.service, "speed": b.speed, "est_grams": b.est_grams,
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
-         "care_notes": b.care_notes.strip(), "coupon": "", "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
+         "care_notes": b.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now()),
          "source": "pilot", "channel": channel, "track_token": secrets.token_urlsafe(16), "pilot_payments": []}
     await db.ld_orders.insert_one(dict(o))
@@ -152,12 +165,54 @@ class PilotQuoteIn(BaseModel):
     service: str
     speed: str
     est_grams: int = Field(ge=1, le=60000)
+    code: str = Field(default="", max_length=30)
+    mobile: str = Field(default="", max_length=16)         # lets "first order only" and "once per customer" codes be checked before the order is placed
+
+
+async def _known_customer(mobile: str) -> Optional[str]:
+    d = "".join(ch for ch in (mobile or "") if ch.isdigit())[-10:]
+    u = await C._db().users.find_one({"pilot_mobile": d}, {"_id": 0, "id": 1}) if len(d) == 10 else None
+    return u["id"] if u else None
 
 
 @pilot_router.post("/quote")
 async def pilot_quote(b: PilotQuoteIn, request: Request):
     rate_limit(request, "pilot_quote", 60, 600)
-    return quote(await get_config(), b.service, b.speed, b.est_grams)
+    cfg = await get_config()
+    first, stats = await _coupon_ctx(await _known_customer(b.mobile), b.code)
+    try:
+        return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
+    except HTTPException as e:
+        if not (b.code or "").strip() or e.status_code != 400 or "minimum order" in str(e.detail):
+            raise
+        return {**quote(cfg, b.service, b.speed, b.est_grams), "coupon_error": str(e.detail)}     # the bill without the code, and why it did not apply
+
+
+@pilot_router.post("/coupons")
+async def coupons(b: PilotQuoteIn, request: Request):
+    """Public offers for the order being built: the ones that work now first, the others with the reason they do not."""
+    rate_limit(request, "pilot_coupons", 60, 600)
+    cfg = await get_config()
+    cid = await _known_customer(b.mobile)
+    first = not (cid and await C._db().ld_orders.find_one({"customer_id": cid, "status": {"$ne": "cancelled"}}))
+    try:
+        subtotal = quote(cfg, b.service, b.speed, b.est_grams, enforce_min=False)["subtotal"]
+    except HTTPException:
+        return []
+    out = []
+    for c in cfg["coupons"]:
+        if not c.get("public"):
+            continue
+        stats = await C.coupon_stats(c["code"], cid)
+        if C.coupon_state(c, stats) != "active" or stats["user_uses"] >= int(c.get("per_user_limit") or 1) or (c.get("first_order_only") and not first):
+            continue
+        try:
+            d, why = C.check_coupon(c, subtotal, b.service, first, stats), ""
+        except HTTPException as e:
+            d, why = 0, str(e.detail)
+        out.append({"code": c["code"], "title": O._coupon_headline(c), "note": c.get("note", ""), "eligible": not why, "saving": d, "reason": why})
+    return sorted(out, key=lambda x: (not x["eligible"], -x["saving"]))
+
 
 
 @pilot_router.post("/order")
@@ -220,7 +275,7 @@ async def _row(o: dict, cfg: dict) -> dict:
     u = urls(cfg, o)
     return {"id": o["id"], "no": o["no"], "name": o["customer_name"], "mobile": o["customer_mobile"], "flat": o["flat"], "address": o["address"], "pincode": o["pincode"], "service": o["service"], "speed": o["speed"],
             "est_grams": o["est_grams"], "billed_grams": q.get("billable_grams"), "slot": o["slot"]["label"], "status": o["status"], "pro_name": (pro or {}).get("name", ""), "channel": o.get("channel", ""),
-            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
+            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "coupon": o.get("coupon", ""), "discount": (o.get("final") or o["quote"]).get("discount", 0), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
 
 
 @admin_pilot_router.get("/orders")
