@@ -25,7 +25,7 @@ export const STATUS_TONE: Record<string, string> = { booked: "#B7791F", assigned
 export function minWeightText(prices: any): string {
   const m = prices?.min_order_grams;
   const all: number[] = m ? Object.values(m).flatMap((d: any) => Object.values(d) as number[]) : [];
-  if (!all.length) return "5 kg";
+  if (!all.length) return "set for each service";
   const lo = Math.min(...all) / 1000, hi = Math.max(...all) / 1000;
   return lo === hi ? `${lo} kg` : `${lo} kg to ${hi} kg depending on the service and speed`;
 }

@@ -33,6 +33,7 @@ function PriceCards() {
   const { t } = useT();
   const wide = useWide(900);
   const prices = usePoll<any>("/laundry/prices", [], 600);
+  const offers = usePoll<any[]>("/laundry/pilot/offers", [], 600);
   const p = prices.data?.prices;
   const rows: [string, string, any, "brand" | "aqua"][] = p ? [["Wash + Fold", "shirt", p.wash_fold, "aqua"], ["Wash + Iron", "sparkles", p.wash_iron, "brand"]] : [];
   return (
@@ -58,7 +59,7 @@ function PriceCards() {
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Weight at pickup, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.", { min: minWeightText(prices.data) })}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Weight at pickup, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. {offer}", { min: minWeightText(prices.data), offer: !offers.data?.length ? "" : `New here? Code ${offers.data[0].code} takes ${offers.data[0].title}.` })}</T>
     </View>
   );
 }

@@ -192,13 +192,13 @@ async def quote_ep(body: QuoteIn, user: dict = Depends(customer_only)):
 
 def _coupon_headline(c: dict) -> str:
     off = f"{c.get('percent'):g}% off" + (f", up to Rs {int(c['max_discount']) // 100}" if c.get("max_discount") else "") if c.get("type") == "percent" else f"Rs {int(c.get('amount', 0)) // 100} off"
+    if int(c.get("per_user_limit") or 1) > 1:
+        off += f" your first {int(c['per_user_limit'])} orders"
     bits = []
     if c.get("min_order"):
         bits.append(f"on orders of Rs {int(c['min_order']) // 100} or more")
     if c.get("first_order_only"):
         bits.append("first order only")
-    if int(c.get("per_user_limit") or 1) > 1:
-        bits.append(f"on your first {int(c['per_user_limit'])} orders")
     if c.get("services"):
         bits.append("for " + " and ".join(SERVICE_NAMES.get(s, s) for s in c["services"]))
     if c.get("expires_at"):
