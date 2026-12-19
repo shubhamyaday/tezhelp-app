@@ -285,7 +285,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         ))}
       </View>
       <View style={{ gap: space.sm }}>
-        <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (dry weight)")}</T>
+        <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (weight)")}</T>
         <Card style={{ gap: space.sm }}>
           <Stepper value={kg} onChange={setKg} min={minKg} max={30} step={0.5} />
         </Card>

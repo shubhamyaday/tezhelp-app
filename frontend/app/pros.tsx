@@ -22,7 +22,7 @@ const DAY: [string, string][] = [
   ["An offer arrives", "You see the pincode and distance, not the address. Next-day offers stay open for 15 minutes and express offers for 5, so accept only what you can do."],
   ["You accept, then you see the address", "After you accept you get the full address, the landmark and a map link, and a chat opens with the customer."],
   ["Pickup", "Collect the bag in the slot the customer chose. Pickup windows run 7 to 11 am and 5 to 9 pm."],
-  ["Weigh on a scale and take a photo", "Weigh the dry clothes and photograph the scale. The customer sees the photo and pays for the real weight only."],
+  ["Weigh on a scale and take a photo", "Weigh the clothes at the customer's door when you pick them up, and photograph the scale. The customer sees the photo and pays for the real weight only."],
   ["Wash, dry, fold or iron", "Follow the care note the customer left. Leather, shoes, carpets and dry-clean-only clothes are not accepted."],
   ["Deliver by 8 pm the next day", "Express orders are delivered the same day, by 9 pm. The customer gives you a 4-digit code at the door."],
   ["The money is yours", "Your per-kg rate is added to your balance when the order is delivered. Tips are added in full."],
@@ -97,7 +97,7 @@ export default function ProsPage() {
             <T weight="extrabold" style={{ fontSize: type.hero.size[i] - 4, lineHeight: type.hero.line[i] - 4, letterSpacing: type.hero.track[i] }}>
               {t("Wash clothes for people in your area and get")} <T weight="extrabold" color={colors.aquaInk} style={{ fontSize: type.hero.size[i] - 4, lineHeight: type.hero.line[i] - 4, letterSpacing: type.hero.track[i] }}>{t("paid per kilo.")}</T>
             </T>
-            <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("TezHelp sends you orders from your own pincode and takes the payment. You pick up, weigh, wash, fold or iron, and deliver. Joining is free. Read how it works here, then apply when you are sure.")}</T>
+            <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("TezHelp sends you orders from your own pincode and takes the payment. You pick up and weigh at the door, wash, fold or iron, and deliver. Joining is free. Read how it works here, then apply when you are sure.")}</T>
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="pros-hero-apply" title={t("Apply now")} onPress={apply} style={{ minWidth: 200 }} />
               <Button testID="pros-hero-login" variant="outline" title={t("I already applied")} onPress={() => router.push("/auth/login")} />

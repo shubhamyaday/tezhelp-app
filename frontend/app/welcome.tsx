@@ -16,7 +16,7 @@ import { useWide } from "@/src/useWide";
 const STEPS: [string, string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
   ["01", "calendar-check", "Book", "Pick wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet.", "brand"],
   ["02", "truck", "Pickup", "A Laundry Pro from your area collects the bag at the time you chose. Pickup is free on every order.", "aqua"],
-  ["03", "scale", "Weighing", "They weigh your dry clothes on a scale and send you the photo. You pay for the real weight.", "sun"],
+  ["03", "scale", "Weighing", "They weigh your clothes on a scale at your door when they collect them, and send you the photo. You pay for the real weight.", "sun"],
   ["04", "package-check", "Delivery", "Clean, folded clothes by 8\u00A0pm the next day. Express orders come back the same day.", "lilac"],
 ];
 const COMMIT: [string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
@@ -57,7 +57,7 @@ function PriceCards() {
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Dry weight, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.", { min: minWeightText(prices.data) })}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Weight at pickup, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. New here? Code FIRSTWASH takes ₹100 off your first order.", { min: minWeightText(prices.data) })}</T>
     </View>
   );
 }

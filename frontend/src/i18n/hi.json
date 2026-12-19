@@ -396,7 +396,6 @@
  "Back by 9 pm today": "आज रात 9 बजे तक वापस",
  "Washed, dried, folded": "धुले, सूखे, तह किए हुए",
  "Washed, dried, ironed": "धुले, सूखे, प्रेस किए हुए",
- "How much laundry? (dry weight)": "कितने कपड़े? (सूखा वज़न)",
  "Pickup time": "पिकअप का समय",
  "Estimated price": "अनुमानित कीमत",
  "Free": "मुफ़्त",
@@ -425,5 +424,6 @@
  "Finding your Pro": "आपकी प्रो ढूँढ रहे हैं",
  "Being washed": "धुल रहे हैं",
  "On the way back": "वापस आ रहे हैं",
- "Problem under review": "समस्या की जाँच जारी"
+ "Problem under review": "समस्या की जाँच जारी",
+ "How much laundry? (weight)": "कितने कपड़े? (सूखा वज़न)"
 }

@@ -219,10 +219,15 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
     actor = {"role": "pro", "id": pro["user_id"], "name": pro["name"]}
     cfg = await get_config()
     sets = {f"steps.{step}": iso(at)}
+    weighed = False
     if step == "collect":
+        # The Pro weighs the clothes at the customer's door, with a photo of the scale, and that weight is what is billed.
+        if grams < 500 or grams > cfg["max_grams"] * 2:
+            raise HTTPException(400, "Enter the weight in kg")
         if not photo:
-            raise HTTPException(400, "Take a photo of the bag first")
+            raise HTTPException(400, "Take a photo of the clothes on the scale")
         sets["photos.bag"] = photo
+        weighed = True
     elif step == "sort" and photo:
         sets["photos.stain"] = photo
     elif step in ("wash", "dry", "fold"):
@@ -230,13 +235,17 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         for prior in order_[:order_.index(step)]:
             if prior not in (cur.get("steps") or {}):
                 raise HTTPException(409, f"Finish '{prior}' first")
-    elif step == "weigh":
+    elif step == "weigh":                                      # only for orders collected before weighing moved to the doorstep
+        if cur.get("final_grams"):
+            raise HTTPException(409, "This order was already weighed at pickup")
         if "fold" not in (cur.get("steps") or {}):
             raise HTTPException(409, "Finish folding or ironing first")
         if grams < 500 or grams > cfg["max_grams"] * 2:
-            raise HTTPException(400, "Enter the dry weight in kg")
+            raise HTTPException(400, "Enter the weight in kg")
         if not photo:
             raise HTTPException(400, "Take a photo of the scale")
+        weighed = True
+    if weighed:
         sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg, cur["service"], cur["speed"])})
         base = cur["quote"]
         amb = None
@@ -272,6 +281,8 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             raise HTTPException(400, "Take a photo at the door, or ask the customer for their 4-digit code")
         if photo:
             sets["photos.door"] = photo
+    if step == "fold" and cur.get("final_grams"):                # weighed at pickup, so the clothes are ready to go out once folded
+        to = "ready"
     if to:
         if step == "deliver":
             sets["delivered_at"] = iso(at)
@@ -282,7 +293,7 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         new = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
     if ceid:
         await db.ld_client_events.insert_one({"id": ceid, "order_id": o["id"], "step": step, "at": iso(at)})
-    if step == "weigh":
+    if weighed:
         await settle_weighing(new, at)
     if step == "collect":
         await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your laundry.", f"/orders/{o['id']}")

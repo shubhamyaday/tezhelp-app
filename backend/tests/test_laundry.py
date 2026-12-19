@@ -157,17 +157,20 @@ def test_full_order_loop():
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         # steps must go in order, with the photos the spec asks for
         with pytest.raises(HTTPException):
-            await P.do_step(raw, pro, "collect")                                         # no photo
-        await P.do_step(raw, pro, "collect", photo="/f/bag.jpg", ceid="e1")
-        await P.do_step(raw, pro, "collect", photo="/f/bag.jpg", ceid="e1")             # resend: ignored, no error
+            await P.do_step(raw, pro, "collect", grams=5200)                             # no scale photo
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "collect", photo="/f/scale.jpg")                   # no weight
+        await P.do_step(raw, pro, "collect", grams=5200, photo="/f/scale.jpg", ceid="e1")   # weighed at the customer's door
+        await P.do_step(raw, pro, "collect", grams=5200, photo="/f/scale.jpg", ceid="e1")   # resend: ignored, no error
+        weighed = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert weighed["status"] == "picked_up" and weighed["final_grams"] == 5200 and weighed["billable_grams"] == 5500 and weighed["photos"]["scale"] == "/f/scale.jpg"
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "weigh", grams=5200, photo="/f/s2.jpg")           # already weighed at pickup
         await P.do_step(raw, pro, "sort")
         with pytest.raises(HTTPException):
             await P.do_step(raw, pro, "dry")                                             # wash first
         for s in ("wash", "dry", "fold"):
             await P.do_step(raw, pro, s)
-        with pytest.raises(HTTPException):
-            await P.do_step(raw, pro, "weigh", grams=5200)                               # no scale photo
-        await P.do_step(raw, pro, "weigh", grams=5200, photo="/f/scale.jpg")
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         assert cur["status"] == "ready" and cur["billable_grams"] == 5500 and cur["final"]["subtotal"] == C.amount_for(5500, 6900)
         # heavier than booked: the customer owes the difference and delivery waits for it
@@ -229,7 +232,7 @@ def test_cancel_before_pickup_and_not_after():
         off = (await P.offers(pro))[0]
         await P.accept(off["id"], pro)
         raw = await d.ld_orders.find_one({"id": o2["id"]}, {"_id": 0})
-        await P.do_step(raw, pro, "collect", photo="/f/b.jpg")
+        await P.do_step(raw, pro, "collect", grams=5000, photo="/f/b.jpg")
         with pytest.raises(HTTPException):
             await O.cancel(o2["id"], cust)
     import asyncio
@@ -394,9 +397,9 @@ def test_favourite_goes_first_and_pro_help_hands_back():
 async def _deliver(d, cust, pro, o, kg_final, at):
     raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
     run_at(at)
-    for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": kg_final, "photo": "/s"}), ("out", {}), ("deliver", {"photo": "/d"})):
+    for s, kw in (("collect", {"photo": "/b", "grams": kg_final}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("out", {}), ("deliver", {"photo": "/d"})):
         await P.do_step(raw, pro, s, at=at, **kw)
-        if s == "weigh" and (await d.ld_orders.find_one({"id": o["id"]})).get("balance_due"):
+        if s == "collect" and (await d.ld_orders.find_one({"id": o["id"]})).get("balance_due"):
             await O.pay_due(o["id"], cust)                                                # the customer pays the extra before delivery
     return await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
 
@@ -627,10 +630,9 @@ async def deliver(d, cust, pro, kg=5200, code=""):
     off = (await P.offers(pro))[0]
     await P.accept(off["id"], pro)
     raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-    await P.do_step(raw, pro, "collect", photo="/f/b.jpg")
+    await P.do_step(raw, pro, "collect", grams=kg, photo="/f/s.jpg")
     for s in ("sort", "wash", "dry", "fold"):
         await P.do_step(raw, pro, s)
-    await P.do_step(raw, pro, "weigh", grams=kg, photo="/f/s.jpg")
     if (await d.ld_orders.find_one({"id": o["id"]})).get("balance_due"):
         await O.pay_due(o["id"], cust)
     await P.do_step(raw, pro, "out")
@@ -706,7 +708,7 @@ def test_no_hold_lighter_load_refunds_to_wallet_heavier_asks_for_more():
         # a lighter load: the difference goes straight back to the wallet
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         back = est - C.amount_for(5000, 6900)
@@ -734,7 +736,7 @@ def test_heavier_load_waive_cancel_refund_and_tip_from_wallet():
         o = await book(cust, kg=5000, wallet=0)
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 7000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 7000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {})):
             await P.do_step(raw, pro, s, **kw)
         due = C.amount_for(7000, 6900) - C.amount_for(5000, 6900)
         assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == due
@@ -874,7 +876,7 @@ def test_chat_opens_on_assign_both_sides_photos_and_one_hour_reply_promise():
         assert e.value.status_code == 403
         # it stays open through the job and closes when the order is delivered
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {})):
             await P.do_step(raw, pro, s, **kw)
         assert (await CH.chat_status(o["id"], cust))["open"]
         await P.do_step(raw, pro, "out")
@@ -986,7 +988,7 @@ def test_gst_is_added_on_orders_not_on_recharges():
         assert o["quote"]["payable"] == 53792 and await C.wallet_balance(cust["id"]) == 100000 - 53792
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         f = cur["final"]
@@ -1033,7 +1035,7 @@ def test_trust_and_safety_fee_per_completed_order():
         o = await book(cust, kg=5000, wallet=0)
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 6000, "photo": "/s"})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 6000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {})):
             await P.do_step(raw, pro, s, **kw)
         cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
         assert cur["final"]["fee"] == 2900 and cur["final"]["payable"] == (41400 + 2900) + 1056 + 4173        # heavier load: the fee stays Rs 29; 5% GST on the Pro's exact 51% share (21114)
@@ -1269,7 +1271,7 @@ def test_pro_share_is_exactly_the_declared_percentage():
         o = await book(cust, kg=5000)
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("out", {})):
             await P.do_step(raw, pro, s, **kw)
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         assert await C.balance(f"pro_payable:{pro['id']}") == 25875
@@ -1289,7 +1291,7 @@ def test_revenue_breakup_ties_out_and_gst_payments_reduce_what_is_due():
         o = await book(cust, kg=5000, wallet=0)
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("out", {})):
             await P.do_step(raw, pro, s, **kw)
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         rev = await R.revenue(30, ADMIN)
@@ -1417,7 +1419,7 @@ def test_revenue_shows_what_tezhelp_spends_on_discounts():
         assert v["committed"] == 10000 and v["committed_orders"] == 1 and v["discounts"] == 0      # promised, not yet delivered
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("out", {})):
             await P.do_step(raw, pro, s, **kw)
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         rev = await R.revenue(30, ADMIN)
@@ -1444,7 +1446,7 @@ def test_every_booking_adds_up_order_value_less_discount_is_the_sale_split_into_
         assert m["pro"] == 25875 and m["tezhelp"] == 27400 - 25875 and m["customer_pays"] == m["sale"] + m["gst"] == o["quote"]["payable"] and not m["final"]
         await P.accept((await P.offers(pro))[0]["id"], pro)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
-        for s, kw in (("collect", {"photo": "/b"}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("weigh", {"grams": 5000, "photo": "/s"}), ("out", {})):
+        for s, kw in (("collect", {"photo": "/b", "grams": 5000}), ("sort", {}), ("wash", {}), ("dry", {}), ("fold", {}), ("out", {})):
             await P.do_step(raw, pro, s, **kw)
         await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
         rev = await R.revenue(30, ADMIN)
@@ -1668,4 +1670,22 @@ def test_ambassador_final_bill_follows_the_real_weight():
         assert (await C.trial_balance())["balanced"]
         sp = (await R.revenue(30, ADMIN))["discount_spend"]
         assert sp["discounts"] == f["discount"] and any(r.get("code") == "Ambassador program" for r in sp["by_coupon"])
+    asyncio.run(go())
+
+
+def test_orders_picked_up_before_the_change_are_still_weighed_after_folding():
+    import asyncio
+
+    async def go():
+        d = await setup()
+        cust, pro = await make_customer(d), await make_pro(d)
+        o = await book(cust)
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        # an order collected under the old flow: no weight yet, all washing steps done
+        t = C.iso(C.now())
+        await d.ld_orders.update_one({"id": o["id"]}, {"$set": {"status": "washing", "steps": {k: t for k in ("collect", "sort", "wash", "dry", "fold")}}})
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        await P.do_step(raw, pro, "weigh", grams=5000, photo="/f/s.jpg")
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["status"] == "ready" and cur["final_grams"] == 5000
     asyncio.run(go())

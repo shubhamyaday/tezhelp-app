@@ -81,7 +81,7 @@ export const CUSTOMER_INTRO: IntroStep[] = [
 export const PRO_INTRO: IntroStep[] = [
   { icon: "house", title: "Earn from home", body: "Wash and iron clothes for customers in your own pincode. No shop, no travel far, and you work when you choose.", points: ["Jobs come only from your area", "Go online when you are free"] },
   { icon: "bell", title: "Get a job offer, say yes", body: "When a customer near you books, you get an offer with the weight and what you will earn. Accept the ones that suit you." },
-  { icon: "scale", title: "How a job goes", body: "Collect the clothes and take a photo, weigh them, then wash, dry and fold. Deliver on time and enter the customer's delivery code.", points: ["Photos at pickup protect you and the customer", "Chat with the customer inside the app"] },
+  { icon: "scale", title: "How a job goes", body: "Weigh the clothes at the customer's door and take a photo of the scale, then wash, dry and fold. Deliver on time and enter the customer's delivery code.", points: ["The scale photo at pickup protects you and the customer", "Chat with the customer inside the app"] },
   { icon: "indian-rupee", title: "You earn a fixed share", body: "You get your declared share of every order, and 100% of any tip. Your earnings are paid to your UPI.", points: ["See what you earn before you accept", "Track earnings and payouts in the app"] },
   { icon: "badge-check", title: "Three quick steps to apply", body: "Your details, your address on the map, and your Aadhaar and PAN photos. TezHelp checks them, then approves you to start taking jobs." },
 ];

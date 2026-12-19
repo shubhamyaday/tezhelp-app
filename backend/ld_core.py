@@ -63,7 +63,7 @@ DEFAULT_CONFIG = {
     "ambassador": {"enabled": False, "valid_days": 90, "free_grams": {"wash_fold": 20000, "wash_iron": 10000}, "rate": {"wash_fold": 5200, "wash_iron": 5200}},
     # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
     "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}},
-    # paise per kg of dry weight
+    # paise per kg of the weight taken at pickup
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
         "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
@@ -142,7 +142,7 @@ def min_order_grams(cfg: dict, service: str = "", speed: str = "") -> int:
 
 
 def billable_grams(grams: int, cfg: dict, service: str = "", speed: str = "") -> int:
-    """Dry weight rounded up to the next half kilo, never below the minimum charge for this service and speed."""
+    """Weight at pickup rounded up to the next half kilo, never below the minimum charge for this service and speed."""
     step = cfg["round_grams"]
     return max(min_order_grams(cfg, service, speed), int(math.ceil(max(grams, 0) / step) * step))
 

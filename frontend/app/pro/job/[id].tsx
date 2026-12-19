@@ -1,5 +1,5 @@
 import { ChatButton } from "@/src/laundry/chat";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,15 +17,16 @@ const BIG = { fontSize: 18, lineHeight: 26 } as const;
 
 // The seven steps from the Pro's point of view. Each one is one big button.
 const STEPS = [
-  { key: "collect", need: "assigned", icon: "shopping-bag", title: "Collect the bag", help: "Take a photo of the bag when you pick it up.", photo: "Photo of the bag" },
+  { key: "collect", need: "assigned", icon: "scale", title: "Weigh and collect", help: "Weigh the clothes at the customer's door. Enter the weight and take a photo of the clothes on the scale. This is the weight the customer pays for.", photo: "Photo of the scale", weight: true },
   { key: "sort", need: "picked_up", icon: "list-checks", title: "Check pockets and sort", help: "Check every pocket. Take a photo of any stain (optional).", photo: "Photo of a stain (optional)", optionalPhoto: true },
   { key: "wash", need: "washing", icon: "washing-machine", title: "Wash", help: "Wash the clothes. Tap Done when they are in the wash." },
   { key: "dry", need: "washing", icon: "wind", title: "Dry", help: "Dry the clothes. Tap Done when they are dry." },
   { key: "fold", need: "washing", icon: "shirt", title: "Fold or iron", help: "Fold, or iron if the order says Wash + Iron." },
-  { key: "weigh", need: "washing", icon: "scale", title: "Weigh", help: "Put the dry clothes on the scale. Enter the weight and take a photo of the scale.", photo: "Photo of the scale", weight: true },
   { key: "out", need: "ready", icon: "truck", title: "Start delivery", help: "Tap when you leave to deliver." },
   { key: "deliver", need: "out_for_delivery", icon: "door-open", title: "Deliver", help: "Take a photo at the door, or ask the customer for their 4-digit code.", photo: "Photo at the door", otp: true },
 ] as const;
+// Orders collected before weighing moved to the doorstep are still weighed once, after folding.
+const LEGACY_WEIGH = { key: "weigh", need: "washing", icon: "scale", title: "Weigh", help: "Put the folded clothes on the scale. Enter the weight and take a photo of the scale.", photo: "Photo of the scale", weight: true } as const;
 
 export default function JobScreen() {
   const { colors } = useTheme();
@@ -37,6 +38,8 @@ export default function JobScreen() {
   const { data: j, error, reload } = usePoll<any>(`/laundry/pro/jobs/${id}`, [id], 6);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [kg, setKg] = useState(5);
+  const estKg = j?.est_grams ? j.est_grams / 1000 : 0;
+  useEffect(() => { if (estKg) setKg(estKg); }, [estKg]);        // start the scale entry at what the customer booked
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
@@ -48,10 +51,10 @@ export default function JobScreen() {
 
   const done = j.steps || {};
   const wash3 = ["wash", "dry", "fold"];
-  let cur: (typeof STEPS)[number] | undefined;
-  if (j.status === "washing") cur = STEPS.find((s) => wash3.includes(s.key) && !done[s.key]) || STEPS.find((s) => s.key === "weigh");
+  let cur: (typeof STEPS)[number] | typeof LEGACY_WEIGH | undefined;
+  if (j.status === "washing") cur = STEPS.find((s) => wash3.includes(s.key) && !done[s.key]) || (j.final_grams ? undefined : LEGACY_WEIGH);
   else cur = STEPS.find((s) => s.need === j.status);
-  const idx = cur ? STEPS.findIndex((s) => s.key === cur!.key) : STEPS.length;
+  const idx = cur ? (cur.key === "weigh" ? 4 : STEPS.findIndex((s) => s.key === cur!.key)) : STEPS.length;
   const finished = ["delivered", "closed", "claim_open"].includes(j.status);
 
   const snap = async () => {
@@ -67,7 +70,7 @@ export default function JobScreen() {
     setBusy(true);
     try {
       const f: Record<string, string> = { step: cur.key, client_event_id: eid };
-      if (cur.key === "weigh") f.grams = String(Math.round(kg * 1000));
+      if (cur.key === "weigh" || cur.key === "collect") f.grams = String(Math.round(kg * 1000));
       if (cur.key === "deliver" && otp) f.otp = otp;
       const r = await sendStep(j.id, f, photo);
       if (!r.sent) toast(t("No internet. This step is saved and will be sent soon."));
@@ -114,7 +117,7 @@ export default function JobScreen() {
             </View>
             {waiting ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }} testID="waiting-customer"><T weight="bold" style={BIG}>{t("Waiting for the customer to pay {amount} extra", { amount: rupees(j.balance_due) })}</T><T color={colors.muted}>{t("We have asked them. This unlocks by itself once they pay.")}</T></View> : null}
             <T style={BIG} color={colors.muted}>{t(cur.help)}</T>
-            {"weight" in cur && cur.weight ? <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} /> : null}
+            {"weight" in cur && cur.weight ? <><T style={BIG} color={colors.muted}>{t("Customer booked {kg} kg", { kg: estKg })}</T><Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} /></> : null}
             {"photo" in cur && cur.photo ? (
               <View style={{ gap: space.sm }}>
                 {photo ? <Image source={{ uri: photo.uri }} style={{ width: "100%", height: 200, borderRadius: radius.md }} /> : null}
