@@ -731,7 +731,9 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     if "pilot" in sets:
         m = sets["pilot"]
         cur = (await C.get_config())["pilot"]
-        out = {k: str(m.get(k, cur[k])).strip() for k in cur}
+        out = {k: str(m.get(k, cur.get(k, ""))).strip() for k in set(cur) | {"mode"}}
+        if out["mode"] not in ("login", "pilot"):
+            raise HTTPException(400, "Choose the login flow or the Pilot flow")
         digits = "".join(ch for ch in out["whatsapp"] if ch.isdigit())
         if out["whatsapp"] and not 10 <= len(digits) <= 15:
             raise HTTPException(400, "Enter the WhatsApp number with country code, for example 919876543210")

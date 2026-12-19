@@ -81,7 +81,8 @@ export default function Welcome() {
   const router = useRouter();
   const pilot = usePoll<any>("/laundry/pilot/info", [], 600);
   const wide = useWide(900);
-  const startOrder = () => router.push({ pathname: "/auth/login", params: { next: "/home" } });
+  const pilotOn = pilot.data?.mode === "pilot";                 // set in Admin > Settings > Ordering
+  const startOrder = () => (pilotOn ? router.push("/order") : router.push({ pathname: "/auth/login", params: { next: "/home" } }));
   const i = wide ? 1 : 0;
 
   return (
@@ -105,8 +106,8 @@ export default function Welcome() {
             <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("Book a pickup and a verified person from your area collects your clothes, washes them, folds or irons them and brings them back. Pickup and delivery are free. You pay by the kilo, on the weight shown on a scale.")}</T>
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
-              <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} />
-              {pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => (Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url))} /> : null}
+              {!pilotOn ? <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} /> : null}
+              {pilotOn && pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => (Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url))} /> : null}
             </View>
             <PincodeCheck onOrder={startOrder} />
           </View>

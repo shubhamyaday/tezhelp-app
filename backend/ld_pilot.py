@@ -132,7 +132,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
 @pilot_router.get("/info")
 async def info():
     cfg = await get_config()
-    return {"whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
+    return {"mode": cfg["pilot"].get("mode", "login"), "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
 
 
 class PilotQuoteIn(BaseModel):

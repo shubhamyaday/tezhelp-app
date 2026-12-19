@@ -156,3 +156,6 @@ Prices, rates, cut-offs, slots, offer windows, credits and caps all come from `l
 - The customer tracking page `/t/<token>` shows progress, the delivery code, what is due and a UPI QR (`upi://pay` built from the UPI ID in Pilot setup). It only shows a QR once a UPI ID is saved.
 - The website welcome page shows Order on WhatsApp when a WhatsApp number is saved; it opens wa.me with the editable ready-made message (`{order_link}` is replaced with the order form link).
 - Public endpoints are rate limited (8 orders per hour per IP). Orders in a pincode with no Pro are refused on the public form; the admin can override.
+
+## Ordering mode (Settings > Ordering)
+`pilot.mode` is `login` (default) or `pilot`. In pilot mode the website's Start your order buttons open `/order`, the hero Log in button is hidden and Order on WhatsApp shows. The nav Log in link stays for Pros and admins. Switching back restores the login flow; no data changes.

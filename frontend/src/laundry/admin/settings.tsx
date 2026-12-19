@@ -6,7 +6,7 @@ import { SERVICE, SPEED, istTime, kgText, rupees, usePoll } from "@/src/laundry/
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
-const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"], ["ambassadors", "Ambassadors"]];
+const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"], ["ambassadors", "Ambassadors"], ["ordering", "Ordering"]];
 const rs = (v: string) => Math.round(Number(v || 0) * 100);
 const inRs = (p: any) => String(Math.round(Number(p || 0)) / 100);
 
@@ -286,6 +286,31 @@ function AmbassadorsBody({ cfg, reload }: { cfg: any; reload: () => void }) {
 }
 
 /** One place for the rules of the app: pickup slots, cancelling, rescheduling and refunds. */
+// ---------------------------------------------------------------- ordering mode
+function OrderingTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [mode, setMode] = useState<string>(cfg.pilot?.mode || "login");
+  const set = async () => { if (await save({ pilot: { mode } }, "Website updated")) reload(); };
+  const opts: [string, string, string][] = [
+    ["pilot", "Pilot flow (WhatsApp)", "Every Start your order button opens the no-login order form, the hero Log in button is hidden and Order on WhatsApp is shown. Orders are assigned and paid by hand from the Pilot section."],
+    ["login", "Full login flow", "Customers create an account, book in the app, pay online and are matched to Pros automatically."],
+  ];
+  return (
+    <Card style={{ gap: space.md }} testID="ordering-card">
+      <T v="h3">How customers order</T>
+      <T color={colors.muted}>Switch this when you are ready to move from WhatsApp orders to the full app. Orders already placed keep working either way. Pros and admins can always log in from the Log in link at the top of the website.</T>
+      {opts.map(([k, l, d]) => (
+        <Card key={k} tone={mode === k ? "sage" : "white"} onPress={() => setMode(k)} testID={`mode-${k}`} style={{ gap: 2 }}>
+          <T weight="bold">{mode === k ? "● " : "○ "}{l}</T>
+          <T color={colors.muted}>{d}</T>
+        </Card>
+      ))}
+      {mode === "pilot" && !cfg.pilot?.whatsapp ? <T color="#B7791F">Add your WhatsApp number and UPI ID in the Pilot section first, or customers will see no WhatsApp button.</T> : null}
+      <Button title="Save" onPress={set} testID="ordering-save" />
+    </Card>
+  );
+}
+
 export function SettingsSection({ tick }: { tick: number }) {
   const [tab, setTab] = useState("slots");
   const { data, error, reload } = usePoll<any>("/laundry/admin/config", [tick], 600);
@@ -301,6 +326,7 @@ export function SettingsSection({ tick }: { tick: number }) {
         {tab === "cancel" ? <CancelTab {...props} /> : null}
         {tab === "reschedule" ? <RescheduleTab {...props} /> : null}
         {tab === "refunds" ? <RefundsTab {...props} /> : null}
+        {tab === "ordering" ? <OrderingTab {...props} /> : null}
         {tab === "ambassadors" ? <AmbassadorsTab {...props} /> : null}
       </View>
     </View>
