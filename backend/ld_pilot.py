@@ -84,6 +84,8 @@ class PilotOrderIn(BaseModel):
     slot_date: str
     slot_start: str
     care_notes: str = Field(default="", max_length=300)
+    lat: Optional[float] = None                    # the customer's shared location: the Pro opens it in Maps
+    lng: Optional[float] = None
 
 
 async def guest_for(name: str, m10: str) -> dict:
@@ -101,7 +103,10 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     db = C._db()
     cfg = await get_config()
     m10 = mobile10(b.mobile)
-    if check_area and await pros_in(b.pincode) == 0:
+    lat = lng = None
+    if b.lat is not None or b.lng is not None:
+        lat, lng = valid_point(b.lat, b.lng)
+    if check_area and await pros_in(b.pincode, lat, lng) == 0:
         raise HTTPException(409, "We do not serve this pincode yet")
     slot = next((s for s in slots_for(cfg, b.speed) if s["date"] == b.slot_date and s["start"] == b.slot_start), None) if b.speed in SPEEDS else None
     if not slot or not slot.get("available", True):
@@ -111,7 +116,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     oid = uid()
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": u["id"], "customer_name": b.name.strip(), "customer_mobile": f"+91{m10}", "pincode": b.pincode, "flat": b.flat.strip(),
-         "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": None, "lng": None, "service": b.service, "speed": b.speed, "est_grams": b.est_grams,
+         "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": lat, "lng": lng, "service": b.service, "speed": b.speed, "est_grams": b.est_grams,
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
          "care_notes": b.care_notes.strip(), "coupon": "", "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now()),
@@ -202,7 +207,7 @@ async def _row(o: dict, cfg: dict) -> dict:
     u = urls(cfg, o)
     return {"id": o["id"], "no": o["no"], "name": o["customer_name"], "mobile": o["customer_mobile"], "flat": o["flat"], "address": o["address"], "pincode": o["pincode"], "service": o["service"], "speed": o["speed"],
             "est_grams": o["est_grams"], "billed_grams": q.get("billable_grams"), "slot": o["slot"]["label"], "status": o["status"], "pro_name": (pro or {}).get("name", ""), "channel": o.get("channel", ""),
-            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), **u, "upi_link": upi_link(cfg, o, m["due"])}
+            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
 
 
 @admin_pilot_router.get("/orders")

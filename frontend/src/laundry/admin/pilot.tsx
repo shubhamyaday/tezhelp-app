@@ -62,6 +62,7 @@ function Row({ o, reload, go }: { o: any; reload: () => void; go: (id: string) =
       </View>
       <T color={colors.muted}>{o.mobile} · {o.flat}, {o.address} {o.pincode}</T>
       <T color={colors.muted}>{(SERVICE as any)[o.service]} · {(SPEED as any)[o.speed]} · about {kgText(o.est_grams)}{o.billed_grams ? ` · billed ${kgText(o.billed_grams)}` : ""} · {o.slot}</T>
+      {o.maps_url ? <T color={colors.brandPrimary} testID={`pilot-map-${o.no}`} onPress={() => openUrl(o.maps_url)}>Customer shared a location. Open in Maps</T> : null}
       <T color={colors.muted}>Pro: {o.pro_name || "not assigned yet"} · Received {rupees(m.paid)} of {rupees(m.target)}{o.channel === "whatsapp" ? " · taken on WhatsApp" : " · from the order link"}</T>
       {o.payments.filter((p: any) => !p.undone).map((p: any) => <T key={p.id} v="caption" color={colors.muted}>{istTime(p.at)} · {p.kind === "refund" ? "Refunded" : "Received"} {rupees(p.amount)}{p.ref ? ` · ${p.ref}` : ""}</T>)}
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "flex-end" }}>

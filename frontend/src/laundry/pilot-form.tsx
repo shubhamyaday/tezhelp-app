@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api } from "@/src/api";
+import { currentFix } from "@/src/utils/location";
 import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { space, useTheme } from "@/src/theme";
@@ -17,6 +18,8 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
   const [kg, setKg] = useState(5);
   const [slot, setSlot] = useState<any>(null);
   const [quote, setQuote] = useState<any>(null);
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed], 60);
@@ -29,11 +32,17 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
     api("/laundry/pilot/quote", { method: "POST", body: { service, speed, est_grams: Math.round(kg * 1000) }, auth: false }).then((q) => live && (setQuote(q), setErr(""))).catch((e) => live && (setQuote(null), setErr(e.message)));
     return () => { live = false; };
   }, [service, speed, kg]);
+  const locate = async () => {
+    setLocating(true);
+    const fix = await currentFix(12000);
+    setLocating(false);
+    if (fix) { setPin({ lat: fix.lat, lng: fix.lng }); setErr(""); } else setErr("We could not get your location. Allow location access in your browser or phone, or type your address.");
+  };
   const submit = async () => {
     if (!slot) return setErr("Pick a pickup time");
     setBusy(true); setErr("");
     try {
-      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start };
+      const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, ...(pin || {}) };
       const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
       toast("Order placed"); onDone(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -45,6 +54,8 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       <Input label="House / flat number" value={f.flat} onChangeText={set("flat")} testID="pf-flat" />
       <Input label="Area and city" value={f.address} onChangeText={set("address")} testID="pf-address" />
       <Input label="Landmark (optional)" value={f.landmark} onChangeText={set("landmark")} testID="pf-landmark" />
+      <Button variant={pin ? "secondary" : "outline"} icon="map-pin" title={locating ? "Getting location..." : pin ? "Location added. Tap to refresh" : (admin ? "Use my current location (customer's location, if you are there)" : "Use my current location")} onPress={locate} testID="pf-locate" />
+      <T v="caption" color={colors.muted}>{pin ? "Your Laundry Pro will open this location in Maps to find you." : "Optional. Helps your Laundry Pro find your door."}</T>
       <Input label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} testID="pf-pincode" />
       <T weight="bold">Service</T>
       <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>

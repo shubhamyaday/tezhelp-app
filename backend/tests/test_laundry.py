@@ -1763,7 +1763,10 @@ def test_pilot_refund_undo_cancel_and_validation():
         cfg = await C.get_config()
         sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
         mk = lambda **kw: PI.PilotOrderIn(**{"name": "Meena", "mobile": "9811100077", "flat": "7", "address": "DLF Phase 3", "pincode": PIN, "service": "wash_fold", "speed": "next_day", "est_grams": 5000, "slot_date": sl["date"], "slot_start": sl["start"], **kw})
-        a = await PI.admin_create(mk(), ADMIN)                                      # the admin took this one over WhatsApp
+        a = await PI.admin_create(mk(lat=28.4595, lng=77.0266), ADMIN)                                      # the admin took this one over WhatsApp
+        assert a["maps_url"] and (await d.ld_orders.find_one({"id": a["id"]}))["lat"] == 28.4595
+        with pytest.raises(HTTPException):
+            await PI.admin_create(mk(lat=51.5, lng=-0.1), ADMIN)                    # outside India
         assert a["channel"] == "whatsapp" and a["money"]["due"] == 5 * 6900
         # same mobile again: the same guest customer, a new order
         b = await PI.admin_create(mk(), ADMIN)
