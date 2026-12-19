@@ -151,6 +151,13 @@ async def info():
     return {"mode": cfg["pilot"].get("mode", "login"), "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
 
 
+@pilot_router.get("/offers")
+async def offers():
+    """The public offers that are running now, in words, for the website's FAQ."""
+    cfg = await get_config()
+    return [{"code": c["code"], "title": O._coupon_headline(c)} for c in cfg["coupons"] if c.get("public") and C.coupon_state(c, {"uses": 0, "user_uses": 0, "spent": 0}) == "active"]
+
+
 @pilot_router.get("/rates")
 async def rates():
     """Per kilo price including GST for each service and speed: the change in the payable amount for 10 more kilos, divided by 10 (so a flat fee is left out)."""

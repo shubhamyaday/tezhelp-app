@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { useWide } from "@/src/useWide";
-import { useMinWeight } from "@/src/laundry/kit";
+import { useMinWeight, usePoll } from "@/src/laundry/kit";
 import { FAQS, PROS, QUOTES } from "@/src/laundry/landing/content";
 import { space, useTheme } from "@/src/theme";
 import { api } from "@/src/api";
@@ -103,6 +103,8 @@ export function FaqSection() {
   const { colors } = useTheme();
   const { t } = useT();
   const minWeight = useMinWeight();
+  const offers = usePoll<any[]>("/laundry/pilot/offers", [], 600);
+  const offerText = offers.data === null ? "Ask us about the current offer." : offers.data.length ? offers.data.map((o) => `Use code ${o.code} for ${o.title}.`).join(" ") : "There is no offer running right now.";
   const groups = Array.from(new Set(FAQS.map((f) => f.group)));
   const [group, setGroup] = useState(groups[0]);
   const [open, setOpen] = useState<string>("");
@@ -122,7 +124,7 @@ export function FaqSection() {
             ))}
           </View>
           <View style={{ gap: space.sm }}>
-            {FAQS.filter((f) => f.group === group).map((f) => <Accordion key={f.q} testID="faq-item" q={f.q} a={f.a.replace("{min}", minWeight)} open={open === f.q} onToggle={() => setOpen(open === f.q ? "" : f.q)} />)}
+            {FAQS.filter((f) => f.group === group).map((f) => <Accordion key={f.q} testID="faq-item" q={f.q} a={f.a.replace("{min}", minWeight).replace("{offers}", offerText)} open={open === f.q} onToggle={() => setOpen(open === f.q ? "" : f.q)} />)}
           </View>
         </View>
       </View>

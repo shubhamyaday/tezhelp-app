@@ -1826,6 +1826,7 @@ def test_pilot_coupon_applies_and_is_limited_per_customer():
         bad = await PI.pilot_quote(qi(code="NOPE"), req())                       # an unknown code leaves the bill as it was and says why
         assert bad["payable"] == plain["payable"] and bad["coupon_error"]
         assert [c["code"] for c in await PI.coupons(qi(), req())] == ["PILOT50"]
+        assert (await PI.offers())[0]["code"] == "PILOT50"
         with pytest.raises(HTTPException):
             await PI.place_order(mk(code="NOPE"), req())
         a = await PI.place_order(mk(code="PILOT50", attribution={"utm_source": "facebook", "utm_campaign": "launch", "fbclid": "abc", "evil": "x"}), req())

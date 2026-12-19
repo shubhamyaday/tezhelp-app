@@ -197,6 +197,8 @@ def _coupon_headline(c: dict) -> str:
         bits.append(f"on orders of Rs {int(c['min_order']) // 100} or more")
     if c.get("first_order_only"):
         bits.append("first order only")
+    if int(c.get("per_user_limit") or 1) > 1:
+        bits.append(f"on your first {int(c['per_user_limit'])} orders")
     if c.get("services"):
         bits.append("for " + " and ".join(SERVICE_NAMES.get(s, s) for s in c["services"]))
     if c.get("expires_at"):
