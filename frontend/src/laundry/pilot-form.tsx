@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 
 import { api } from "@/src/api";
 import { currentFix } from "@/src/utils/location";
-import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { SERVICE, SPEED, Row2, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
@@ -85,9 +85,16 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       <SlotPicker slots={slots.data || []} value={slot} onChange={setSlot} />
       <Input label="Care notes (optional)" value={f.care_notes} onChangeText={set("care_notes")} testID="pf-notes" />
       {quote ? (
-        <Card tone="sage" style={{ gap: 2 }} testID="pf-quote">
-          <T weight="extrabold" style={{ fontSize: 22 }}>{rupees(quote.payable)}</T>
-          <T v="caption" color={colors.muted}>For about {kg} kg, including taxes. Free pickup and delivery. The final amount follows the weight we measure.</T>
+        <Card style={{ gap: space.sm }} testID="pf-quote">
+          <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
+          <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
+          <Row2 k="Pickup and delivery" v="Free" color={colors.success} />
+          {quote.fee ? <Row2 k="Trust & Safety Fee" v={rupees(quote.fee)} /> : null}
+          {quote.gst ? <Row2 k="Est. govt. taxes" v={rupees(quote.gst)} /> : null}
+          <View style={{ height: 1, backgroundColor: colors.border }} />
+          <Row2 k="Estimated total" v={rupees(quote.payable)} bold />
+          {quote.fee ? <T v="caption" color={colors.muted}>The Trust & Safety Fee ({rupees(quote.fee)} per order) helps cover identity verification, safety screening, fraud prevention and order protection.</T> : null}
+          <T v="caption" color={colors.muted}>We weigh your clothes at your door and bill the real weight. If it is more or less, the total changes with it.</T>
         </Card>
       ) : null}
       {err ? <T color={"#C0392B"} testID="pf-error">{err}</T> : null}
