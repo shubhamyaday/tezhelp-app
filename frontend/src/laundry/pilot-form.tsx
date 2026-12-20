@@ -56,6 +56,14 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
     api("/laundry/pilot/coupons", { method: "POST", body: { ...body, code: "" }, auth: false }).then((r) => live && setOffers(r)).catch(() => live && setOffers([]));
     return () => { live = false; };
   }, [service, speed, kg, mobile]); // eslint-disable-line
+  const best = applied ? null : offers.find((o) => o.eligible);       // the offer that saves the most, shown beside the total before anyone taps it
+  const [preview, setPreview] = useState<any>(null);
+  useEffect(() => {
+    let live = true;
+    if (!best) { setPreview(null); return; }
+    api("/laundry/pilot/quote", { method: "POST", body: { ...body, code: best.code }, auth: false }).then((q) => live && setPreview(q.coupon ? q : null)).catch(() => live && setPreview(null));
+    return () => { live = false; };
+  }, [best?.code, service, speed, kg, mobile]); // eslint-disable-line
   const apply = (c: string) => { const v = c.trim().toUpperCase(); setCode(v); setCodeErr(""); setApplied(v); };
   const locate = async () => {
     setLocating(true);
@@ -109,6 +117,12 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
           {quote.gst ? <Row2 k="Est. govt. taxes" v={rupees(quote.gst)} /> : null}
           <View style={{ height: 1, backgroundColor: colors.border }} />
           <Row2 k="Estimated total" v={rupees(quote.payable)} bold />
+          {best && preview && preview.payable < quote.payable ? (
+            <Pressable onPress={() => apply(best.code)} testID="pf-with-offer" style={{ alignSelf: "flex-end", backgroundColor: colors.brandTertiary, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 8 }}>
+              <T weight="extrabold" color={colors.brandPrimary}>{rupees(preview.payable)} with {best.code}</T>
+              <T v="caption" color={colors.muted}>Tap to apply and save {rupees(quote.payable - preview.payable)}</T>
+            </Pressable>
+          ) : null}
           {quote.fee ? <T v="caption" color={colors.muted}>The Trust & Safety Fee ({rupees(quote.fee)} per order) helps cover identity verification, safety screening, fraud prevention and order protection.</T> : null}
           <T v="caption" color={colors.muted}>We weigh your clothes at your door and bill the real weight. If it is more or less, the total changes with it.</T>
         </Card>
