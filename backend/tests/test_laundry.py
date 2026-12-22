@@ -1746,7 +1746,7 @@ def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
         assert (await PI.track(pub["token"], req()))["status"] == "delivered"
         rev = (await R.revenue(30, ADMIN))["totals"]
         assert rev["money_received"] == 7 * 6900 and rev["billed"] == 7 * 6900
-        lst = await PI.list_orders(ADMIN)
+        lst = await PI.list_orders("", ADMIN)
         assert lst["orders"][0]["no"] == pub["no"] and lst["orders"][0]["pro_name"] == "Sunita"
         assert all(c["mobile"].startswith("pilot:") is False for c in await AD.customers("", ADMIN))     # pilot customers are not in the customer list
     asyncio.run(go())
@@ -1783,7 +1783,7 @@ def test_pilot_refund_undo_cancel_and_validation():
             await PI.record_payment(a["id"], PI.PayIn(kind="refund", amount=50000), ADMIN)
         # cancelling keeps what was received until the admin sends it back
         await AD.cancel(a["id"], AD.NoteIn(note="changed mind"), ADMIN)
-        row = next(x for x in (await PI.list_orders(ADMIN))["orders"] if x["id"] == a["id"])
+        row = next(x for x in (await PI.list_orders("", ADMIN))["orders"] if x["id"] == a["id"])
         assert row["status"] == "cancelled" and row["money"]["refund_due"] == 40000 and row["money"]["due"] == 0
         await PI.record_payment(a["id"], PI.PayIn(kind="refund", amount=40000), ADMIN)
         assert (await C.balance(f"order_paid:{a['id']}")) == 0 and (await C.trial_balance())["balanced"]
