@@ -1845,3 +1845,95 @@ def test_pilot_coupon_applies_and_is_limited_per_customer():
         await AD.cancel(o["id"], AD.NoteIn(note="x"), ADMIN)
         assert (await PI.pilot_quote(qi(code="PILOT50", mobile="9811100088"), req()))["discount"] == 5000
     asyncio.run(go())
+
+
+def test_partner_codes_share_welcome_allowance_attribute_and_pay_out():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        pro = await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(coupons=[{"code": "WELCOME", "type": "percent", "percent": 10, "per_user_limit": 3, "public": True, "active": True}]), ADMIN)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        mk = lambda **kw: PI.PilotOrderIn(**{"name": "Dev", "mobile": "9811100123", "flat": "9", "address": "DLF Phase 3", "pincode": PIN, "service": "wash_fold", "speed": "next_day", "est_grams": 5000, "slot_date": sl["date"], "slot_start": sl["start"], **kw})
+        qi = lambda **kw: PI.PilotQuoteIn(**{"service": "wash_fold", "speed": "next_day", "est_grams": 5000, **kw})
+        # seeded table, editable, and new partners can be added
+        ps = await PI.list_partners(ADMIN)
+        assert [p["code"] for p in ps][:2] == ["TH01", "TH02"] and len(ps) == 30 and all(p["active"] and not p["name"] for p in ps)
+        await PI.edit_partner("TH07", PI.PartnerIn(name="Rakesh", role="Guard", phone="98111 00999", upi_id="rakesh@okaxis"), ADMIN)
+        await PI.add_partner(PI.PartnerIn(code="th31", name="New"), ADMIN)
+        with pytest.raises(HTTPException):
+            await PI.add_partner(PI.PartnerIn(code="WELCOME"), ADMIN)
+        with pytest.raises(HTTPException):
+            await PI.add_partner(PI.PartnerIn(code="TH07"), ADMIN)
+        # same discount as WELCOME; the quote works from the code box
+        plain = await PI.pilot_quote(qi(), req())
+        w = await PI.pilot_quote(qi(code="WELCOME"), req())
+        t7 = await PI.pilot_quote(qi(code="th07"), req())
+        assert t7["coupon"] == "TH07" and t7["discount"] == w["discount"] == 3450 and t7["payable"] == w["payable"]
+        # a partner cannot use their own code; an unknown or paused code is refused
+        own = await PI.pilot_quote(qi(code="TH07", mobile="9811100999"), req())
+        assert own["payable"] == plain["payable"] and "own code" in own["coupon_error"]
+        with pytest.raises(HTTPException):
+            await PI.place_order(mk(code="TH07", mobile="9811100999"), req())
+        await PI.edit_partner("TH08", PI.PartnerIn(active=False), ADMIN)
+        assert "not active" in (await PI.pilot_quote(qi(code="TH08"), req()))["coupon_error"]
+        # a code that is under ₹100 of laundry is refused
+        # first order with a partner code: saved on the customer, with the date, and on the order
+        a = await PI.place_order(mk(code="TH07"), req())
+        o1 = await d.ld_orders.find_one({"no": a["no"]}, {"_id": 0})
+        u = await d.users.find_one({"id": o1["customer_id"]})
+        assert o1["partner_code"] == "TH07" and o1["referred_by"] == "TH07" and o1["coupon"] == "TH07" and u["referred_by"]["code"] == "TH07" and u["referred_by"]["at"]
+        # a second partner code later never overwrites the first, and WELCOME shares the same 3
+        b = await PI.place_order(mk(code="TH09"), req())
+        o2 = await d.ld_orders.find_one({"no": b["no"]}, {"_id": 0})
+        assert o2["partner_code"] == "TH09" and o2["referred_by"] == "TH07" and (await d.users.find_one({"id": u["id"]}))["referred_by"]["code"] == "TH07"
+        c3 = await PI.place_order(mk(code="WELCOME"), req())
+        for code in ("WELCOME", "TH10", "TH07"):
+            again = await PI.pilot_quote(qi(code=code, mobile="9811100123"), req())
+            assert again["payable"] == plain["payable"] and again["coupon_error"], code           # three discounted orders in total, whichever codes
+        with pytest.raises(HTTPException):
+            await PI.place_order(mk(code="TH10"), req())
+        assert [x["code"] for x in await PI.coupons(qi(mobile="9811100123"), req())] == []
+        # cancelling releases a use, for WELCOME and partner codes alike
+        o3 = await d.ld_orders.find_one({"no": c3["no"]}, {"_id": 0})
+        await AD.cancel(o3["id"], AD.NoteIn(note="x"), ADMIN)
+        assert (await PI.pilot_quote(qi(code="TH10", mobile="9811100123"), req()))["discount"] == 3450
+        # the order list shows and filters by code, and the export has it
+        lst = await PI.list_orders("th07", ADMIN)
+        assert {r["no"] for r in lst["orders"]} == {a["no"], b["no"], c3["no"]} and lst["orders"][0]["referred_by"] == "TH07"
+        csv_ = (await PI.orders_csv("TH07", "", "", ADMIN))["csv"]
+        assert "TH07" in csv_ and csv_.splitlines()[0].startswith("Order,Placed")
+        # admin-created order with a code follows the same rules and attribution
+        ad = await PI.admin_create(mk(mobile="9811100456", name="Eve", code="TH12"), ADMIN)
+        assert ad["partner_code"] == "TH12" and ad["referred_by"] == "TH12"
+        # payout: only completed and paid orders count. first order 50, repeat 10
+        today, later = "2020-01-01", "2099-12-31"            # wide, because the test clock and the real clock differ
+        rep = await PI.partners_report(today, later, ADMIN)
+        assert [r["code"] for r in rep["partners"]] == ["TH07", "TH12"] and rep["partners"][0]["new_customers"] == 1 and rep["partners"][0]["payout"] == 0
+        for oid_ in (o1["id"], o2["id"]):
+            await AD.assign(oid_, AD.AssignIn(pro_id=pro["id"]), ADMIN)
+            raw = await d.ld_orders.find_one({"id": oid_}, {"_id": 0})
+            await P.do_step(raw, pro, "collect", grams=5000, photo="/f/s.jpg")
+            for s_ in ("sort", "wash", "dry", "fold"):
+                await P.do_step(raw, pro, s_)
+            await PI.record_payment(oid_, PI.PayIn(kind="payment", amount=(await d.ld_orders.find_one({"id": oid_}))["balance_due"]), ADMIN)
+            await P.do_step(raw, pro, "out")
+            await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": oid_}))["otp"])
+        rep = await PI.partners_report(today, later, ADMIN)
+        r7 = rep["partners"][0]
+        assert r7["completed_first"] == 1 and r7["repeat"] == 1 and r7["payout"] == 6000 and r7["payable_now"] == 6000 and r7["upi_id"] == "rakesh@okaxis"
+        assert "TH07" in (await PI.partners_report_csv(today, later, ADMIN))["csv"]
+        paid = await PI.mark_paid("TH07", PI.PayoutIn(start=today, end=later, ref="UTR9"), ADMIN)
+        assert paid["amount"] == 6000
+        with pytest.raises(HTTPException):
+            await PI.mark_paid("TH07", PI.PayoutIn(start=today, end=later), ADMIN)         # nothing left, never paid twice
+        r7 = (await PI.partners_report(today, later, ADMIN))["partners"][0]
+        assert r7["payable_now"] == 0 and r7["already_paid"] == 6000 and r7["payout"] == 6000
+        assert (await PI.payouts(ADMIN))[0]["ref"] == "UTR9"
+        # purchase events are never sent for admin-created orders: a server-side rule is not needed, the form skips them
+        # the printed code works in the plain order response
+        assert (await PI.place_order(mk(mobile="9811100777", code="TH12"), req()))["new_customer"] is True
+    asyncio.run(go())

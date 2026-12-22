@@ -10,7 +10,7 @@ import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
 
 /** The order form used for a pilot order: on the public /order page (no login) and in the admin when taking an order over WhatsApp. */
-export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?: boolean }) {
+export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => void; admin?: boolean; initialCode?: string }) {
   const { colors } = useTheme();
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const [f, setF] = useState({ name: "", mobile: "", flat: "", address: "", landmark: "", pincode: "", care_notes: "" });
@@ -65,6 +65,7 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
     return () => { live = false; };
   }, [best?.code, service, speed, kg, mobile]); // eslint-disable-line
   const apply = (c: string) => { const v = c.trim().toUpperCase(); setCode(v); setCodeErr(""); setApplied(v); };
+  useEffect(() => { if (initialCode && /^[A-Za-z0-9]{2,12}$/.test(initialCode)) apply(initialCode); }, [initialCode]); // eslint-disable-line   // /order?code=TH07 fills the box and shows the discount
   const locate = async () => {
     setLocating(true);
     const fix = await currentFix(12000);
@@ -78,7 +79,7 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       const body = { ...f, service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, code: applied, attribution: admin ? {} : attribution(), ...(pin || {}) };
       const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
       toast("Order placed");
-      if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });   // once, only for orders customers place themselves
+      if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, ...(quote?.coupon ? { coupon: quote.coupon } : {}), items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });   // once, only for orders customers place themselves
       onDone(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -129,7 +130,7 @@ export function PilotForm({ onDone, admin }: { onDone: (r: any) => void; admin?:
       ) : null}
       <T weight="bold">Coupon code</T>
       <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
-        <View style={{ flex: 1 }}><Input label="Have a code?" value={code} onChangeText={(v) => { setCode(v.toUpperCase()); if (applied) setApplied(""); }} autoCapitalize="characters" testID="pf-code" /></View>
+        <View style={{ flex: 1 }}><Input label={admin ? "Referred by / coupon code" : "Have a code?"} value={code} onChangeText={(v) => { setCode(v.toUpperCase()); if (applied) setApplied(""); }} autoCapitalize="characters" testID="pf-code" /></View>
         {applied ? <Button variant="outline" title="Remove" onPress={() => { setApplied(""); setCode(""); setCodeErr(""); }} testID="pf-code-remove" /> : <Button title="Apply" onPress={() => code.trim() && apply(code)} testID="pf-code-apply" />}
       </View>
       {codeErr ? <T color="#C0392B" testID="pf-code-error">{codeErr}</T> : null}

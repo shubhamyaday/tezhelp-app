@@ -104,8 +104,61 @@ async def guest_for(name: str, m10: str) -> dict:
     return u
 
 
+WELCOME = "WELCOME"            # the new-customer offer; partner codes give the same discount and share its allowance of 3 discounted orders per customer
+PARTNER_ORDERS = 3
+PARTNER_FIRST_PAISE, PARTNER_REPEAT_PAISE = 5000, 1000       # what a partner earns for a completed first order and for each completed repeat order
+PARTNER_REPEAT_DAYS = 90
+
+
+async def ensure_partners():
+    """The first time the partner table is used it is filled with the printed card codes TH01 to TH30, active and without names."""
+    db = C._db()
+    if await db.ld_partners.count_documents({}) == 0:
+        await db.ld_partners.insert_many([{"id": uid(), "code": f"TH{i:02d}", "name": "", "role": "", "phone": "", "upi_id": "", "active": True, "created_at": iso(now())} for i in range(1, 31)])
+
+
+async def partner_by_code(code: str) -> Optional[dict]:
+    code = (code or "").strip().upper()
+    if not code:
+        return None
+    await ensure_partners()
+    return await C._db().ld_partners.find_one({"code": code}, {"_id": 0})
+
+
+async def group_uses(cid: Optional[str]) -> int:
+    """Discounted orders this customer has had with WELCOME and partner codes together. Cancelled orders are not counted."""
+    if not cid:
+        return 0
+    await ensure_partners()
+    codes = [WELCOME] + [p["code"] async for p in C._db().ld_partners.find({}, {"_id": 0, "code": 1})]
+    return await C._db().ld_coupon_uses.count_documents({"customer_id": cid, "status": "used", "code": {"$in": codes}})
+
+
+async def code_ctx(cfg: dict, code: str, m10: str, cid: Optional[str]):
+    """Everything the bill needs to know about a code: the config to quote with (a partner code is added as a copy of WELCOME), the partner, and the usage numbers."""
+    code = (code or "").strip().upper()
+    first = not (cid and await C._db().ld_orders.find_one({"customer_id": cid, "status": {"$ne": "cancelled"}}))
+    if not code:
+        return cfg, "", None, first, None
+    partner = await partner_by_code(code)
+    if partner:
+        if not partner.get("active", True):
+            raise HTTPException(400, "This code is not active")
+        if m10 and "".join(ch for ch in partner.get("phone", "") if ch.isdigit())[-10:] == m10:
+            raise HTTPException(400, "A partner cannot use their own code")
+        base = dict(C.coupon_by_code(cfg, WELCOME) or {"type": "percent", "percent": 10})
+        for k in ("usage_limit", "budget", "first_order_only", "starts_at", "expires_at", "note"):
+            base.pop(k, None)
+        spec = {**base, "code": code, "active": True, "public": False, "per_user_limit": PARTNER_ORDERS, "min_order": max(int(base.get("min_order") or 0), 10000)}
+        cfg = {**cfg, "coupons": [*cfg["coupons"], spec]}
+    stats = await C.coupon_stats(code, cid)
+    if partner or code == WELCOME:
+        stats["user_uses"] = await group_uses(cid)                 # one allowance for WELCOME and every partner code
+    return cfg, code, partner, first, stats
+
+
 async def _coupon_ctx(customer_id: Optional[str], code: str):
-    """Is this a first order, and how much has the code been used (by everyone and by this customer)."""
+    """Kept for the public offers list: is this a first order, and how the code has been used."""
     first = not (customer_id and await C._db().ld_orders.find_one({"customer_id": customer_id, "status": {"$ne": "cancelled"}}))
     stats = await C.coupon_stats(code, customer_id) if (code or "").strip() else None
     return first, stats
@@ -125,22 +178,28 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     attr = {k: str(v)[:100] for k, v in list(b.attribution.items())[:8] if k in ATTR_KEYS and v}
     u = await guest_for(b.name, m10)
-    first, stats = await _coupon_ctx(u["id"], b.code)
-    q = quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
+    qcfg, code, partner, first, stats = await code_ctx(cfg, b.code, m10, u["id"])
+    q = quote(qcfg, b.service, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
     oid = uid()
     if q["coupon"]:                                                 # same limits as in the app: per-customer, total uses, budget, first order
-        await O.redeem_coupon(cfg, q, oid, {"id": u["id"], "name": b.name.strip(), "mobile": f"+91{m10}"})
+        use_id = await O.redeem_coupon(qcfg, q, oid, {"id": u["id"], "name": b.name.strip(), "mobile": f"+91{m10}"})
+        if (partner or code == WELCOME) and await group_uses(u["id"]) > PARTNER_ORDERS:      # two orders at the same moment cannot both take the last discounted order
+            await db.ld_coupon_uses.delete_one({"id": use_id})
+            raise HTTPException(400, "You have already used your discounted orders")
+    ref = (u.get("referred_by") or {}).get("code") or (partner or {}).get("code", "")
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": u["id"], "customer_name": b.name.strip(), "customer_mobile": f"+91{m10}", "pincode": b.pincode, "flat": b.flat.strip(),
          "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": lat, "lng": lng, "service": b.service, "speed": b.speed, "est_grams": b.est_grams,
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
          "care_notes": b.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now()),
-         "source": "pilot", "channel": channel, "attribution": attr, "new_customer": first, "track_token": secrets.token_urlsafe(16), "pilot_payments": []}
+         "source": "pilot", "channel": channel, "attribution": attr, "partner_code": (partner or {}).get("code", ""), "referred_by": ref, "new_customer": first, "track_token": secrets.token_urlsafe(16), "pilot_payments": []}
     await db.ld_orders.insert_one(dict(o))
+    if partner:                                                     # the first partner code a mobile number is ever ordered with is kept, and never replaced
+        await db.users.update_one({"id": u["id"], "referred_by": {"$exists": False}}, {"$set": {"referred_by": {"code": partner["code"], "at": iso(now())}}})
     who = {"role": "admin" if actor else "customer", "id": (actor or u)["id"], "name": (actor or {}).get("name", b.name)}
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": who["role"], "actor_id": who["id"], "actor_name": who["name"], "note": f"Pilot order ({channel})"})
-    M.fire(f"New pilot order {o['no']}: {b.est_grams / 1000:g} kg, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {b.speed}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPayment is pending. Assign a Pro from Pilot in the admin.")
+    M.fire(f"New pilot order {o['no']}: {b.est_grams / 1000:g} kg, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {b.speed}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPartner code: {(partner or {}).get('code') or '-'}{' (referred by ' + ref + ')' if ref and ref != (partner or {}).get('code') else ''}\nPayment is pending. Assign a Pro from Pilot in the admin.")
     return o
 
 
@@ -189,9 +248,10 @@ async def _known_customer(mobile: str) -> Optional[str]:
 async def pilot_quote(b: PilotQuoteIn, request: Request):
     rate_limit(request, "pilot_quote", 60, 600)
     cfg = await get_config()
-    first, stats = await _coupon_ctx(await _known_customer(b.mobile), b.code)
+    m10 = "".join(ch for ch in (b.mobile or "") if ch.isdigit())[-10:]
     try:
-        return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats)
+        qcfg, code, _p, first, stats = await code_ctx(cfg, b.code, m10 if len(m10) == 10 else "", await _known_customer(b.mobile))
+        return quote(qcfg, b.service, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
     except HTTPException as e:
         if not (b.code or "").strip() or e.status_code != 400 or "minimum order" in str(e.detail):
             raise
@@ -214,6 +274,8 @@ async def coupons(b: PilotQuoteIn, request: Request):
         if not c.get("public"):
             continue
         stats = await C.coupon_stats(c["code"], cid)
+        if c["code"].upper() == WELCOME:
+            stats["user_uses"] = await group_uses(cid)
         if C.coupon_state(c, stats) != "active" or stats["user_uses"] >= int(c.get("per_user_limit") or 1) or (c.get("first_order_only") and not first):
             continue
         try:
@@ -285,13 +347,17 @@ async def _row(o: dict, cfg: dict) -> dict:
     u = urls(cfg, o)
     return {"id": o["id"], "no": o["no"], "name": o["customer_name"], "mobile": o["customer_mobile"], "flat": o["flat"], "address": o["address"], "pincode": o["pincode"], "service": o["service"], "speed": o["speed"],
             "est_grams": o["est_grams"], "billed_grams": q.get("billable_grams"), "slot": o["slot"]["label"], "status": o["status"], "pro_name": (pro or {}).get("name", ""), "channel": o.get("channel", ""),
-            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "coupon": o.get("coupon", ""), "source_tag": (o.get("attribution") or {}).get("utm_campaign") or (o.get("attribution") or {}).get("utm_source") or "", "discount": (o.get("final") or o["quote"]).get("discount", 0), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
+            "money": m, "payments": o.get("pilot_payments", []), "created_at": o["created_at"], "care_notes": o.get("care_notes", ""), "coupon": o.get("coupon", ""), "partner_code": o.get("partner_code", ""), "referred_by": o.get("referred_by", ""), "source_tag": (o.get("attribution") or {}).get("utm_campaign") or (o.get("attribution") or {}).get("utm_source") or "", "discount": (o.get("final") or o["quote"]).get("discount", 0), "has_pin": o.get("lat") is not None, "maps_url": maps_url(o.get("lat"), o.get("lng")), **u, "upi_link": upi_link(cfg, o, m["due"])}
 
 
 @admin_pilot_router.get("/orders")
-async def list_orders(admin: dict = Depends(admin_only)):
+async def list_orders(code: str = "", admin: dict = Depends(admin_only)):
     cfg = await get_config()
-    rows = [await _row(o, cfg) async for o in C._db().ld_orders.find({"source": "pilot"}, {"_id": 0, "otp": 0}).sort("created_at", -1).limit(300)]
+    f: dict = {"source": "pilot"}
+    if code.strip():
+        c = code.strip().upper()
+        f["$or"] = [{"partner_code": c}, {"referred_by": c}]
+    rows = [await _row(o, cfg) async for o in C._db().ld_orders.find(f, {"_id": 0, "otp": 0}).sort("created_at", -1).limit(300)]
     return {"orders": rows, "pilot": cfg["pilot"], "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
 
 
@@ -349,3 +415,183 @@ async def record_payment(oid: str, b: PayIn, admin: dict = Depends(admin_only)):
     await C.event(oid, "payment", {"role": "admin", "id": admin["id"], "name": admin.get("name", "admin")}, f"{b.kind} Rs {b.amount // 100}" if b.kind != "undo" else "Undid the last payment entry")
     await audit(admin, f"pilot_{b.kind}", "ld_order", oid, {"amount": b.amount, "ref": b.ref})
     return await _row({**o2, "pilot_payments": log, "balance_due": due}, await get_config())
+
+
+# ---------------------------------------------------------------- partners: table, orders export, payout report
+class PartnerIn(BaseModel):
+    code: str = Field(default="", max_length=12)
+    name: str = Field(default="", max_length=80)
+    role: str = Field(default="", max_length=40)
+    phone: str = Field(default="", max_length=16)
+    upi_id: str = Field(default="", max_length=60)
+    active: bool = True
+
+
+def _clean_partner(b: PartnerIn) -> dict:
+    phone = "".join(ch for ch in b.phone if ch.isdigit())[-10:] if b.phone.strip() else ""
+    if b.phone.strip() and len(phone) != 10:
+        raise HTTPException(400, "Enter the partner's 10 digit phone number")
+    upi = b.upi_id.strip()
+    if upi and not re.fullmatch(r"[\w.\-]{2,}@[A-Za-z0-9]{2,}", upi):
+        raise HTTPException(400, "Enter a UPI ID such as name@okhdfcbank")
+    return {"name": b.name.strip(), "role": b.role.strip(), "phone": phone, "upi_id": upi, "active": bool(b.active)}
+
+
+@admin_pilot_router.get("/partners")
+async def list_partners(admin: dict = Depends(admin_only)):
+    await ensure_partners()
+    db = C._db()
+    rows = []
+    async for p in db.ld_partners.find({}, {"_id": 0}).sort("code", 1):
+        p["customers"] = await db.users.count_documents({"referred_by.code": p["code"]})
+        p["orders"] = await db.ld_orders.count_documents({"partner_code": p["code"], "status": {"$ne": "cancelled"}})
+        rows.append(p)
+    return rows
+
+
+@admin_pilot_router.post("/partners")
+async def add_partner(b: PartnerIn, admin: dict = Depends(admin_only)):
+    code = b.code.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{2,12}", code):
+        raise HTTPException(400, "A code is 2 to 12 letters and numbers, for example TH31")
+    if code == WELCOME or C.coupon_by_code(await get_config(), code):
+        raise HTTPException(400, "That code is already a coupon")
+    await ensure_partners()
+    if await C._db().ld_partners.find_one({"code": code}):
+        raise HTTPException(409, "That code already exists")
+    p = {"id": uid(), "code": code, **_clean_partner(b), "created_at": iso(now())}
+    await C._db().ld_partners.insert_one(dict(p))
+    await audit(admin, "partner_add", "ld_partner", p["id"], {"code": code})
+    return p
+
+
+@admin_pilot_router.post("/partners/{code}")
+async def edit_partner(code: str, b: PartnerIn, admin: dict = Depends(admin_only)):
+    p = await partner_by_code(code)
+    if not p:
+        raise HTTPException(404, "Partner not found")
+    sets = _clean_partner(b)                     # the code itself never changes: it is printed on cards and saved on customers
+    await C._db().ld_partners.update_one({"code": p["code"]}, {"$set": sets})
+    await audit(admin, "partner_edit", "ld_partner", p["id"], {"code": p["code"], **sets})
+    return {**p, **sets}
+
+
+def _day(s: str):
+    try:
+        return datetime.fromisoformat(s).date()
+    except Exception:
+        raise HTTPException(400, "Use dates like 2026-12-21")
+
+
+def _csv(rows: list, header: list) -> str:
+    import csv
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    for r in rows:
+        w.writerow(["'" + str(c) if isinstance(c, str) and c[:1] in "=+-@" else c for c in r])      # a cell that starts with = + - or @ would run as a formula in a spreadsheet
+    return buf.getvalue()
+
+
+def _ist_text(s: str) -> str:
+    return ist(datetime.fromisoformat(s)).strftime("%Y-%m-%d %H:%M") if s else ""
+
+
+@admin_pilot_router.get("/orders-csv")
+async def orders_csv(code: str = "", start: str = "", end: str = "", admin: dict = Depends(admin_only)):
+    f: dict = {"source": "pilot"}
+    if code.strip():
+        f["$or"] = [{"partner_code": code.strip().upper()}, {"referred_by": code.strip().upper()}]
+    if start or end:
+        f["created_at"] = {}
+        if start:
+            f["created_at"]["$gte"] = iso(at_ist(_day(start), "00:00"))
+        if end:
+            f["created_at"]["$lt"] = iso(at_ist(_day(end) + timedelta(days=1), "00:00"))
+    head = ["Order", "Placed (IST)", "Customer", "Mobile", "Pincode", "Service", "Speed", "Status", "Est kg", "Billed kg", "Total Rs", "Discount Rs", "Received Rs", "Coupon or partner code", "Referred by", "Ad source", "Ad campaign"]
+    rows = []
+    async for o in C._db().ld_orders.find(f, {"_id": 0}).sort("created_at", -1).limit(5000):
+        q = o.get("final") or o["quote"]
+        a = o.get("attribution") or {}
+        rows.append([o["no"], _ist_text(o["created_at"]), o["customer_name"], o["customer_mobile"], o["pincode"], o["service"], o["speed"], o["status"], o["est_grams"] / 1000, (q.get("billable_grams") or 0) / 1000,
+                     q["payable"] / 100, q.get("discount", 0) / 100, o.get("paid", 0) / 100, o.get("coupon", ""), o.get("referred_by", ""), a.get("utm_source", ""), a.get("utm_campaign", "")])
+    return {"filename": f"pilot-orders{'-' + code.strip().upper() if code.strip() else ''}.csv", "csv": _csv(rows, head)}
+
+
+COMPLETED = ("delivered", "closed", "claim_open")
+
+
+async def _partner_report(start: str, end: str) -> list:
+    """Per partner code: new customers, completed first orders and repeat orders in the dates, and what is owed. Only completed orders with the payment received count;
+    a customer's first order is their earliest order that was not cancelled, and repeat orders are the ones placed within 90 days of it."""
+    db = C._db()
+    await ensure_partners()
+    s_iso, e_iso = iso(at_ist(_day(start), "00:00")), iso(at_ist(_day(end) + timedelta(days=1), "00:00"))
+    paid_orders = set()
+    paid_total: dict = {}
+    async for pay in db.ld_partner_payouts.find({}, {"_id": 0}):
+        paid_orders.update(pay.get("order_ids", []))
+        paid_total[pay["code"]] = paid_total.get(pay["code"], 0) + pay["amount"]
+    out = {}
+    async for p in db.ld_partners.find({}, {"_id": 0}).sort("code", 1):
+        out[p["code"]] = {**p, "new_customers": 0, "completed_first": 0, "repeat": 0, "payout": 0, "payable_now": 0, "already_paid": paid_total.get(p["code"], 0), "orders": []}
+    async for u in db.users.find({"referred_by.code": {"$in": list(out)}}, {"_id": 0, "id": 1, "referred_by": 1, "name": 1}):
+        code = u["referred_by"]["code"]
+        r = out[code]
+        if s_iso <= u["referred_by"]["at"] < e_iso:
+            r["new_customers"] += 1
+        orders = [o async for o in db.ld_orders.find({"customer_id": u["id"], "status": {"$ne": "cancelled"}}, {"_id": 0}).sort("created_at", 1)]
+        if not orders:
+            continue
+        first_at = datetime.fromisoformat(orders[0]["created_at"])
+        for i, o in enumerate(orders):
+            kind = "first" if i == 0 else ("repeat" if datetime.fromisoformat(o["created_at"]) <= first_at + timedelta(days=PARTNER_REPEAT_DAYS) else "")
+            m = money(o)
+            when = o.get("delivered_at") or o.get("updated_at", "")
+            if not kind or o["status"] not in COMPLETED or not (m["paid"] > 0 and m["due"] == 0) or not (s_iso <= when < e_iso):
+                continue
+            amt = PARTNER_FIRST_PAISE if kind == "first" else PARTNER_REPEAT_PAISE
+            done = o["id"] in paid_orders
+            r["completed_first" if kind == "first" else "repeat"] += 1
+            r["payout"] += amt
+            r["payable_now"] += 0 if done else amt
+            r["orders"].append({"id": o["id"], "no": o["no"], "customer": u.get("name", ""), "kind": kind, "amount": amt, "paid": done, "completed": _ist_text(when)})
+    return [r for r in out.values() if r["new_customers"] or r["orders"]]
+
+
+@admin_pilot_router.get("/partners-report")
+async def partners_report(start: str, end: str, admin: dict = Depends(admin_only)):
+    return {"start": start, "end": end, "rate": {"first": PARTNER_FIRST_PAISE, "repeat": PARTNER_REPEAT_PAISE, "repeat_days": PARTNER_REPEAT_DAYS}, "partners": await _partner_report(start, end)}
+
+
+@admin_pilot_router.get("/partners-report-csv")
+async def partners_report_csv(start: str, end: str, admin: dict = Depends(admin_only)):
+    rows = [[r["code"], r["name"], r["role"], r["phone"], r["upi_id"], r["new_customers"], r["completed_first"], r["repeat"], r["payout"] / 100, r["already_paid"] / 100, r["payable_now"] / 100] for r in await _partner_report(start, end)]
+    head = ["Code", "Partner", "Role", "Phone", "UPI ID", "New customers", "Completed first orders", "Completed repeat orders", "Payout Rs (all counted orders)", "Paid so far Rs (all time)", "To pay now Rs"]
+    return {"filename": f"partner-payout-{start}-to-{end}.csv", "csv": _csv(rows, head)}
+
+
+class PayoutIn(BaseModel):
+    start: str
+    end: str
+    ref: str = Field(default="", max_length=60)
+
+
+@admin_pilot_router.post("/partners/{code}/payout")
+async def mark_paid(code: str, b: PayoutIn, admin: dict = Depends(admin_only)):
+    """Record that a partner was paid for the orders still unpaid in these dates. Those orders are marked so they are never paid twice, even in an overlapping range."""
+    row = next((r for r in await _partner_report(b.start, b.end) if r["code"] == code.strip().upper()), None)
+    todo = [o for o in (row or {}).get("orders", []) if not o["paid"]]
+    if not todo:
+        raise HTTPException(409, "Nothing is left to pay for this partner in these dates")
+    amount = sum(o["amount"] for o in todo)
+    rec = {"id": uid(), "code": row["code"], "amount": amount, "start": b.start, "end": b.end, "paid_at": iso(now()), "by": admin.get("name", "admin"), "ref": b.ref.strip(),
+           "order_ids": [o["id"] for o in todo], "first": sum(o["kind"] == "first" for o in todo), "repeat": sum(o["kind"] == "repeat" for o in todo)}
+    await C._db().ld_partner_payouts.insert_one(dict(rec))
+    await audit(admin, "partner_payout", "ld_partner", row["id"], {"code": row["code"], "amount": amount, "start": b.start, "end": b.end})
+    return {k: v for k, v in rec.items() if k != "order_ids"}
+
+
+@admin_pilot_router.get("/partners-payouts")
+async def payouts(admin: dict = Depends(admin_only)):
+    return [p async for p in C._db().ld_partner_payouts.find({}, {"_id": 0, "order_ids": 0}).sort("paid_at", -1).limit(200)]
