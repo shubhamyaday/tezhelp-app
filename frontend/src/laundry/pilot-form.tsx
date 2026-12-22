@@ -86,16 +86,26 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
   return (
     <View style={{ gap: space.md }} testID="pilot-form">
       <T v="h3">1. Choose your service</T>
-      <T weight="bold">Service</T>
-      <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-        {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"], ["iron_only", "Your clean clothes, ironed", "shirt"]] as const).map(([k, sub, ic]) => (
-          <Card key={k} testID={`pf-service-${k}`} onPress={() => { begin(); setService(k); }} style={{ flex: 1, minWidth: 150, gap: 6, borderColor: service === k ? colors.brandPrimary : colors.border, borderWidth: service === k ? 2 : 1, backgroundColor: service === k ? colors.brandTertiary : colors.surfaceSecondary }}>
-            <Icon name={ic as any} size={28} color={colors.brandPrimary} />
-            <T v="h3">{SERVICE[k]}</T>
-            <T color={colors.muted}>{sub}</T>
-            <T weight="extrabold" style={{ fontSize: 18 }}>{perKg(k, speed)}<T color={colors.muted}> /kg incl. GST</T></T>
-          </Card>
-        ))}
+      <View style={{ gap: space.sm }} testID="pf-services">
+        {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"], ["iron_only", "Your clean clothes, ironed", "shirt"]] as const).map(([k, sub, ic]) => {
+          const on = service === k;
+          return (
+            <Pressable key={k} testID={`pf-service-${k}`} onPress={() => { begin(); setService(k); }}
+              style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: 10, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: on ? 2 : 1, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary }}>
+              <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: on ? colors.brandPrimary : colors.brandTertiary }}>
+                <Icon name={ic as any} size={20} color={on ? "#fff" : colors.brandPrimary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <T weight="bold">{SERVICE[k]}</T>
+                <T v="caption" color={colors.muted}>{sub}</T>
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <T weight="extrabold" style={{ fontSize: 17 }} color={on ? colors.brandPrimary : undefined}>{perKg(k, speed)}<T v="caption" color={colors.muted}> /kg</T></T>
+                <T v="caption" color={colors.muted}>incl. GST</T>
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
       <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
         {(["next_day", "express"] as const).map((sp) => (
