@@ -484,7 +484,7 @@ export function MoneySection({ tick }: { tick: number }) {
 }
 
 // ---------------------------------------------------------------- A9 prices and coupons
-const SV: [string, string][] = [["wash_fold", "Wash + Fold"], ["wash_iron", "Wash + Iron"]];
+const SV: [string, string][] = [["wash_fold", "Wash + Fold"], ["wash_iron", "Wash + Iron"], ["iron_only", "Iron only"]];
 const STATE: Record<string, [string, string]> = { active: ["Live", "#2F7D5B"], paused: ["Paused", "#6B5A6E"], scheduled: ["Starts later", "#B7791F"], expired: ["Expired", "#B42318"], used_up: ["All uses taken", "#B42318"], budget_used: ["Budget used up", "#B42318"] };
 const rs = (v: string) => Math.round(Number(v || 0) * 100);
 

@@ -13,7 +13,7 @@ export const kgText = (grams: number) => `${(grams / 1000).toLocaleString("en-IN
 export const istTime = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 export const istClock = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "");
 
-export const SERVICE: Record<string, string> = { wash_fold: "Wash + Fold", wash_iron: "Wash + Iron" };
+export const SERVICE: Record<string, string> = { wash_fold: "Wash + Fold", wash_iron: "Wash + Iron", iron_only: "Iron only" };
 export const SPEED: Record<string, string> = { next_day: "Next-day", express: "Express (same day)" };
 export const STATUS_LABEL: Record<string, string> = {
   booked: "Finding your Pro", assigned: "Pro confirmed", picked_up: "Picked up", washing: "Being washed", ready: "Ready", out_for_delivery: "On the way back", delivered: "Delivered", closed: "Completed", cancelled: "Cancelled", claim_open: "Problem under review",

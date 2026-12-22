@@ -42,11 +42,11 @@ function MinWeightCard({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
   const [kg, setKg] = useState<Record<string, string>>(() => {
     const o: Record<string, string> = {};
-    for (const sv of ["wash_fold", "wash_iron"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = String((cfg.min_order_grams?.[sv]?.[sp] ?? 5000) / 1000);
+    for (const sv of ["wash_fold", "wash_iron", "iron_only"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = String((cfg.min_order_grams?.[sv]?.[sp] ?? 5000) / 1000);
     return o;
   });
   const body = () => {
-    const f: any = { wash_fold: {}, wash_iron: {} };
+    const f: any = { wash_fold: {}, wash_iron: {}, iron_only: {} };
     for (const k of Object.keys(kg)) { const [sv, sp] = k.split("."); f[sv][sp] = Math.round(Number(kg[k] || 0) * 1000); }
     return { min_order_grams: f };
   };

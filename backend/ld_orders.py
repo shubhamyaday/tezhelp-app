@@ -206,7 +206,7 @@ def _coupon_headline(c: dict) -> str:
     return off + (" " + ", ".join(bits) if bits else "")
 
 
-SERVICE_NAMES = {"wash_fold": "wash and fold", "wash_iron": "wash and iron"}
+SERVICE_NAMES = {"wash_fold": "wash and fold", "wash_iron": "wash and iron", "iron_only": "iron only"}
 
 
 @orders_router.post("/coupons/available")

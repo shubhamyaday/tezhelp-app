@@ -255,7 +255,7 @@ async def candidates(oid: str, admin: dict = Depends(admin_only)):
                 why = "Offline"
             elif p.get("holiday_until"):
                 why = "On holiday"
-            elif o["service"] == "wash_iron" and not p.get("unlock", {}).get("iron"):
+            elif o["service"] in ("wash_iron", "iron_only") and not p.get("unlock", {}).get("iron"):
                 why = "Cannot iron yet"
             elif o["speed"] == "express" and not p.get("unlock", {}).get("express"):
                 why = "Cannot do express yet"
@@ -747,14 +747,15 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         m = sets["ambassador"]
         cur = (await C.get_config())["ambassador"]
         out = {"enabled": bool(m.get("enabled", cur["enabled"])), "valid_days": int(m.get("valid_days", cur["valid_days"])),
-               "free_grams": {sv: int((m.get("free_grams") or cur["free_grams"]).get(sv, 0)) for sv in SERVICES},
-               "rate": {sv: int((m.get("rate") or cur["rate"]).get(sv, 0)) for sv in SERVICES}}
+               "free_grams": {sv: int((m.get("free_grams") or cur["free_grams"]).get(sv, 0)) for sv in AMB_SERVICES},
+               "rate": {sv: int((m.get("rate") or cur["rate"]).get(sv, 0)) for sv in AMB_SERVICES}}
         if not 1 <= out["valid_days"] <= 3650 or any(not 0 <= g <= 1000000 for g in out["free_grams"].values()) or any(not 100 <= r <= 100000 for r in out["rate"].values()):
             raise HTTPException(400, "Valid for 1 to 3,650 days, up to 1,000 free kg a month, and a rate of Rs 1 to Rs 1,000 a kg")
         sets["ambassador"] = out
     if "min_order_grams" in sets:
         m = sets["min_order_grams"]
-        mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, 0))) for sp in SPEEDS} for sv in SERVICES}
+        cur_mo = (await C.get_config())["min_order_grams"]            # a service the form did not send keeps its current minimum
+        mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, cur_mo.get(sv, {}).get(sp, 5000)))) for sp in SPEEDS} for sv in SERVICES}
         if any(not 500 <= g <= 30000 for d in mo.values() for g in d.values()):
             raise HTTPException(400, "The minimum order is 0.5 kg to 30 kg for each service and speed")
         sets["min_order_grams"] = mo
@@ -891,7 +892,7 @@ async def _ambassador_view(row: dict, cfg: dict) -> dict:
     used = await C.ambassador_used(row["customer_id"])
     valid = row["active"] and row["starts_at"] <= now_t < row["expires_at"]
     return {**row, "status": "expired" if row["expires_at"] <= now_t else ("on" if row["active"] else "paused"), "valid_now": bool(valid),
-            "used_grams": {sv: used.get(sv, 0) for sv in SERVICES}, "left_grams": {sv: max(0, int(free.get(sv, 0)) - used.get(sv, 0)) for sv in SERVICES}}
+            "used_grams": {sv: used.get(sv, 0) for sv in AMB_SERVICES}, "left_grams": {sv: max(0, int(free.get(sv, 0)) - used.get(sv, 0)) for sv in AMB_SERVICES}}
 
 
 @admin_router.get("/ambassadors")

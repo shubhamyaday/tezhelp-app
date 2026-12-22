@@ -88,7 +88,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
       <T v="h3">1. Choose your service</T>
       <T weight="bold">Service</T>
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-        {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"]] as const).map(([k, sub, ic]) => (
+        {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"], ["iron_only", "Your clean clothes, ironed", "shirt"]] as const).map(([k, sub, ic]) => (
           <Card key={k} testID={`pf-service-${k}`} onPress={() => { begin(); setService(k); }} style={{ flex: 1, minWidth: 150, gap: 6, borderColor: service === k ? colors.brandPrimary : colors.border, borderWidth: service === k ? 2 : 1, backgroundColor: service === k ? colors.brandTertiary : colors.surfaceSecondary }}>
             <Icon name={ic as any} size={28} color={colors.brandPrimary} />
             <T v="h3">{SERVICE[k]}</T>

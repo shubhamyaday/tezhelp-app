@@ -113,8 +113,8 @@ def ambassador_text(cfg: dict) -> str:
     """The ambassador benefit in words, from the figures in Settings."""
     a = cfg.get("ambassador") or {}
     kg = lambda g: f"{g / 1000:g} kg"
-    free = " and ".join(f"{kg(a['free_grams'][sv])} of {SERVICE_LABEL[sv]}" for sv in SERVICES if a.get("free_grams", {}).get(sv))
-    rates = {a["rate"][sv] for sv in SERVICES if a.get("rate", {}).get(sv)}
+    free = " and ".join(f"{kg(a['free_grams'][sv])} of {SERVICE_LABEL[sv]}" for sv in AMB_SERVICES if a.get("free_grams", {}).get(sv))
+    rates = {a["rate"][sv] for sv in AMB_SERVICES if a.get("rate", {}).get(sv)}
     rate = f"Rs {min(rates) / 100:g} a kilo" if len(rates) == 1 else "the ambassador rate shown in the app"
     return f"{free or 'no free kilos'} free each month, then {rate}"
 

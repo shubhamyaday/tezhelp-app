@@ -46,9 +46,10 @@ def at_ist(day, hhmm: str) -> datetime:
     return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=IST)
 
 
-SERVICES = ("wash_fold", "wash_iron")
+SERVICES = ("wash_fold", "wash_iron", "iron_only")
+AMB_SERVICES = ("wash_fold", "wash_iron")          # the ambassador program covers these two; ironing-only has no free kilos
 SPEEDS = ("next_day", "express")
-SERVICE_LABEL = {"wash_fold": "Wash + Fold", "wash_iron": "Wash + Iron"}
+SERVICE_LABEL = {"wash_fold": "Wash + Fold", "wash_iron": "Wash + Iron", "iron_only": "Iron only"}
 
 DEFAULT_CONFIG = {
     "id": "global",
@@ -65,12 +66,13 @@ DEFAULT_CONFIG = {
     "pilot": {"mode": "login", "whatsapp": "", "upi_id": "", "payee": "TezHelp", "site_url": "https://app.tezhelp.com", "api_url": "https://api.tezhelp.com",
               "greeting": "Hi TezHelp! I would like to book a laundry pickup.\n\nName:\nAddress (house no, area, pincode):\nService (Wash + Fold or Wash + Iron):\nApprox. weight in kg:\nPickup date and time:\n\nOr book in a minute without logging in: {order_link}"},
     # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
-    "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}},
+    "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}, "iron_only": {"next_day": 5000, "express": 5000}},
     # paise per kg of the weight taken at pickup
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
         "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
         "wash_iron": {"next_day": {"customer": 10900, "commission_pct": 40}, "express": {"customer": 14900, "commission_pct": 50}},
+        "iron_only": {"next_day": {"customer": 4900, "commission_pct": 40}, "express": {"customer": 8900, "commission_pct": 50}},
     },
     "min_grams": 1000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
@@ -462,8 +464,8 @@ async def ambassador_context(cid: str, cfg: dict, at: Optional[datetime] = None,
     if not row:
         return None
     used = await ambassador_used(cid, at, exclude)
-    free = {sv: max(0, int(pa["free_grams"].get(sv, 0)) - used.get(sv, 0)) for sv in SERVICES}
-    return {"free_left": free, "rate": {sv: int(pa["rate"].get(sv, 0)) for sv in SERVICES}, "row": row, "used": used}
+    free = {sv: max(0, int(pa["free_grams"].get(sv, 0)) - used.get(sv, 0)) for sv in AMB_SERVICES}
+    return {"free_left": free, "rate": {sv: int(pa["rate"].get(sv, 0)) for sv in AMB_SERVICES}, "row": row, "used": used}
 
 
 async def wallet_balance(cid: str) -> int:

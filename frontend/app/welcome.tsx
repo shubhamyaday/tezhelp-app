@@ -35,7 +35,7 @@ function PriceCards() {
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const offers = usePoll<any[]>("/laundry/pilot/offers", [], 600);
   const p = prices.data?.prices;
-  const rows: [string, string, any, "brand" | "aqua"][] = p ? [["Wash + Fold", "shirt", p.wash_fold, "aqua"], ["Wash + Iron", "sparkles", p.wash_iron, "brand"]] : [];
+  const rows: [string, string, any, "brand" | "aqua"][] = p ? [["Wash + Fold", "shirt", p.wash_fold, "aqua"], ["Wash + Iron", "sparkles", p.wash_iron, "brand"], ...(p.iron_only ? [["Iron only", "shirt", p.iron_only, "aqua"]] : [])] as any : [];
   return (
     <View testID="price-table" style={{ gap: space.md }}>
       <View style={{ flexDirection: wide ? "row" : "column", gap: space.lg }}>

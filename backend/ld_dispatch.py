@@ -38,7 +38,7 @@ async def eligible(order: dict, cfg: dict, at, *, exclude=()) -> list:
         hol = p.get("holiday_until")
         if hol and at.astimezone(IST).date().isoformat() <= hol:
             continue
-        if order["service"] == "wash_iron" and not p.get("unlock", {}).get("iron"):
+        if order["service"] in ("wash_iron", "iron_only") and not p.get("unlock", {}).get("iron"):
             continue
         if order["speed"] == "express" and not p.get("unlock", {}).get("express"):
             continue

@@ -170,3 +170,6 @@ The public `/order` form sends `begin_checkout` (once, on the first thing typed)
 - Admin-created (WhatsApp) orders use the same code box ("Referred by / coupon code"), same rules and attribution. No purchase event is sent for them.
 - `/order?code=TH07` fills and applies the code. The Purchase event carries `coupon`.
 - Payout report (Pilot > Partner payouts, any dates, CSV): per code, new customers, completed first orders (Rs 50) and repeat orders within 90 days of the customer's first order (Rs 10). A first order is the customer's earliest order that was not cancelled. Only delivered orders with the payment received count, dated by delivery. Mark as paid records the amount, date and the orders covered; those orders can never be paid again, even in an overlapping range. The rates are constants in `ld_pilot.py`.
+
+## Iron only service
+Service `iron_only` ("Iron only"): Rs 49/kg next-day, Rs 89/kg express, 5 kg minimum on both, same Trust & Safety Fee and GST rules. TezHelp's share is set to 40% next-day and 50% express, copied from Wash + Iron; change it in Admin > Prices. Pros need the ironing unlock, as for Wash + Iron. Not part of the ambassador program. The Pro job steps are the same as other services (including wash and dry).

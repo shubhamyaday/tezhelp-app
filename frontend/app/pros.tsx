@@ -70,7 +70,7 @@ export default function ProsPage() {
   const [open, setOpen] = useState("");
   const p = prices.data?.prices;
   const apply = () => router.push("/auth/pro");
-  const rows: [string, string, any][] = p ? [["Wash + Fold", "shirt", p.wash_fold], ["Wash + Iron", "sparkles", p.wash_iron]] : [];
+  const rows: [string, string, any][] = p ? [["Wash + Fold", "shirt", p.wash_fold], ["Wash + Iron", "sparkles", p.wash_iron], ...(p.iron_only ? [["Iron only", "shirt", p.iron_only]] : [])] as any : [];
   const rate = p ? p.wash_fold.next_day.pro : 0;
   const i = wide ? 1 : 0;
   const two = { flexDirection: wide ? "row" : "column", gap: wide ? space.xxl * 2 : space.xl } as const;

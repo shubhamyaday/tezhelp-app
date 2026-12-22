@@ -1937,3 +1937,29 @@ def test_partner_codes_share_welcome_allowance_attribute_and_pay_out():
         # the printed code works in the plain order response
         assert (await PI.place_order(mk(mobile="9811100777", code="TH12"), req()))["new_customer"] is True
     asyncio.run(go())
+
+
+def test_iron_only_service_prices_minimum_and_pilot_order():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        await make_pro(d)
+        cfg = await C.get_config()
+        assert cfg["prices"]["iron_only"]["next_day"]["customer"] == 4900 and cfg["prices"]["iron_only"]["express"]["customer"] == 8900
+        assert C.min_order_grams(cfg, "iron_only", "next_day") == 5000 and C.min_order_grams(cfg, "iron_only", "express") == 5000
+        q = C.quote(cfg, "iron_only", "next_day", 5000)
+        assert q["rate"] == 4900 and q["subtotal"] == 5 * 4900
+        assert C.quote(cfg, "iron_only", "express", 6000)["subtotal"] == 6 * 8900
+        with pytest.raises(HTTPException):
+            C.quote(cfg, "iron_only", "next_day", 4000)                                  # same 5 kg minimum
+        assert (await PI.rates())["per_kg"]["iron_only"]["next_day"] >= 4900
+        # an admin form that only knows the older services must not break the saved minimum for the new one
+        await AD.put_cfg(AD.ConfigIn(min_order_grams={"wash_fold": {"next_day": 4000, "express": 4000}, "wash_iron": {"next_day": 4000, "express": 4000}}), ADMIN)
+        cfg = await C.get_config()
+        assert cfg["min_order_grams"]["iron_only"]["next_day"] == 5000 and cfg["min_order_grams"]["wash_fold"]["next_day"] == 4000
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        o = await PI.place_order(PI.PilotOrderIn(name="Ira", mobile="9811100321", flat="1", address="DLF Phase 3", pincode=PIN, service="iron_only", speed="next_day", est_grams=5000, slot_date=sl["date"], slot_start=sl["start"]), req())
+        assert o["payable"] >= 5 * 4900
+    asyncio.run(go())

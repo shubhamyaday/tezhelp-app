@@ -81,7 +81,7 @@ function ServiceCard({ id, on, onPress, price, sub }: { id: string; on: boolean;
   const { colors } = useTheme();
   return (
     <Card testID={`service-${id}`} onPress={onPress} style={{ flex: 1, minWidth: 150, gap: 6, borderColor: on ? colors.brandPrimary : colors.border, borderWidth: on ? 2 : 1, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary }}>
-      <Icon name={id === "wash_iron" ? "shirt" : "washing-machine"} size={28} color={colors.brandPrimary} />
+      <Icon name={id === "wash_fold" ? "washing-machine" : "shirt"} size={28} color={colors.brandPrimary} />
       <T v="h3">{SERVICE[id]}</T>
       <T color={colors.muted}>{sub}</T>
       <T weight="extrabold" style={{ fontSize: 18 }}>{rupees(price)}<T color={colors.muted}> /kg</T></T>
@@ -275,6 +275,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
         <ServiceCard id="wash_fold" on={service === "wash_fold"} onPress={() => setService("wash_fold")} price={pr?.wash_fold[speed].customer ?? 0} sub={t("Washed, dried, folded")} />
         <ServiceCard id="wash_iron" on={service === "wash_iron"} onPress={() => setService("wash_iron")} price={pr?.wash_iron[speed].customer ?? 0} sub={t("Washed, dried, ironed")} />
+        {pr?.iron_only ? <ServiceCard id="iron_only" on={service === "iron_only"} onPress={() => setService("iron_only")} price={pr.iron_only[speed].customer} sub={t("Your clean clothes, ironed")} /> : null}
       </View>
       <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
         {(["next_day", "express"] as const).map((s) => (
