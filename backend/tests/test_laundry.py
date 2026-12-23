@@ -1724,6 +1724,12 @@ def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
         assert row["money"]["due"] == 0 and row["money"]["paid"] == 6 * 6900
         assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == 0
         assert (await PI.track(pub["token"], req()))["pay_state"] == "paid" and not (await PI.track(pub["token"], req()))["upi_link"]
+        # a Pro who works another pincode is still listed (after the local ones) and can be assigned to a pilot lead
+        far = await make_pro(d, mobile="9700000077", name="Farida", pincode="122099")
+        cl = await AD.candidates(o["id"], ADMIN)
+        assert [c["name"] for c in cl] == ["Sunita", "Farida"] and cl[1]["other_pincode"] and not cl[0]["other_pincode"]
+        await AD.assign(o["id"], AD.AssignIn(pro_id=far["id"]), ADMIN)
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["pro_id"] == far["id"]
         # the admin assigns a Pro and the job runs as usual; the Pro weighs it at the door and it is heavier: the extra is due
         await AD.assign(o["id"], AD.AssignIn(pro_id=pro["id"]), ADMIN)
         raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})

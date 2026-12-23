@@ -135,17 +135,17 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
           {["booked", "assigned"].includes(o.status) ? (
             <View style={{ gap: space.sm }}>
               <T v="label" color={colors.muted}>{o.status === "booked" ? "ASSIGN A PRO" : "REASSIGN"}</T>
-              <T v="caption" color={colors.muted}>Approved Pros in pincode {o.pincode}</T>
+              <T v="caption" color={colors.muted}>{o.source === "pilot" ? `Approved Pros. Those in pincode ${o.pincode} come first; any Pro can be picked for a pilot lead.` : `Approved Pros in pincode ${o.pincode}`}</T>
               {cands.data?.length ? cands.data.map((c) => (
                 <Card key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, opacity: c.available ? 1 : 0.75 }}>
                   <View style={{ flex: 1 }}>
                     <T weight="bold">{c.name}</T>
-                    <T v="caption" color={colors.muted}>{c.level} · {c.points} pts{c.distance_km != null ? ` · ${c.distance_km} km away` : ""} · {kgText(c.open_grams)} open</T>
+                    <T v="caption" color={colors.muted}>{c.level} · {c.points} pts{c.distance_km != null ? ` · ${c.distance_km} km away` : ""} · {kgText(c.open_grams)} open{c.other_pincode ? ` · works pincode ${c.pincode}` : ""}</T>
                     {c.available ? <T v="caption" weight="bold" color={colors.success}>Available now</T> : <T v="caption" weight="bold" color={colors.warning}>{c.why_not}</T>}
                   </View>
                   <Button small variant={c.available ? "primary" : "secondary"} testID={`assign-${c.name}`} title="Assign" onPress={() => run(() => post(`/orders/${id}/assign`, { pro_id: c.id }), "Assigned")} />
                 </Card>
-              )) : <T color={colors.warning}>No approved Pro works pincode {o.pincode}.</T>}
+              )) : <T color={colors.warning}>{o.source === "pilot" ? "There is no approved Pro yet." : `No approved Pro works pincode ${o.pincode}.`}</T>}
             </View>
           ) : null}
           <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Amount (₹) for credit / refund" />

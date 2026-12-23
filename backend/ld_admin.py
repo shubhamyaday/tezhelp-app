@@ -168,7 +168,7 @@ async def assign(oid: str, body: AssignIn, admin: dict = Depends(admin_only)):
     if not o or not p:
         raise HTTPException(404, "Order or Pro not found")
     cfg = await get_config()
-    if p.get("pincode") != o.get("pincode"):
+    if p.get("pincode") != o.get("pincode") and o.get("source") != "pilot":  # pilot leads: admin may pick any Pro
         raise HTTPException(400, f"{p['name']} works pincode {p.get('pincode')}, but this order is in {o.get('pincode')}")
     if o["status"] == "assigned":
         o = await move(o, "booked", admin, "Reassigned", {"pro_id": None})
@@ -248,7 +248,8 @@ async def candidates(oid: str, admin: dict = Depends(admin_only)):
     free = {p["id"] for p in ranked}
     rank = {p["id"]: i for i, p in enumerate(ranked)}
     out = []
-    async for p in C._db().ld_pros.find({"status": "active", "pincode": o["pincode"]}, {"_id": 0}):
+    pilot = o.get("source") == "pilot"  # pilot leads can go to any active Pro, even outside her pincode
+    async for p in C._db().ld_pros.find({"status": "active"} if pilot else {"status": "active", "pincode": o["pincode"]}, {"_id": 0}):
         why = ""
         if p["id"] not in free:
             if not p.get("online"):
@@ -263,8 +264,9 @@ async def candidates(oid: str, admin: dict = Depends(admin_only)):
                 why = "No capacity left"
         km = D.distance_km(p, o)
         out.append({"id": p["id"], "name": p["name"], "level": p.get("level"), "points": p.get("points", 0), "open_grams": await D.open_grams(p["id"]), "available": p["id"] in free, "why_not": why,
-                    "distance_km": round(km, 1) if km is not None else None, "rank": rank.get(p["id"], 999)})
-    out.sort(key=lambda r: (not r["available"], r["rank"], r["name"]))
+                    "distance_km": round(km, 1) if km is not None else None, "rank": rank.get(p["id"], 999),
+                    "pincode": p.get("pincode"), "other_pincode": p.get("pincode") != o["pincode"]})
+    out.sort(key=lambda r: (r["other_pincode"], not r["available"], r["rank"], r["name"]))
     return out
 
 
