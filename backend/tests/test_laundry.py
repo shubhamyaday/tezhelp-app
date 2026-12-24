@@ -1724,6 +1724,11 @@ def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
         assert row["money"]["due"] == 0 and row["money"]["paid"] == 6 * 6900
         assert (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"] == 0
         assert (await PI.track(pub["token"], req()))["pay_state"] == "paid" and not (await PI.track(pub["token"], req()))["upi_link"]
+        # the dashboard sees the QR payment at once: as money received (pilot column), not yet as a sale
+        rv = await R.revenue(0, ADMIN)
+        assert rv["by_source"]["pilot"]["cash_in"] == 6 * 6900 and rv["by_source"]["app"]["cash_in"] == 0 and rv["totals"]["money_received"] == 6 * 6900
+        assert rv["pipeline"]["booked"]["pilot"]["n"] == 1 and rv["pipeline"]["active"]["pilot"]["n"] == 1 and rv["pipeline"]["delivered"]["total"]["n"] == 0
+        assert rv["pilot"]["paid_in_progress"] == 6 * 6900 and rv["pilot"]["to_collect"] == 0 and rv["pilot"]["orders"][0]["no"] == pub["no"] and rv["totals"]["sale"] == 0
         # a Pro who works another pincode is still listed (after the local ones) and can be assigned to a pilot lead
         far = await make_pro(d, mobile="9700000077", name="Farida", pincode="122099")
         cl = await AD.candidates(o["id"], ADMIN)
@@ -1752,6 +1757,9 @@ def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
         assert (await PI.track(pub["token"], req()))["status"] == "delivered"
         rev = (await R.revenue(30, ADMIN))["totals"]
         assert rev["money_received"] == 7 * 6900 and rev["billed"] == 7 * 6900
+        full = await R.revenue(30, ADMIN)
+        assert full["by_source"]["pilot"]["billed"] == 7 * 6900 and full["by_source"]["app"]["billed"] == 0 and full["by_source"]["pilot"]["cash_in"] == 7 * 6900
+        assert full["pipeline"]["delivered"]["pilot"]["n"] == 1 and full["pipeline"]["active"]["total"]["n"] == 0 and full["pilot"]["paid_in_progress"] == 0 and full["pilot"]["orders"][0]["due"] == 0
         lst = await PI.list_orders("", ADMIN)
         assert lst["orders"][0]["no"] == pub["no"] and lst["orders"][0]["pro_name"] == "Sunita"
         assert all(c["mobile"].startswith("pilot:") is False for c in await AD.customers("", ADMIN))     # pilot customers are not in the customer list

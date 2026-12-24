@@ -134,7 +134,6 @@ export function MoneyFlow({ m, title, note, testID }: { m: Money; title?: string
   );
 }
 
-const periodMoney = (t: any): Money => ({ order_value: t.order_value, discount: t.discounts, sale: t.sale, pro: t.pro_share, tezhelp: t.tezhelp_kept, gst: t.gst_billed, customer_pays: t.customers_paid });
 
 /** What TezHelp is holding or owes right now, whatever the period: customer wallets, Pros' earnings not yet paid out, GST not yet paid to the government. */
 function MoneyHeld({ d }: { d: any }) {
@@ -191,6 +190,161 @@ function DiscountSpend({ d, full }: { d: any; full?: boolean }) {
   );
 }
 
+// ---------------------------------------------------------------- shared money blocks (Overview and Revenue use the same ones, so the numbers always match)
+type BRow = { label: string; note?: string; vals: React.ReactNode[]; bold?: boolean; tone?: string; indent?: boolean };
+
+/** One figure per block: its name and a short explanation on top, then the same figure for everything, for app orders and for pilot orders side by side, each with its own tag. */
+function Breakup({ head, rows, testID }: { head: string[]; rows: BRow[]; testID?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View testID={testID}>
+      {rows.map((r, n) => (
+        <View key={n} style={{ paddingVertical: 10, borderBottomWidth: n === rows.length - 1 ? 0 : 1, borderBottomColor: colors.border, paddingLeft: r.indent ? space.md : 0, gap: 6 }}>
+          <View>
+            <T weight={r.bold ? "extrabold" : "bold"} color={r.tone}>{r.label}</T>
+            {r.note ? <T v="caption" color={colors.muted}>{r.note}</T> : null}
+          </View>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            {r.vals.map((c, i) => (
+              <View key={i} style={{ flex: 1, minWidth: 0, backgroundColor: i === 0 ? colors.surface : "transparent", borderRadius: radius.sm, paddingVertical: 4, paddingHorizontal: 8 }}>
+                <T v="caption" color={colors.muted}>{head[i]}</T>
+                {typeof c === "string" ? <T weight={r.bold ? "extrabold" : "bold"} color={r.tone} style={{ fontSize: 15 }}>{c}</T> : c}
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const SRC_HEAD = ["Total", "App", "Pilot"];
+/** One figure for all three columns, taken from the totals of everything, of app orders and of pilot orders. */
+const trio = (src: any, key: string, sign = ""): string[] => [src.total, src.app, src.pilot].map((t) => (sign && t[key] ? `${sign} ${rupees(t[key])}` : rupees(t[key])));
+const srcOf = (d: any) => ({ total: d.totals, app: d.by_source.app, pilot: d.by_source.pilot });
+
+/** Money that came in and went back out in the period, by who paid. This is cash: it counts the day the payment arrives, not the day the order is delivered. */
+function ReceivedCard({ d, full }: { d: any; full?: boolean }) {
+  const { colors } = useTheme();
+  const s = srcOf(d), t = d.totals, pl = d.pilot;
+  return (
+    <Card style={{ gap: space.md }} testID="received-card">
+      <View>
+        <T v="h3">Money received</T>
+        <T v="caption" color={colors.muted}>Counted on the day the payment arrives, whether or not the order is delivered yet. App = online payments and wallet top-ups. Pilot = UPI / QR payments you marked as received in Pilot.</T>
+      </View>
+      <Breakup head={SRC_HEAD} testID="received-table" rows={[
+        { label: "Payments received", vals: trio(s, "cash_in") },
+        { label: "Refunds paid back", note: "Pilot refunds and undone payments", vals: trio(s, "cash_back", "−"), tone: t.cash_back ? COST : undefined, indent: true },
+        { label: "Net money received", vals: trio(s, "money_received"), bold: true },
+        ...(full ? [
+          { label: "Paid out to Pros", note: "Payouts sent in this period", vals: [t.paid_to_pros ? `− ${rupees(t.paid_to_pros)}` : rupees(0), "–", "–"], tone: COST, indent: true },
+          { label: "GST paid to the government", note: "Payments you recorded in the GST card", vals: [t.gst_paid ? `− ${rupees(t.gst_paid)}` : rupees(0), "–", "–"], tone: COST, indent: true },
+          { label: "Change in the bank balance", note: "Received, less refunds, Pro payouts and GST paid", vals: [rupees(t.money_received - t.paid_to_pros - t.gst_paid), "–", "–"], bold: true },
+        ] : []),
+      ]} />
+      <View>
+        <T weight="bold">Pilot orders: what is still open</T>
+        <Line label="Still to collect from customers" value={rupees(pl.to_collect)} tone={pl.to_collect ? colors.warning : undefined} note={`${pl.to_collect_orders} ${pl.to_collect_orders === 1 ? "order" : "orders"} not fully paid (all dates)`} />
+        <Line label="Received on orders still in progress" value={rupees(pl.paid_in_progress)} note={`${pl.paid_in_progress_orders} ${pl.paid_in_progress_orders === 1 ? "order" : "orders"}. Becomes a sale when delivered`} />
+        <Line label="Received but to give back" value={rupees(pl.to_refund)} tone={pl.to_refund ? colors.error : undefined} note="Cancelled or overpaid orders, refund not recorded yet" />
+      </View>
+    </Card>
+  );
+}
+
+const stageCell = (b: any) => <View><T weight="bold" style={{ fontSize: 15 }}>{b.n} {b.n === 1 ? "order" : "orders"}</T><T v="caption" color="#8A8A8A">{rupees(b.customer_pays)}</T></View>;
+
+/** Orders by stage, split into app and pilot. Customer pays = sale amount + GST. */
+function StagesCard({ d }: { d: any }) {
+  const { colors } = useTheme();
+  const p = d.pipeline;
+  const row = (label: string, note: string, k: string, tone?: string): BRow => ({ label, note, tone, vals: [stageCell(p[k].total), stageCell(p[k].app), stageCell(p[k].pilot)] });
+  return (
+    <Card style={{ gap: space.md }} testID="stages-card">
+      <View><T v="h3">Orders by stage</T><T v="caption" color={colors.muted}>Number of orders, and under it what the customers pay for them (sale amount + GST).</T></View>
+      <Breakup head={SRC_HEAD} testID="stages-table" rows={[
+        row("Booked in this period", "Orders placed, cancelled ones left out", "booked"),
+        row("Delivered in this period", "These are the sales counted below", "delivered", colors.success),
+        row("In progress right now", "Booked, not delivered yet, whatever the date", "active", colors.brandPrimary),
+        row("Cancelled in this period", "Value shown is what they would have been", "cancelled", colors.error),
+      ]} />
+    </Card>
+  );
+}
+
+/** What delivered orders earned and how it splits: order value, discount, sale amount, Pro share, TezHelp share, GST, then what is taken off to reach net revenue. */
+function EarnedCard({ d, full }: { d: any; full?: boolean }) {
+  const { colors } = useTheme();
+  const s = srcOf(d), t = d.totals;
+  const none = (v: number) => (v ? COST : undefined);
+  return (
+    <Card style={{ gap: space.md }} testID="earned-card">
+      <View>
+        <T v="h3">Sales and where the money goes</T>
+        <T v="caption" color={colors.muted}>Delivered orders only: an order becomes a sale on the day it is delivered. Order value − discount = sale amount, which is split between the Pro and TezHelp. GST is added on top and belongs to the government.</T>
+      </View>
+      <Breakup head={SRC_HEAD} testID="earned-table" rows={[
+        { label: "Orders delivered", vals: [d.pipeline.delivered.total.n, d.pipeline.delivered.app.n, d.pipeline.delivered.pilot.n].map(String) },
+        { label: "Order value", note: "Price of the laundry + Trust & Safety Fee (+ cancellation fees)", vals: trio(s, "order_value") },
+        { label: "Discount", note: "TezHelp's cost", vals: trio(s, "discounts", "−"), indent: true, tone: none(t.discounts) },
+        { label: "Sale amount", vals: trio(s, "sale"), bold: true },
+        { label: "Pro share", note: "The Pro's declared % of the price", vals: trio(s, "pro_share"), indent: true, tone: colors.success },
+        { label: "TezHelp share", note: "Commission + Trust & Safety Fees − discounts", vals: trio(s, "tezhelp_kept"), indent: true, tone: colors.brandPrimary },
+        { label: "GST on top", note: "The government's money, not TezHelp's", vals: trio(s, "gst_billed", "+"), tone: COST },
+        { label: "Customers paid", note: "Sale amount + GST", vals: trio(s, "customers_paid"), bold: true },
+        { label: "TezHelp share (from above)", vals: trio(s, "tezhelp_kept"), tone: colors.brandPrimary },
+        { label: "Credits given", note: "Late, referral, goodwill", vals: trio(s, "credits_given", "−"), indent: true, tone: none(t.credits_given) },
+        { label: "Refunds", vals: trio(s, "refunds", "−"), indent: true, tone: none(t.refunds) },
+        { label: "Claims paid", vals: trio(s, "claims", "−"), indent: true, tone: none(t.claims) },
+        { label: "TezHelp net revenue", note: t.billed ? `${t.net_margin}% of the price of the laundry, after credits, refunds and claims` : undefined, vals: trio(s, "tezhelp_net"), bold: true, tone: t.tezhelp_net < 0 ? colors.error : colors.brandPrimary },
+      ]} />
+      {full ? <T v="caption" color={colors.muted}>Pros also received {rupees(t.tips)} in tips in this period. Tips go straight to the Pro and are not part of any figure above.</T> : null}
+    </Card>
+  );
+}
+
+const PILOT_STATUS: Record<string, string> = { booked: "Booked", assigned: "Assigned", picked_up: "Picked up", washing: "Washing", ready: "Ready", out_for_delivery: "Out for delivery", delivered: "Delivered", closed: "Closed", claim_open: "Claim open", cancelled: "Cancelled" };
+
+/** Pilot orders one by one, with what each customer owes, has paid and still has to pay. */
+function PilotOrders({ pilot }: { pilot: any }) {
+  const { colors } = useTheme();
+  const rows: any[] = pilot.orders;
+  const tot = rows.reduce((a, o) => ({ total: a.total + o.total, paid: a.paid + o.paid, due: a.due + o.due }), { total: 0, paid: 0, due: 0 });
+  return (
+    <Card style={{ gap: space.md }} testID="pilot-orders-card">
+      <View><T v="h3">Pilot orders in this period</T><T v="caption" color={colors.muted}>Orders booked or delivered in this period. Customer total is the final bill once weighed, the estimate before that.</T></View>
+      {rows.length ? (
+        <>
+          <View>
+            {rows.map((o) => (
+              <View key={o.id} testID={`pilot-row-${o.no}`} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 2 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
+                  <T weight="bold" style={{ flex: 1 }}>{o.no} · {o.name || "Customer"}</T>
+                  <T weight="bold">{rupees(o.total)}</T>
+                </View>
+                <T v="caption" color={colors.muted}>{PILOT_STATUS[o.status] || o.status} · {o.channel === "whatsapp" ? "WhatsApp" : "Order link"}{o.partner_code ? ` · code ${o.partner_code}` : ""} · {o.at ? istTime(o.at) : ""}</T>
+                <T v="caption" color={o.due ? colors.warning : colors.success} weight="bold">Received {rupees(o.paid)}{o.due ? ` · still to collect ${rupees(o.due)}` : " · fully paid"}{o.refund_due ? ` · give back ${rupees(o.refund_due)}` : ""}</T>
+              </View>
+            ))}
+          </View>
+          <Line label="All these orders" value={rupees(tot.total)} bold note={`Received ${rupees(tot.paid)} · still to collect ${rupees(tot.due)}`} />
+        </>
+      ) : <T color={colors.muted}>No pilot orders in this period.</T>}
+    </Card>
+  );
+}
+
+const HowToRead = () => {
+  const { colors } = useTheme();
+  return (
+    <Card tone="sage" style={{ gap: 4 }} testID="how-to-read">
+      <T weight="bold">How to read this page</T>
+      <T v="caption" color={colors.muted}>Money received is counted the day a payment arrives. A sale is counted the day the order is delivered, so a pilot order paid on the QR shows under Money received at once and under Sales once it is delivered. Every table has three columns: Total, App (customers who book in the app) and Pilot (WhatsApp and order-link orders).</T>
+    </Card>
+  );
+};
+
 // ---------------------------------------------------------------- overview
 /** The things that need someone today. One green line when there is nothing. */
 function Attention({ k }: { k: any }) {
@@ -212,40 +366,50 @@ export function OverviewSection({ tick }: { tick: number }) {
   const an = usePoll<any>(`/laundry/admin/analytics?days=${days}`, [tick, days], 30);
   const live = usePoll<any>("/laundry/admin/overview", [tick], 15);
   if (!rev.data || !an.data) return rev.error || an.error ? <ErrorView message={(rev.error || an.error) as string} onRetry={() => { rev.reload(); an.reload(); }} /> : <Loading />;
-  const t = rev.data.totals, p = rev.data.previous, a = an.data, ds = rev.data.discount_spend;
+  const d = rev.data, t = d.totals, p = d.previous, a = an.data, ds = d.discount_spend, s = srcOf(d);
   return (
     <View style={{ gap: space.lg }}>
       <Periods days={days} set={setDays} />
       {live.data?.kpis ? <Attention k={live.data.kpis} /> : null}
+      <HowToRead />
 
-      <T v="h2">How the business is doing</T>
+      <T v="h2">1. Money received</T>
       <Grid>
-        <Kpi testID="ov-orders" label="Orders delivered" value={String(a.orders.delivered)} sub={`${a.orders.created} booked · ${a.orders.cancelled} cancelled`} delta={p ? <Delta cur={t.orders} prev={p.orders} /> : null} />
-        <Kpi testID="ov-sale" label="Sale amount" value={rupees(t.sale)} sub={`Average ${rupees(t.avg_order)} an order`} delta={<Delta cur={t.sale} prev={p?.sale} />} />
-        <Kpi testID="ov-net" label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of sales, after refunds and claims`} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} />
+        <Kpi testID="ov-received" label="Money received" value={rupees(t.money_received)} tone={colors.brandPrimary} sub={`Pilot ${rupees(s.pilot.money_received)} · App ${rupees(s.app.money_received)}`} delta={<Delta cur={t.money_received} prev={p?.money_received} />} />
+        <Kpi label="Pilot still to collect" value={rupees(d.pilot.to_collect)} tone={d.pilot.to_collect ? colors.warning : undefined} sub={`${d.pilot.to_collect_orders} ${d.pilot.to_collect_orders === 1 ? "order" : "orders"} not fully paid`} />
+      </Grid>
+      <ReceivedCard d={d} />
+
+      <T v="h2">2. Orders</T>
+      <StagesCard d={d} />
+
+      <T v="h2">3. Sales and revenue</T>
+      <Grid>
+        <Kpi testID="ov-sale" label="Sale amount" value={rupees(t.sale)} sub={`${t.orders} delivered · average ${rupees(t.avg_order)}`} delta={<Delta cur={t.sale} prev={p?.sale} />} />
+        <Kpi testID="ov-net" label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of the price, after credits, refunds and claims`} delta={<Delta cur={t.tezhelp_net} prev={p?.tezhelp_net} />} />
         <Kpi testID="ov-pro" label="Pros earned" value={rupees(t.pro_share)} tone={colors.success} sub={`plus ${rupees(t.tips)} in tips`} delta={<Delta cur={t.pro_share} prev={p?.pro_share} />} />
       </Grid>
-      <MoneyFlow m={periodMoney(t)} title="Where the money goes" testID="ov-flow" />
+      <EarnedCard d={d} />
+      <Card style={{ gap: space.md }}>
+        <T v="h3">Sale amount by day</T>
+        <Bars rows={d.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
+      </Card>
 
-      <T v="h2">Money held and spent</T>
+      <T v="h2">4. Money held for others, right now</T>
       <Grid>
-        <Kpi testID="ov-wallet" label="In customer wallets" value={rupees(rev.data.wallet_balances)} tone={COST} sub={`${rev.data.wallet_customers} ${rev.data.wallet_customers === 1 ? "customer" : "customers"}`} />
-        <Kpi label="Owed to Pros" value={rupees(rev.data.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
-        <Kpi testID="ov-gst" label="GST still to pay" value={rupees(rev.data.gst.to_pay)} tone={rev.data.gst.to_pay ? COST : undefined} sub="Collected, not yet paid" />
+        <Kpi testID="ov-wallet" label="In customer wallets" value={rupees(d.wallet_balances)} tone={COST} sub={`${d.wallet_customers} ${d.wallet_customers === 1 ? "customer" : "customers"}`} />
+        <Kpi label="Owed to Pros" value={rupees(d.owed_to_pros)} tone={COST} sub="Earned, not yet paid out" />
+        <Kpi testID="ov-gst" label="GST still to pay" value={rupees(d.gst.to_pay)} tone={d.gst.to_pay ? COST : undefined} sub="Collected, not yet paid" />
         <Kpi testID="ov-discounts" label="Discount spend" value={rupees(ds.total)} tone={ds.total ? COST : undefined} sub={`${pct(ds.total_pct_of_sales)} of sales · ${rupees(ds.committed)} promised`} />
       </Grid>
 
-      <T v="h2">Service health</T>
+      <T v="h2">5. Service health</T>
       <Grid>
         <Kpi label="On time" value={a.quality.on_time_rate == null ? "n/a" : `${a.quality.on_time_rate}%`} tone={a.quality.on_time_rate != null && a.quality.on_time_rate < 85 ? colors.error : undefined} sub={`${a.quality.late} late`} />
         <Kpi label="Average rating" value={a.quality.avg_rating == null ? "n/a" : `${a.quality.avg_rating} ★`} sub={`${a.quality.ratings} ${a.quality.ratings === 1 ? "rating" : "ratings"}`} />
-        <Kpi label="Cancelled" value={`${a.orders.cancel_rate}%`} tone={a.orders.cancel_rate >= 15 ? colors.error : undefined} sub={`${a.orders.cancelled} orders`} />
+        <Kpi label="Cancelled" value={`${a.orders.cancel_rate}%`} tone={a.orders.cancel_rate >= 15 ? colors.error : undefined} sub={`${a.orders.cancelled} of ${a.orders.created} booked`} />
         <Kpi label="Customers ordering" value={String(a.customers.ordering)} sub={`${a.customers.new_buyers} new · ${a.customers.repeat} repeat`} />
       </Grid>
-      <Card style={{ gap: space.md }}>
-        <T v="h3">Sale amount by day</T>
-        <Bars rows={rev.data.by_day} parts={[{ key: "pro_share", color: colors.success, label: "Pros' share" }, { key: "tezhelp", color: colors.brandPrimary, label: "TezHelp's share" }]} />
-      </Card>
     </View>
   );
 }
@@ -307,27 +471,26 @@ export function RevenueSection({ tick }: { tick: number }) {
   const [days, setDays] = useState(30);
   const { data, error, reload } = usePoll<any>(`/laundry/admin/revenue?days=${days}`, [tick, days], 30);
   if (!data) return error ? <ErrorView message={error} onRetry={reload} /> : <Loading />;
-  const t = data.totals;
+  const t = data.totals, s = srcOf(data);
   return (
     <View style={{ gap: space.lg }}>
       <Periods days={days} set={setDays} />
+      <HowToRead />
       <Grid>
+        <Kpi label="Money received" value={rupees(t.money_received)} tone={colors.brandPrimary} sub={`Pilot ${rupees(s.pilot.money_received)} · App ${rupees(s.app.money_received)}`} delta={<Delta cur={t.money_received} prev={data.previous?.money_received} />} testID="rev-received" />
         <Kpi label="Sale amount" value={rupees(t.sale)} sub={`${t.orders} delivered ${t.orders === 1 ? "order" : "orders"}`} delta={<Delta cur={t.sale} prev={data.previous?.sale} />} testID="rev-sale" />
-        <Kpi label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of sales`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
+        <Kpi label="TezHelp net revenue" value={rupees(t.tezhelp_net)} tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} sub={`${t.net_margin}% of the price`} delta={<Delta cur={t.tezhelp_net} prev={data.previous?.tezhelp_net} />} testID="rev-net" />
         <Kpi label="Pros' share" value={rupees(t.pro_share)} tone={colors.success} sub={`plus ${rupees(t.tips)} tips`} testID="rev-pro" />
-        <Kpi label="In customer wallets" value={rupees(data.wallet_balances)} tone={COST} sub={`${data.wallet_customers} ${data.wallet_customers === 1 ? "customer" : "customers"} · right now`} testID="rev-wallet" />
       </Grid>
 
-      <MoneyFlow m={periodMoney(t)} title="Where the money goes" note={`All ${t.orders} delivered ${t.orders === 1 ? "order" : "orders"} in this period, added together`} testID="rev-flow" />
-
-      <Card style={{ gap: 0 }} testID="rev-net-card">
-        <T v="h3" style={{ marginBottom: 6 }}>From TezHelp's share to net revenue</T>
-        <Line label="TezHelp share of the sale" value={rupees(t.tezhelp_kept)} bold tone={colors.brandPrimary} note={`Commission ${rupees(t.tezhelp_commission)} + Trust & Safety Fees ${rupees(t.trust_fees)} − discounts ${rupees(t.discounts)}`} />
-        <Line indent label="Credits given (late, referral, goodwill)" value={`− ${rupees(t.credits_given)}`} tone={COST} />
-        <Line indent label="Refunds" value={`− ${rupees(t.refunds)}`} tone={COST} />
-        <Line indent label="Claims paid" value={`− ${rupees(t.claims)}`} tone={COST} />
-        <Line label="TezHelp net revenue" value={rupees(t.tezhelp_net)} bold tone={t.tezhelp_net < 0 ? colors.error : colors.brandPrimary} />
-      </Card>
+      <T v="h2">Money received</T>
+      <ReceivedCard d={data} full />
+      <T v="h2">Orders by stage</T>
+      <StagesCard d={data} />
+      <T v="h2">Sales and revenue</T>
+      <EarnedCard d={data} full />
+      <T v="h2">Pilot orders</T>
+      <PilotOrders pilot={data.pilot} />
 
       <MoneyHeld d={data} />
       <DiscountSpend d={data.discount_spend} full />
@@ -346,10 +509,11 @@ export function RevenueSection({ tick }: { tick: number }) {
       <T color={colors.muted}>Each delivered order: order value − discount = sale amount, split into TezHelp and Pro, GST on top.</T>
       {data.orders.length ? data.orders.map((o: any) => (
         <Card key={o.id} testID={`rev-order-${o.no}`} style={{ gap: 2 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}</T><T weight="bold">{rupees(o.customer_pays)}</T></View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}{o.source === "pilot" ? " · Pilot" : ""}</T><T weight="bold">{rupees(o.customer_pays)}</T></View>
           <T v="caption" color={colors.muted}>{(SERVICE as any)[o.service] || o.service} · {(SPEED as any)[o.speed] || o.speed} · {o.at ? istTime(o.at) : ""}</T>
           <T>{rupees(o.order_value)}{o.discount ? ` − ${rupees(o.discount)}` : ""} = <T weight="bold">{rupees(o.sale)}</T> sale</T>
           <T v="caption" color={colors.muted}>TezHelp {rupees(o.tezhelp)} · Pro {rupees(o.pro)} · GST {rupees(o.gst)}</T>
+          {o.source === "pilot" ? <T v="caption" weight="bold" color={o.due ? colors.warning : colors.success}>Received {rupees(o.paid)}{o.due ? ` · still to collect ${rupees(o.due)}` : " · fully paid"}</T> : null}
         </Card>
       )) : <Empty icon="package" title="No delivered orders in this period" />}
 

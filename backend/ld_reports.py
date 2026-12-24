@@ -57,18 +57,30 @@ def order_money(o: dict) -> dict:
     return {"order_value": value, "discount": disc, "sale": sale, "pro": pro, "tezhelp": sale - pro, "gst": int(q.get("gst", 0)), "customer_pays": sale + int(q.get("gst", 0)), "final": bool(o.get("final")), "cancelled": False}
 
 
-async def revenue_totals(start, end) -> dict:
-    """Money for one period from the ledger: what was billed, who got what, and what TezHelp spent on offers."""
+async def pilot_ids(db) -> set:
+    return {o["id"] async for o in db.ld_orders.find({"source": "pilot"}, {"_id": 0, "id": 1})}
+
+
+async def revenue_totals(start, end, only: Optional[str] = None, pilots: Optional[set] = None) -> dict:
+    """Money for one period from the ledger: what was billed, who got what, and what TezHelp spent on offers.
+    `only` = "app" or "pilot" keeps just that kind of order (a ledger row belongs to an order through its ref); GST paid and Pro payouts belong to neither, so they show only in the total."""
     db = C._db()
+    pilots = pilots if pilots is not None else (await pilot_ids(db) if only else set())
     q: dict = {}
     if start is not None:
         q["at"] = {"$gte": iso(start), "$lt": iso(end)}
     billed = pro = disc = 0
     credits = refunds = claims = tips = 0
     cash = gst = fees = gst_billed = gst_paid = cancel_fees = 0
+    cash_in = cash_back = paid_pros = 0
     orders = set()
     async for e in db.ld_ledger.find(q, {"_id": 0}):
         k, a, d, c = e["kind"], e["account"], e["debit"], e["credit"]
+        if only and (k in ("gst_payment", "payout") or ((e["ref"] in pilots) != (only == "pilot"))):
+            continue
+        if k == "payout" and a == "gateway":
+            paid_pros += c
+            continue
         if a == "gst_payable":
             if k == "gst_payment":
                 gst_paid += d - c                                   # GST handed over to the government
@@ -97,22 +109,85 @@ async def revenue_totals(start, end) -> dict:
             tips += c
         elif k in ("topup", "pilot_payment", "pilot_refund_undo") and a == "gateway":
             cash += d
+            cash_in += d
         elif k in ("pilot_refund", "pilot_payment_undo") and a == "gateway":
             cash -= c
+            cash_back += c
     commission = billed - pro
     net = commission + fees + cancel_fees - disc - credits - refunds - claims
     kept = commission + fees + cancel_fees - disc                                  # what TezHelp keeps of what customers paid, before late credits, refunds and claims
     return {"order_value": billed + fees + cancel_fees, "sale": billed + fees + cancel_fees - disc, "cancel_fees": cancel_fees, "customers_paid": billed + fees + cancel_fees - disc + gst_billed, "gst_billed": gst_billed, "tezhelp_kept": kept, "gst_paid": gst_paid, "orders": len(orders), "billed": billed, "pro_share": pro, "tezhelp_commission": commission, "discounts": disc, "credits_given": credits, "refunds": refunds,
-            "claims": claims, "tezhelp_net": net, "money_received": cash, "gst_collected": gst, "trust_fees": fees, "tips": tips,
+            "claims": claims, "tezhelp_net": net, "money_received": cash, "cash_in": cash_in, "cash_back": cash_back, "paid_to_pros": paid_pros, "gst_collected": gst, "trust_fees": fees, "tips": tips,
             "take_rate": round(commission * 100 / billed, 1) if billed else 0, "net_margin": round(net * 100 / billed, 1) if billed else 0,
             "avg_order": round(billed / len(orders)) if orders else 0}
+
+
+def _bucket() -> dict:
+    return {"n": 0, "sale": 0, "gst": 0, "customer_pays": 0}
+
+
+def _add(b: dict, m: dict):
+    b["n"] += 1
+    b["sale"] += m["sale"]
+    b["gst"] += m["gst"]
+    b["customer_pays"] += m["customer_pays"]
+
+
+async def pipeline(db, start, end) -> dict:
+    """Orders by stage, split into app and pilot: booked in the period, delivered in the period, in progress right now, cancelled in the period.
+    Money is the order's own sale amount and what the customer pays (final bill once weighed, the estimate before that)."""
+    out = {k: {s: _bucket() for s in ("app", "pilot", "total")} for k in ("booked", "delivered", "active", "cancelled")}
+    async for o in db.ld_orders.find({}, {"_id": 0}):
+        src = "pilot" if o.get("source") == "pilot" else "app"
+        st = o["status"]
+        if st == "cancelled":
+            if _in(o.get("created_at"), start, end):
+                m = order_money({**o, "status": "booked"})                            # what it would have been worth
+                for k in (src, "total"):
+                    _add(out["cancelled"][k], m)
+            continue
+        m = order_money(o)
+        if _in(o.get("created_at"), start, end):
+            for k in (src, "total"):
+                _add(out["booked"][k], m)
+        if st in DONE and _in(o.get("delivered_at"), start, end):
+            for k in (src, "total"):
+                _add(out["delivered"][k], m)
+        if st in ACTIVE_STATUSES:
+            for k in (src, "total"):
+                _add(out["active"][k], m)
+    return out
+
+
+async def pilot_money(db, start, end) -> dict:
+    """The pilot orders' own money, so the admin can see what has been collected on the QR and what is still to collect."""
+    rows = []
+    due = due_n = advance = advance_n = back = 0
+    async for o in db.ld_orders.find({"source": "pilot"}, {"_id": 0}).sort("created_at", -1):
+        st = o["status"]
+        target = 0 if st == "cancelled" else int((o.get("final") or o.get("quote") or {}).get("payable", 0))
+        paid = int(o.get("paid", 0))
+        owe = max(0, target - paid)
+        if st != "cancelled" and owe:
+            due += owe
+            due_n += 1
+        back += max(0, paid - target)                                                  # received but not owed any more (cancelled or overpaid): to be given back
+        if st in ACTIVE_STATUSES and paid:
+            advance += paid
+            advance_n += 1
+        if len(rows) < 60 and (_in(o.get("created_at"), start, end) or _in(o.get("delivered_at"), start, end)):
+            rows.append({"id": o["id"], "no": o["no"], "name": o.get("customer_name", ""), "status": st, "channel": o.get("channel", ""), "partner_code": o.get("partner_code", ""),
+                         "at": o.get("created_at"), "total": target, "paid": paid, "due": owe, "refund_due": max(0, paid - target) if st != "cancelled" else paid})
+    return {"to_collect": due, "to_collect_orders": due_n, "to_refund": back, "paid_in_progress": advance, "paid_in_progress_orders": advance_n, "orders": rows}
 
 
 @reports_router.get("/revenue")
 async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
     db = C._db()
     start, end = window(days)
+    pilots = await pilot_ids(db)
     totals = await revenue_totals(start, end)
+    by_source = {"app": await revenue_totals(start, end, "app", pilots), "pilot": await revenue_totals(start, end, "pilot", pilots)}
     q: dict = {"kind": "delivery", "account": "revenue"}
     if start is not None:
         q["at"] = {"$gte": iso(start), "$lt": iso(end)}
@@ -168,12 +243,13 @@ async def revenue(days: int = 30, admin: dict = Depends(admin_only)):
     for oid in sorted(ids, key=lambda i: orders.get(i, {}).get("delivered_at") or "", reverse=True)[:60]:
         o = orders.get(oid)
         if o:
-            recent.append({"id": oid, "no": o.get("no"), "service": o.get("service"), "speed": o.get("speed"), "at": o.get("delivered_at") or o.get("created_at"), **order_money(o)})
+            recent.append({"id": oid, "no": o.get("no"), "service": o.get("service"), "speed": o.get("speed"), "at": o.get("delivered_at") or o.get("created_at"), "source": "pilot" if o.get("source") == "pilot" else "app",
+                           "paid": int(o.get("paid", 0)), "due": int(o.get("balance_due", 0)), **order_money(o)})
     prev = None
     if days > 0:
         ps, pe = window(days, 1)
         prev = await revenue_totals(ps, pe)
-    return {"days": days, "totals": totals, "previous": prev, "owed_to_pros": owed, "wallet_balances": wallets, "wallet_customers": wallet_customers, "orders": recent,
+    return {"days": days, "totals": totals, "by_source": by_source, "pipeline": await pipeline(db, start, end), "pilot": await pilot_money(db, start, end), "previous": prev, "owed_to_pros": owed, "wallet_balances": wallets, "wallet_customers": wallet_customers, "orders": recent,
             "by_day": series,
             "by_service": sorted((fin(k, v) for k, v in by_svc.items()), key=lambda r: -r["billed"]),
             "by_pincode": sorted((fin(k, v) for k, v in by_pin.items()), key=lambda r: -r["billed"])[:30],
@@ -286,7 +362,7 @@ async def analytics(days: int = 30, admin: dict = Depends(admin_only)):
     for c, o in firsts.items():
         if _in(o["created_at"], start, end):
             first_order_in_range.add(c)
-    new_signups = await db.users.count_documents({"role": "customer", **({"created_at": {"$gte": iso(start), "$lt": iso(end)}} if start is not None else {})})
+    new_signups = await db.users.count_documents({"role": "customer", "status": {"$ne": "guest"}, **({"created_at": {"$gte": iso(start), "$lt": iso(end)}} if start is not None else {})})
     # mix
     mix: dict = defaultdict(lambda: {"orders": 0, "grams": 0})
     for o in created:
@@ -327,7 +403,7 @@ async def analytics(days: int = 30, admin: dict = Depends(admin_only)):
     active = [p for p in pros if p["status"] == "active"]
     return {
         "days": days,
-        "orders": {"created": len(created), "delivered": n_del, "cancelled": len(cancelled), "cancel_rate": round(len(cancelled) * 100 / len(created), 1) if created else 0,
+        "orders": {"created": len(created), "delivered": n_del, "pilot_created": sum(1 for o in created if o.get("source") == "pilot"), "pilot_delivered": sum(1 for o in delivered if o.get("source") == "pilot"), "cancelled": len(cancelled), "cancel_rate": round(len(cancelled) * 100 / len(created), 1) if created else 0,
                    "open_now": sum(1 for o in orders if o["status"] in ACTIVE_STATUSES)},
         "quality": {"on_time_rate": round((n_del - len(late)) * 100 / n_del, 1) if n_del else None, "late": len(late), "avg_rating": round(sum(rated) / len(rated), 2) if rated else None,
                     "ratings": len(rated), "low_ratings": sum(1 for r in rated if r <= 3), "claims": claims, "claims_per_100": round(claims * 100 / n_del, 1) if n_del else 0,

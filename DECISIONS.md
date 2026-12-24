@@ -173,3 +173,9 @@ The public `/order` form sends `begin_checkout` (once, on the first thing typed)
 
 ## Iron only service
 Service `iron_only` ("Iron only"): Rs 49/kg next-day, Rs 89/kg express, 5 kg minimum on both, same Trust & Safety Fee and GST rules. TezHelp's share is set to 40% next-day and 50% express, copied from Wash + Iron; change it in Admin > Prices. Pros need the ironing unlock, as for Wash + Iron. Not part of the ambassador program. The Pro job steps are the same as other services (including wash and dry).
+
+## Overview and Revenue: money received, orders by stage, App vs Pilot
+- Sales are still counted when an order is delivered (that is when the ledger posts revenue). Pilot payments marked as received were in the ledger as cash but no screen showed them, so a paid pilot order looked like ₹0 until delivery.
+- Both screens now share three blocks: **Money received** (cash by the day it arrives: app payments and wallet top-ups, pilot QR payments, refunds paid back), **Orders by stage** (booked, delivered, in progress, cancelled) and **Sales and where the money goes** (order value to net revenue). Each figure is shown for Total, App and Pilot.
+- `ld_reports.revenue_totals(start, end, only=None)` takes `only="app"|"pilot"`; a ledger row belongs to pilot when its `ref` is a pilot order id. GST paid and Pro payouts belong to neither, so they appear in the total only.
+- `/admin/revenue` now also returns `by_source`, `pipeline` and `pilot` (to collect, received on orders in progress, to give back, order list). Guests are no longer counted as sign-ups in analytics.
