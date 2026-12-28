@@ -3,7 +3,7 @@ import { Image, Linking, Platform, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { BACKEND_URL } from "@/src/api";
-import { SERVICE, SPEED, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { SERVICE, SPEED, isPiece, qtyText, rupees, usePoll } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, ErrorView, Loading, T } from "@/src/ui";
 
@@ -30,13 +30,13 @@ export default function Track() {
             </View>
           ))}
           {o.pro_name ? <T v="caption" color={colors.muted}>Your Laundry Pro is {o.pro_name}.</T> : null}
-          {o.deliver_by ? <T v="caption" color={colors.muted}>Delivery by {new Date(o.deliver_by).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</T> : null}
+          {o.speed === "tez" && !o.weighed_grams ? <T v="caption" color={colors.muted}>Back within 120 minutes of pickup.</T> : o.deliver_by ? <T v="caption" color={colors.muted}>Delivery by {new Date(o.deliver_by).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</T> : null}
         </Card>
       )}
       {o.delivery_code ? <Card tone="brand" style={{ gap: 2 }} testID="track-code"><T color="#fff">Your delivery code</T><T weight="extrabold" color="#fff" style={{ fontSize: 34 }}>{o.delivery_code}</T><T color="#fff" v="caption">Tell this to your Laundry Pro when the clothes arrive.</T></Card> : null}
       <Card style={{ gap: space.sm }} testID="track-pay">
         <T v="h3">Payment</T>
-        {o.weighed_grams ? <T color={colors.muted}>We weighed {kgText(o.weighed_grams)}{o.billed_grams && o.billed_grams !== o.weighed_grams ? ` and billed ${kgText(o.billed_grams)} (the minimum)` : ""}.</T> : <T color={colors.muted}>Estimate for about {kgText(o.est_grams)}. The final bill follows the weight measured at your door.</T>}
+        {o.weighed_grams ? <T color={colors.muted}>We {isPiece(o.service) ? "counted" : "weighed"} {qtyText(o.service, o.weighed_grams)}{o.billed_grams && o.billed_grams !== o.weighed_grams ? ` and billed ${qtyText(o.service, o.billed_grams)}${isPiece(o.service) ? " (the minimum)" : ""}` : ""}.</T> : <T color={colors.muted}>Estimate for about {qtyText(o.service, o.est_grams)}. The final bill follows {isPiece(o.service) ? "the count at your door" : "the weight measured at your door"}.</T>}
         <T>Total {rupees(m.target)} · Received {rupees(m.paid)}</T>
         {o.pay_state === "pending" ? (
           <View style={{ gap: space.sm, alignItems: "center" }}>

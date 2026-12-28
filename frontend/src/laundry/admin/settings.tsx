@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { api } from "@/src/api";
-import { SERVICE, SPEED, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { PIECE_GRAMS, SERVICE, SPEED, isPiece, speedsOf, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
@@ -42,25 +42,25 @@ function MinWeightCard({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
   const [kg, setKg] = useState<Record<string, string>>(() => {
     const o: Record<string, string> = {};
-    for (const sv of ["wash_fold", "wash_iron", "iron_only"]) for (const sp of ["next_day", "express"]) o[`${sv}.${sp}`] = String((cfg.min_order_grams?.[sv]?.[sp] ?? 5000) / 1000);
+    for (const sv of ["wash_fold", "wash_iron", "iron_piece"]) for (const sp of speedsOf(sv)) o[`${sv}.${sp}`] = String((cfg.min_order_grams?.[sv]?.[sp] ?? 5000) / (isPiece(sv) ? PIECE_GRAMS : 1000));
     return o;
   });
   const body = () => {
-    const f: any = { wash_fold: {}, wash_iron: {}, iron_only: {} };
-    for (const k of Object.keys(kg)) { const [sv, sp] = k.split("."); f[sv][sp] = Math.round(Number(kg[k] || 0) * 1000); }
+    const f: any = { wash_fold: {}, wash_iron: {}, iron_piece: {} };
+    for (const k of Object.keys(kg)) { const [sv, sp] = k.split("."); f[sv][sp] = isPiece(sv) ? Math.round(Number(kg[k] || 0)) * PIECE_GRAMS : Math.round(Number(kg[k] || 0) * 1000); }
     return { min_order_grams: f };
   };
   return (
     <Card style={{ gap: space.md }} testID="min-weight-card">
-      <T v="h3">Minimum order weight</T>
-      <T color={colors.muted}>Pickup and delivery are free on every order. Customers cannot book below the weight set here for each service and speed, and the booking screen starts at it. A load that weighs less when the Pro weighs it is billed at this weight.</T>
+      <T v="h3">Minimum order</T>
+      <T color={colors.muted}>Pickup and delivery are free on every order. Customers cannot book below the weight set here for each service and speed, and the booking screen starts at it. A load that weighs less when the Pro weighs it is billed at this weight. Ironing is counted in pieces.</T>
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
         {Object.keys(kg).map((k) => {
           const [sv, sp] = k.split(".");
-          return <Field key={k} id={`min-kg-${sv}-${sp}`} label={`${(SERVICE as any)[sv]} · ${(SPEED as any)[sp]}`} unit="minimum kg" value={kg[k]} set={(v) => setKg({ ...kg, [k]: v })} wide />;
+          return <Field key={k} id={`min-kg-${sv}-${sp}`} label={`${(SERVICE as any)[sv]} · ${(SPEED as any)[sp]}`} unit={isPiece(sv) ? "minimum pieces" : "minimum kg"} value={kg[k]} set={(v) => setKg({ ...kg, [k]: v })} wide />;
         })}
       </View>
-      <Button testID="min-save" title="Save minimum weights" onPress={async () => { if (await save(body(), "Minimum weights saved")) reload(); }} />
+      <Button testID="min-save" title="Save minimums" onPress={async () => { if (await save(body(), "Minimums saved")) reload(); }} />
     </Card>
   );
 }

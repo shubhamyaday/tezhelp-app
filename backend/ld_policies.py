@@ -26,9 +26,9 @@ policy_router = APIRouter(prefix="/api/laundry/policies")
 admin_policy_router = APIRouter(prefix="/api/laundry/admin/policies")
 
 COMPANY = "TezHelp Hospitality"
-CORE = {"terms": ("Terms of Service", "2026-12-11"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-12")}
+CORE = {"terms": ("Terms of Service", "2026-12-28"), "privacy": ("Privacy Policy", "2026-12-11"), "refund": ("Refund Policy", "2026-12-28")}
 LETTER = {"terms": "T", "privacy": "P", "refund": "R"}
-DEFAULT_REV = 12          # bump when the built-in text changes; pages the admin has never edited are brought up to date
+DEFAULT_REV = 13          # bump when the built-in text changes; pages the admin has never edited are brought up to date
 MAX_BODY = 60000
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 
@@ -102,11 +102,16 @@ def _date_text(d: str) -> str:
 
 def min_weight_text(cfg: dict) -> str:
     """The minimum order weight for the policy text: one figure when every service and speed shares it, otherwise each one."""
-    vals = {(sv, sp): C.min_order_grams(cfg, sv, sp) for sv in SERVICES for sp in SPEEDS}
+    vals = {(sv, sp): C.min_order_grams(cfg, sv, sp) for sv in SERVICES if not C.per_piece(sv) for sp in SPEEDS}
     kg = lambda g: f"{g / 1000:g} kg"
     if len(set(vals.values())) == 1:
         return kg(next(iter(vals.values())))
     return "; ".join(f"{SERVICE_LABEL[sv]}, {sp.replace('_', '-')}: {kg(g)}" for (sv, sp), g in vals.items())
+
+
+def min_pieces_text(cfg: dict) -> str:
+    n = {sp: C.pieces_of(C.min_order_grams(cfg, "iron_piece", sp)) for sp in C.speeds_of("iron_piece")}
+    return f"{n['next_day']} pieces for next-day, {n['express']} for Express and {n['tez']} for Tez"
 
 
 def ambassador_text(cfg: dict) -> str:
@@ -121,7 +126,7 @@ def ambassador_text(cfg: dict) -> str:
 
 def fill(md: str, cfg: dict) -> str:
     """Put the live figures into a policy: {{min_weight}} becomes the minimum order weight set in the admin Settings."""
-    return (md or "").replace("{{min_weight}}", min_weight_text(cfg)).replace("{{ambassador_benefit}}", ambassador_text(cfg))
+    return (md or "").replace("{{min_weight}}", min_weight_text(cfg)).replace("{{min_pieces}}", min_pieces_text(cfg)).replace("{{ambassador_benefit}}", ambassador_text(cfg))
 
 
 def block(title: str, md: str, effective: str) -> str:

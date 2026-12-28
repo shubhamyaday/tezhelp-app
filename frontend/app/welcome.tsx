@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
-import { minWeightText, rupees, usePoll } from "@/src/laundry/kit";
+import { PIECE_GRAMS, minWeightText, rupees, usePoll } from "@/src/laundry/kit";
 import { FaqSection, PincodeCheck, ProsSection, Testimonials } from "@/src/laundry/landing/sections";
 import { Band, Chip, CtaBand, FeatureCard, Head, NavBar, Panel, SiteFooter, gradient } from "@/src/laundry/landing/template";
 import { elevation, palette, radius, space, type, useTheme } from "@/src/theme";
@@ -15,14 +15,14 @@ import { HairlineFigure } from "@/src/laundry/landing/HairlineFigure";
 import { useWide } from "@/src/useWide";
 
 const STEPS: [string, string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
-  ["01", "calendar-check", "Book", "Pick wash + fold or wash + iron, a rough weight and a pickup time. The estimate is paid from your TezHelp wallet.", "brand"],
+  ["01", "calendar-check", "Book", "Pick wash + fold, wash + iron or ironing, roughly how much, and a pickup time. The estimate is paid from your TezHelp wallet.", "brand"],
   ["02", "truck", "Pickup", "A Laundry Pro from your area collects the bag at the time you chose. Pickup is free on every order.", "aqua"],
   ["03", "scale", "Weighing", "They weigh your clothes on a scale at your door when they collect them, and send you the photo. You pay for the real weight.", "sun"],
   ["04", "package-check", "Delivery", "Clean, folded clothes by 8\u00A0pm the next day. Express orders come back the same day.", "lilac"],
 ];
 const COMMIT: [string, string, string, "brand" | "aqua" | "sun" | "lilac"][] = [
   ["badge-check", "You can see who has your clothes", "The name, rating and level of your Laundry Pro are on the order. You rate every order.", "aqua"],
-  ["hand-coins", "No subscription", "You pay by the kilo. Pickup and delivery are free on every order.", "sun"],
+  ["hand-coins", "No subscription", "You pay by the kilo, or by the piece for ironing. Pickup and delivery are free on every order.", "sun"],
   ["refresh-cw", "A problem with your order", "Tell us within 48 hours. We wash it again for free, or pay for damage up to ₹2,000.", "brand"],
   ["clock", "A late delivery", "Next-day orders that arrive late get ₹50 credit. Late express orders get the express extra back.", "lilac"],
 ];
@@ -35,12 +35,12 @@ function PriceCards() {
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const offers = usePoll<any[]>("/laundry/pilot/offers", [], 600);
   const p = prices.data?.prices;
-  const rows: [string, string, any, "brand" | "aqua"][] = p ? [["Wash + Fold", "shirt", p.wash_fold, "aqua"], ["Wash + Iron", "sparkles", p.wash_iron, "brand"], ...(p.iron_only ? [["Iron only", "shirt", p.iron_only, "aqua"]] : [])] as any : [];
+  const rows: [string, string, any, "brand" | "aqua"][] = p ? [["Wash + Fold", "shirt", p.wash_fold, "aqua"], ["Wash + Iron", "sparkles", p.wash_iron, "brand"], ...(p.iron_piece ? [["Iron only", "shirt", p.iron_piece, "aqua"]] : [])] as any : [];
   return (
     <View testID="price-table" style={{ gap: space.md }}>
       <View style={{ flexDirection: wide ? "row" : "column", gap: space.lg }}>
         {rows.map(([name, icon, r, a]) => (
-          <Panel key={name} style={{ flex: 1, gap: space.lg }}>
+          <Panel key={name} style={{ flex: wide ? 1 : undefined, gap: space.lg }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: a === "aqua" ? colors.aquaMid : colors.blushMid, alignItems: "center", justifyContent: "center" }}><Icon name={icon as any} size={22} color={a === "aqua" ? colors.aquaInk : colors.brandInk} /></View>
               <T v="h2">{t(name)}</T>
@@ -48,18 +48,27 @@ function PriceCards() {
             <View style={{ flexDirection: "row", gap: space.md }}>
               <View style={{ flex: 1, backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: 2 }}>
                 <T v="caption" weight="bold" color={colors.muted} style={{ textTransform: "uppercase", letterSpacing: 1 }}>{t("Next day")}</T>
-                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}><T weight="extrabold" style={{ fontSize: 34, lineHeight: 40, letterSpacing: -1 }}>{rupees(r.next_day.customer)}</T><T color={colors.muted} style={{ fontSize: 14 }}>{t("per kg")}</T></View>
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}><T weight="extrabold" style={{ fontSize: 34, lineHeight: 40, letterSpacing: -1 }}>{rupees(r.next_day.customer)}</T><T color={colors.muted} style={{ fontSize: 14 }}>{r.tez ? "/piece" : t("per kg")}</T></View>
               </View>
               <View style={{ flex: 1, backgroundColor: colors.sunSoft, borderRadius: radius.lg, padding: space.lg, gap: 2 }}>
                 <T v="caption" weight="bold" color={colors.sunInk} style={{ textTransform: "uppercase", letterSpacing: 1 }}>{t("Same day")}</T>
-                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}><T weight="extrabold" style={{ fontSize: 34, lineHeight: 40, letterSpacing: -1 }}>{rupees(r.express.customer)}</T><T color={colors.muted} style={{ fontSize: 14 }}>{t("per kg")}</T></View>
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}><T weight="extrabold" style={{ fontSize: 34, lineHeight: 40, letterSpacing: -1 }}>{rupees(r.express.customer)}</T><T color={colors.muted} style={{ fontSize: 14 }}>{r.tez ? "/piece" : t("per kg")}</T></View>
               </View>
             </View>
+            {r.tez ? (
+              <View testID="price-tez" style={{ backgroundColor: colors.blushMid, borderRadius: radius.lg, padding: space.lg, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md }}>
+                <View style={{ flex: 1 }}>
+                  <T v="caption" weight="bold" color={colors.brandInk} style={{ textTransform: "uppercase", letterSpacing: 1 }}>{t("Tez")}</T>
+                  <T color={colors.muted} style={{ fontSize: 14 }}>{t("Back in 120 minutes")}</T>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}><T weight="extrabold" style={{ fontSize: 34, lineHeight: 40, letterSpacing: -1 }}>{rupees(r.tez.customer)}</T><T color={colors.muted} style={{ fontSize: 14 }}>/piece</T></View>
+              </View>
+            ) : null}
           </Panel>
         ))}
         {!p ? <View style={{ height: 180, flex: 1 }} /> : null}
       </View>
-      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Weight at pickup, rounded up to the next half kilo, minimum order {min}. Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. {offer}", { min: minWeightText(prices.data), offer: !offers.data?.length ? "" : `New here? Code ${offers.data[0].code} takes ${offers.data[0].title}.` })}</T>
+      <T v="caption" color={colors.muted} style={{ lineHeight: 18 }}>{t("Washing: weight at pickup, rounded up to the next half kilo, minimum order {min}. Ironing: counted at pickup, minimum {pcs} pieces ({tez} for Tez). Pickup and delivery are free. Taxes and a small platform fee are added at checkout and shown before you confirm. {offer}", { min: minWeightText(prices.data), pcs: (prices.data?.min_order_grams?.iron_piece?.next_day ?? 3750) / PIECE_GRAMS, tez: (prices.data?.min_order_grams?.iron_piece?.tez ?? 1250) / PIECE_GRAMS, offer: !offers.data?.length ? "" : `New here? Code ${offers.data[0].code} takes ${offers.data[0].title}.` })}</T>
     </View>
   );
 }
@@ -127,7 +136,7 @@ export default function Welcome() {
 
       {/* prices */}
       <Band tone="aqua">
-        <Head accent="aqua" label="Prices" title="You pay by the kilo." sub="Pickup and delivery are free on every order." />
+        <Head accent="aqua" label="Prices" title="Washing by the kilo. Ironing by the piece." sub="Pickup and delivery are free on every order." />
         <PriceCards />
       </Band>
 
@@ -151,7 +160,7 @@ export default function Welcome() {
       <Testimonials />
       <FaqSection />
 
-      <CtaBand title="Check your pincode, then book a pickup." sub="Free pickup and delivery. You pay by the kilo." button="Start your order" buttonTestID="start-order-2" onPress={startOrder} />
+      <CtaBand title="Check your pincode, then book a pickup." sub="Free pickup and delivery. Washing by the kilo, ironing by the piece." button="Start your order" buttonTestID="start-order-2" onPress={startOrder} />
       <SiteFooter />
     </ScrollView>
   );

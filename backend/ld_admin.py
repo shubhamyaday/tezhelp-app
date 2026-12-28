@@ -84,7 +84,7 @@ async def notifications(admin: dict = Depends(admin_only)):
     items = []
     async for o in db.ld_orders.find({"created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).limit(30):
         items.append({"id": f"booking:{o['id']}", "kind": "booking", "level": "info", "title": f"New booking {o['no']}", "at": o["created_at"], "section": "orders", "order_id": o["id"],
-                      "text": f"{o.get('customer_name', '')} · {o['est_grams'] / 1000:g} kg · Rs {(o.get('paid') or (o.get('quote') or {}).get('payable') or 0) // 100} · pickup {(o.get('slot') or {}).get('label', '')} · {o.get('pincode', '')}"})
+                      "text": f"{o.get('customer_name', '')} · {C.qty_text(o['service'], o['est_grams'])} · Rs {(o.get('paid') or (o.get('quote') or {}).get('payable') or 0) // 100} · pickup {(o.get('slot') or {}).get('label', '')} · {o.get('pincode', '')}"})
     async for o in db.ld_orders.find({"status": "cancelled", "updated_at": {"$gte": since}}, {"_id": 0}).sort("updated_at", -1).limit(15):
         items.append({"id": f"cancel:{o['id']}", "kind": "cancelled", "level": "attention", "title": f"Order {o['no']} cancelled", "at": o["updated_at"], "section": "orders", "order_id": o["id"],
                       "text": f"{o.get('customer_name', '')} · {o.get('pincode', '')}"})
@@ -256,9 +256,9 @@ async def candidates(oid: str, admin: dict = Depends(admin_only)):
                 why = "Offline"
             elif p.get("holiday_until"):
                 why = "On holiday"
-            elif o["service"] in ("wash_iron", "iron_only") and not p.get("unlock", {}).get("iron"):
+            elif o["service"] in ("wash_iron", *C.IRONING) and not p.get("unlock", {}).get("iron"):
                 why = "Cannot iron yet"
-            elif o["speed"] == "express" and not p.get("unlock", {}).get("express"):
+            elif o["speed"] in ("express", "tez") and not p.get("unlock", {}).get("express"):
                 why = "Cannot do express yet"
             else:
                 why = "No capacity left"
@@ -691,7 +691,7 @@ def _clean_coupon(c: dict, seen: set) -> dict:
     if out.get("starts_at") and out.get("expires_at") and out["expires_at"] < out["starts_at"]:
         raise HTTPException(400, f"{code}: the end date is before the start date")
     if c.get("services"):
-        out["services"] = [x for x in c["services"] if x in SERVICES]
+        out["services"] = [x for x in SERVICES if x in c["services"] or (x == "iron_piece" and "iron_only" in c["services"])]
     return out
 
 
@@ -701,7 +701,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     if "prices" in sets:
         clean = {}
         for sv in SERVICES:
-            for sp in SPEEDS:
+            for sp in C.speeds_of(sv):
                 r = sets["prices"].get(sv, {}).get(sp)
                 if r is None:
                     continue
@@ -756,9 +756,13 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         sets["ambassador"] = out
     if "min_order_grams" in sets:
         m = sets["min_order_grams"]
-        cur_mo = (await C.get_config())["min_order_grams"]            # a service the form did not send keeps its current minimum
-        mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, cur_mo.get(sv, {}).get(sp, 5000)))) for sp in SPEEDS} for sv in SERVICES}
-        if any(not 500 <= g <= 30000 for d in mo.values() for g in d.values()):
+        cfg0 = await C.get_config()
+        cur_mo = cfg0["min_order_grams"]            # a service the form did not send keeps its current minimum
+        mo = {sv: {sp: int(((m.get(sv) or {}).get(sp, cur_mo.get(sv, {}).get(sp, 5000)))) for sp in C.speeds_of(sv)} for sv in SERVICES}
+        if any(not 1 <= C.pieces_of(g) <= int(cfg0["max_pieces"][sp]) for sp, g in mo["iron_piece"].items()):
+            raise HTTPException(400, "The minimum for ironing is 1 piece up to the most allowed in one order (60, or 15 for Tez)")
+        mo["iron_piece"] = {sp: C.pieces_of(g) * C.PIECE_GRAMS for sp, g in mo["iron_piece"].items()}
+        if any(not 500 <= g <= 30000 for sv, d in mo.items() if sv != "iron_piece" for g in d.values()):
             raise HTTPException(400, "The minimum order is 0.5 kg to 30 kg for each service and speed")
         sets["min_order_grams"] = mo
     if "coupons" in sets:
@@ -767,7 +771,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     if "slots_off" in sets:
         cfg0 = await get_config()
         off = {}
-        for sp in SPEEDS:
+        for sp in C.ALL_SPEEDS:
             valid = {s for s, _ in cfg0["slots"][sp]}
             off[sp] = [s for s in (sets["slots_off"].get(sp) or []) if s in valid]
         sets["slots_off"] = off
@@ -778,7 +782,7 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
     rng("claim_order_cap", 0, 5_000_000, "Claim cap per order"), rng("claim_item_multiple", 1, 100, "Claim item multiple")
     if "cutoff" in sets:
         cur = (await get_config())["cutoff"]
-        for sp in SPEEDS:
+        for sp in C.ALL_SPEEDS:
             t = str((sets["cutoff"] or {}).get(sp) or cur[sp])
             if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
                 raise HTTPException(400, "Cut-off times look like 23:55")

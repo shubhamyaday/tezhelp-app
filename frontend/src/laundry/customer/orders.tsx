@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 
 import { api, fileUrl } from "@/src/api";
 import { useT } from "@/src/i18n";
-import { Row2, TAX_EXPLAINER, TaxRow, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { Row2, TAX_EXPLAINER, TaxRow, SERVICE, SPEED, StatusPill, STATUS_LABEL, istClock, istTime, isPiece, qtyText, rupees, usePoll } from "@/src/laundry/kit";
 import { ChatButton } from "@/src/laundry/chat";
 import { OptionGrid } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
@@ -29,7 +29,7 @@ export function OrdersTab({ tick, onBook }: { tick: number; onBook: () => void }
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <T weight="bold">{o.no}</T><StatusPill status={o.status} />
           </View>
-          <T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {o.final_grams ? kgText(o.final_grams) : `~${kgText(o.est_grams)}`}</T>
+          <T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {o.final_grams ? qtyText(o.service, o.final_grams) : `~${qtyText(o.service, o.est_grams)}`}</T>
           <T v="caption" color={colors.muted}>{o.slot?.label} · {istTime(o.created_at)}</T>
         </Card>
       ))}
@@ -116,7 +116,7 @@ export function OrderDetail({ id }: { id: string }) {
       {due > 0 ? (
         <Card testID="due-banner" style={{ gap: space.sm, borderColor: colors.brandPrimary, borderWidth: 2 }}>
           <T v="h3">{t("Please pay {amount} more", { amount: rupees(due) })}</T>
-          <T color={colors.muted}>{t("Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: kgText(o.final_grams || 0), e: kgText(o.est_grams) })}</T>
+          <T color={colors.muted}>{t(isPiece(o.service) ? "We counted {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid." : "Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: qtyText(o.service, o.final_grams || 0), e: qtyText(o.service, o.est_grams) })}</T>
           <Button testID="pay-now" title={wallet >= due ? `${t("Pay now")} ${rupees(due)}` : `${t("Pay now")} ${rupees(due)} ${t("online")}`} loading={busy} onPress={() => payDue(true)} />
           {wallet >= due ? <T v="caption" color={colors.muted}>{t("Taken from your wallet balance of {amount}.", { amount: rupees(wallet) })}</T> : wallet > 0 ? <T v="caption" color={colors.muted}>{t("Your wallet has {amount}, so we will ask for the rest.", { amount: rupees(wallet) })}</T> : null}
         </Card>
@@ -176,13 +176,13 @@ export function OrderDetail({ id }: { id: string }) {
       ) : null}
 
       <Card style={{ gap: space.sm }}>
-        <Row2 k={`${kgText(q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
+        <Row2 k={`${qtyText(o.service, q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
         {q.discount ? <Row2 k={q.ambassador ? t("Ambassador benefit") : `${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
         {q.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(q.fee)} /> : null}
         {q.gst ? <TaxRow amount={rupees(q.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
         {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}
         <Row2 k={o.final ? t("Final amount") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
-        {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t("Weighed {w} (you booked {e}).", { w: kgText(o.final_grams), e: kgText(o.est_grams) })}</T> : null}
+        {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t(isPiece(o.service) ? "Counted {w} (you booked {e})." : "Weighed {w} (you booked {e}).", { w: qtyText(o.service, o.final_grams), e: qtyText(o.service, o.est_grams) })}</T> : null}
       </Card>
 
       {delivered ? (

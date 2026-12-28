@@ -921,7 +921,7 @@ def test_policy_pages_draft_publish_history_and_public_pages():
         assert names[:3] == ["terms", "privacy", "refund"]
         pub = await PL.read_public("refund")
         body = __import__("json").loads(pub.body)
-        assert body["version"] == 1 and "<h1>Refund Policy</h1>" in body["html"] and "<table>" in body["html"] and "Effective 12 December 2026" in body["html"]
+        assert body["version"] == 1 and "<h1>Refund Policy</h1>" in body["html"] and "<table>" in body["html"] and "Effective 28 December 2026" in body["html"]
         # editing a draft changes nothing public until it is published
         r = await PL.save_draft("refund", PL.DraftIn(title="Refund Policy", body="## 1. Changed\n\nWe refund **fast**.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"), ADMIN)
         assert r["has_changes"] and r["version"] == 1
@@ -1953,27 +1953,81 @@ def test_partner_codes_share_welcome_allowance_attribute_and_pay_out():
     asyncio.run(go())
 
 
-def test_iron_only_service_prices_minimum_and_pilot_order():
+def test_ironing_by_the_piece_prices_limits_and_old_orders():
     import asyncio
     import ld_pilot as PI
 
     async def go():
         d = await setup()
         await make_pro(d)
+        # the live settings were saved when ironing was sold by the kilo: they must not change the new price
+        await d.ld_config.update_one({"id": "global"}, {"$set": {"prices.iron_only.next_day": {"customer": 4900, "commission_pct": 25}, "min_order_grams": {"iron_only": {"next_day": 4000, "express": 4000}}, "slots_off": {"next_day": [], "express": []}, "cutoff": {"next_day": "23:55", "express": "11:00"}}})
         cfg = await C.get_config()
-        assert cfg["prices"]["iron_only"]["next_day"]["customer"] == 4900 and cfg["prices"]["iron_only"]["express"]["customer"] == 8900
-        assert C.min_order_grams(cfg, "iron_only", "next_day") == 5000 and C.min_order_grams(cfg, "iron_only", "express") == 5000
-        q = C.quote(cfg, "iron_only", "next_day", 5000)
-        assert q["rate"] == 4900 and q["subtotal"] == 5 * 4900
-        assert C.quote(cfg, "iron_only", "express", 6000)["subtotal"] == 6 * 8900
-        with pytest.raises(HTTPException):
-            C.quote(cfg, "iron_only", "next_day", 4000)                                  # same 5 kg minimum
-        assert (await PI.rates())["per_kg"]["iron_only"]["next_day"] >= 4900
-        # an admin form that only knows the older services must not break the saved minimum for the new one
+        pc = C.PIECE_GRAMS
+        for sp, n, rupees_ in (("next_day", 20, 240), ("express", 20, 300), ("tez", 10, 300), ("next_day", 17, 204)):
+            q = C.quote(cfg, "iron_piece", sp, n * pc)
+            assert (q["subtotal"], q["pieces"]) == (rupees_ * 100, n)
+            assert q["pro_share"] == C.pro_earning(cfg, "iron_piece", sp, n * pc) == rupees_ * 75
+        for sv, sp, n in (("iron_piece", "next_day", 14), ("iron_piece", "tez", 4), ("iron_piece", "tez", 16), ("iron_piece", "express", 61), ("wash_fold", "tez", 20), ("wash_iron", "tez", 20), ("iron_only", "next_day", 20)):
+            with pytest.raises(HTTPException):
+                C.quote(cfg, sv, sp, n * pc)
+        assert C.quote(cfg, "iron_only", "next_day", 5000, enforce_min=False)["subtotal"] == 5 * 4900          # an old order by the kilo is still billed by the kilo at pickup
+        r = await PI.rates()
+        assert r["per_piece"] == {"next_day": 1200, "express": 1500, "tez": 3000} and set(r["per_kg"]) == {"wash_fold", "wash_iron"}
+        p = await O.prices()
+        assert "iron_only" not in p["prices"] and p["min_order_grams"]["iron_piece"] == {"next_day": 15 * pc, "express": 15 * pc, "tez": 5 * pc}
+        # admin: prices and minimums for all three speeds; an older form that does not know ironing by the piece changes nothing
         await AD.put_cfg(AD.ConfigIn(min_order_grams={"wash_fold": {"next_day": 4000, "express": 4000}, "wash_iron": {"next_day": 4000, "express": 4000}}), ADMIN)
+        assert (await C.get_config())["min_order_grams"]["iron_piece"]["tez"] == 5 * pc
+        await AD.put_cfg(AD.ConfigIn(prices={"iron_piece": {"tez": {"customer": 3500, "commission_pct": 25}}}, min_order_grams={"iron_piece": {"next_day": 10 * pc}}), ADMIN)
         cfg = await C.get_config()
-        assert cfg["min_order_grams"]["iron_only"]["next_day"] == 5000 and cfg["min_order_grams"]["wash_fold"]["next_day"] == 4000
-        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
-        o = await PI.place_order(PI.PilotOrderIn(name="Ira", mobile="9811100321", flat="1", address="DLF Phase 3", pincode=PIN, service="iron_only", speed="next_day", est_grams=5000, slot_date=sl["date"], slot_start=sl["start"]), req())
-        assert o["payable"] >= 5 * 4900
+        assert cfg["prices"]["iron_piece"]["tez"]["customer"] == 3500 and cfg["prices"]["iron_piece"]["express"]["customer"] == 1500 and C.min_order_grams(cfg, "iron_piece", "next_day") == 10 * pc
+        with pytest.raises(HTTPException):
+            await AD.put_cfg(AD.ConfigIn(min_order_grams={"iron_piece": {"tez": 40 * pc}}), ADMIN)
+        import ld_policies as PL
+        text = PL.fill(PL.default_body("terms"), cfg)
+        assert "10 pieces for next-day" in text and "{{" not in text
+    asyncio.run(go())
+
+
+def test_tez_ironing_order_from_booking_to_a_late_delivery():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        PI.now = C.now
+        pro = await make_pro(d, iron=True)
+        pc = C.PIECE_GRAMS
+        cfg = await C.get_config()
+        run_at(NOW.replace(hour=11, minute=40))
+        sl = C.slots_for(cfg, "tez")
+        assert sl[0]["label"] == "Today 13:00-14:00" and len({s["date"] for s in sl}) == 2                     # 30 minutes of notice, today and tomorrow only
+        assert C.ist(C.parse(sl[0]["deliver_by"])).strftime("%H:%M") == "16:00"
+        r = await PI.place_order(PI.PilotOrderIn(name="Ira", mobile="9811100321", flat="1", address="Sector 46", pincode=PIN, service="iron_piece", speed="tez", est_grams=10 * pc, slot_date=sl[0]["date"], slot_start=sl[0]["start"]), req())
+        assert r["payable"] == 30000
+        o = await d.ld_orders.find_one({"id": r["id"]}, {"_id": 0})
+        assert await D.eligible(o, cfg, C.now()) == []                                                          # Tez needs a Pro who can do express
+        await d.ld_pros.update_one({"id": pro["id"]}, {"$set": {"unlock.express": True}})
+        assert [p["id"] for p in await D.eligible(o, cfg, C.now())] == [pro["id"]]
+        await AD.assign(o["id"], AD.AssignIn(pro_id=pro["id"]), ADMIN)
+        step = lambda s, **k: P.do_step(o, pro, s, **k)
+        run_at(NOW.replace(hour=13, minute=10))
+        with pytest.raises(HTTPException):
+            await step("collect", grams=5200, photo="/f/c.jpg")                                                  # not a whole number of pieces
+        await step("collect", grams=12 * pc, photo="/f/c.jpg")
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["final"]["payable"] == 12 * 3000 and C.ist(C.parse(cur["deliver_by"])).strftime("%H:%M") == "15:10"      # the clock starts at pickup
+        t = await PI.track(r["token"], req())
+        assert [x["label"] for x in t["timeline"]][2:4] == ["Clothes collected and counted", "Being ironed"] and t["weighed_grams"] == 12 * pc
+        await step("sort")
+        with pytest.raises(HTTPException):
+            await step("wash")
+        await step("fold")
+        assert (await d.ld_orders.find_one({"id": o["id"]}))["status"] == "ready"
+        await d.ld_orders.update_one({"id": o["id"]}, {"$set": {"paid": 36000, "balance_due": 0}})
+        await step("out")
+        run_at(NOW.replace(hour=15, minute=30))
+        await step("deliver", photo="/f/d.jpg", at=C.now())
+        assert await C.balance(f"cust_credit:{o['customer_id']}") == 12 * (3000 - 1200)                          # late: back to the next-day price
     asyncio.run(go())

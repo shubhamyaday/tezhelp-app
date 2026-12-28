@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { LANGS, useT } from "@/src/i18n";
-import { SERVICE, Stepper, istTime, kgText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
+import { SERVICE, Stepper, istTime, qtyText, rupees, usePoll , OptionGrid } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Input, Loading, T, toast } from "@/src/ui";
 
@@ -59,7 +59,7 @@ export function EarningsTab({ me, reloadMe, tick }: { me: any; reloadMe: () => v
       {hist.data?.map((j) => (
         <Card key={j.id} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold" style={BIG}>{j.no}</T><T weight="bold" color={colors.success} style={BIG}>{rupees(j.pro_earning + (j.tip || 0))}</T></View>
-          <T color={colors.muted}>{SERVICE[j.service]} · {kgText(j.final_grams || j.est_grams)} · {istTime(j.delivered_at)}{j.rating ? ` · ★${j.rating}` : ""}</T>
+          <T color={colors.muted}>{SERVICE[j.service]} · {qtyText(j.service, j.final_grams || j.est_grams)} · {istTime(j.delivered_at)}{j.rating ? ` · ★${j.rating}` : ""}</T>
         </Card>
       ))}
       {hist.data && !hist.data.length ? <T color={colors.muted} style={BIG}>{t("No finished jobs yet.")}</T> : null}

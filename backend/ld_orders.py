@@ -104,14 +104,14 @@ async def my_ambassador(user: dict = Depends(customer_only)):
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
-    return {"prices": cfg["prices"], "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "min_order_grams": {sv: {sp: C.min_order_grams(cfg, sv, sp) for sp in SPEEDS} for sv in SERVICES},
+    return {"prices": {sv: cfg["prices"][sv] for sv in SERVICES}, "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "min_order_grams": {sv: {sp: C.min_order_grams(cfg, sv, sp) for sp in C.speeds_of(sv)} for sv in SERVICES}, "piece_grams": C.PIECE_GRAMS, "max_pieces": cfg["max_pieces"],
             "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
 @orders_router.get("/slots")
 async def slots(speed: str = "next_day"):
-    if speed not in SPEEDS:
-        raise HTTPException(400, "Choose next-day or express")
+    if speed not in C.ALL_SPEEDS:
+        raise HTTPException(400, "Choose a speed")
     return slots_for(await get_config(), speed)
 
 
@@ -206,7 +206,7 @@ def _coupon_headline(c: dict) -> str:
     return off + (" " + ", ".join(bits) if bits else "")
 
 
-SERVICE_NAMES = {"wash_fold": "wash and fold", "wash_iron": "wash and iron", "iron_only": "iron only"}
+SERVICE_NAMES = {"wash_fold": "wash and fold", "wash_iron": "wash and iron", "iron_piece": "ironing", "iron_only": "iron only"}
 
 
 @orders_router.post("/coupons/available")
@@ -274,9 +274,9 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
     await db.ld_orders.insert_one(dict(o))
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": "customer", "actor_id": user["id"], "actor_name": user["name"], "note": "Order placed"})
     await notify(user["id"], "booking_confirmed", "Order booked", f"{o['no']}: pickup {slot['label']}.", f"/orders/{oid}")
-    M.fire(f"New booking {o['no']}: {body.est_grams / 1000:g} kg, Rs {q['payable'] // 100}",
+    M.fire(f"New booking {o['no']}: {C.qty_text(body.service, body.est_grams)}, Rs {q['payable'] // 100}",
            f"A customer has booked a laundry pickup.\n\nOrder: {o['no']}\nCustomer: {user['name']} ({user['mobile']})\nService: {body.service.replace('_', ' ')}, {body.speed.replace('_', ' ')}\n"
-           f"Estimated weight: {body.est_grams / 1000:g} kg (billed from {q['billable_grams'] / 1000:g} kg)\nPaid: Rs {q['payable'] // 100}\nPickup: {slot['label']}\nArea: {p['pincode']}, {p['flat']}, {p['address']}\n\nOpen the admin dashboard: https://app.tezhelp.com/admin")
+           f"Estimate: {C.qty_text(body.service, body.est_grams)} (billed from {C.qty_text(body.service, q['billable_grams'])})\nPaid: Rs {q['payable'] // 100}\nPickup: {slot['label']}\nArea: {p['pincode']}, {p['flat']}, {p['address']}\n\nOpen the admin dashboard: https://app.tezhelp.com/admin")
     await D.advance(oid)
     return await order_view(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
 
@@ -549,7 +549,7 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     for line in (*head, f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
-    rows = [(f"{SERVICE_LABEL[o['service']]} ({o['speed'].replace('_', '-')}) {q['billable_grams'] / 1000:g} kg x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
+    rows = [(f"{SERVICE_LABEL[o['service']]} ({C.SPEED_LABEL[o['speed']]}) {C.qty_text(o['service'], q['billable_grams'])} x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
     if q.get("discount"):
         rows.append((f"Discount {q.get('coupon', '')}", -q["discount"]))
     if q.get("fee"):

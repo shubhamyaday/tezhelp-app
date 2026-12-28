@@ -13,8 +13,14 @@ export const kgText = (grams: number) => `${(grams / 1000).toLocaleString("en-IN
 export const istTime = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 export const istClock = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "");
 
-export const SERVICE: Record<string, string> = { wash_fold: "Wash + Fold", wash_iron: "Wash + Iron", iron_only: "Iron only" };
-export const SPEED: Record<string, string> = { next_day: "Next-day", express: "Express (same day)" };
+export const SERVICE: Record<string, string> = { wash_fold: "Wash + Fold", wash_iron: "Wash + Iron", iron_piece: "Iron only", iron_only: "Iron only" };
+export const SPEED: Record<string, string> = { next_day: "Next-day", express: "Express (same day)", tez: "Tez (120 min)" };
+/** Ironing is counted, not weighed. The server keeps every order in grams, and one piece is always this many. */
+export const PIECE_GRAMS = 250;
+export const isPiece = (service?: string) => service === "iron_piece";
+export const speedsOf = (service?: string): string[] => (isPiece(service) ? ["next_day", "express", "tez"] : ["next_day", "express"]);
+/** "20 pieces" for ironing, "5.5 kg" for everything else. */
+export const qtyText = (service: string, grams: number) => { if (!isPiece(service)) return kgText(grams); const n = Math.ceil((grams || 0) / PIECE_GRAMS); return `${n} piece${n === 1 ? "" : "s"}`; };
 export const STATUS_LABEL: Record<string, string> = {
   booked: "Finding your Pro", assigned: "Pro confirmed", picked_up: "Picked up", washing: "Being washed", ready: "Ready", out_for_delivery: "On the way back", delivered: "Delivered", closed: "Completed", cancelled: "Cancelled", claim_open: "Problem under review",
 };
@@ -24,7 +30,7 @@ export const STATUS_TONE: Record<string, string> = { booked: "#B7791F", assigned
 /** The minimum order weight as one phrase: "5 kg", or "3 kg to 8 kg" when the services and speeds differ. It follows what the admin sets in Settings. */
 export function minWeightText(prices: any): string {
   const m = prices?.min_order_grams;
-  const all: number[] = m ? Object.values(m).flatMap((d: any) => Object.values(d) as number[]) : [];
+  const all: number[] = m ? Object.entries(m).filter(([sv]) => !isPiece(sv)).flatMap(([, d]: any) => Object.values(d) as number[]) : [];
   if (!all.length) return "set for each service";
   const lo = Math.min(...all) / 1000, hi = Math.max(...all) / 1000;
   return lo === hi ? `${lo} kg` : `${lo} kg to ${hi} kg depending on the service and speed`;

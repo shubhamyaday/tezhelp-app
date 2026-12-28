@@ -5,7 +5,7 @@ import { BACKEND_URL, loadToken } from "@/src/api";
 
 import { api } from "@/src/api";
 import { MoneyFlow } from "@/src/laundry/admin/reports";
-import { Pill, Row2, SERVICE, SPEED, StatusPill, istTime, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { isPiece, speedsOf, Pill, Row2, SERVICE, SPEED, StatusPill, istTime, kgText, qtyText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, Empty, ErrorView, Input, Loading, Sheet, T, toast } from "@/src/ui";
 
@@ -51,7 +51,7 @@ export function LiveOps({ tick, open }: { tick: number; open: (id: string) => vo
             <StatusPill status={st} />
             {data.orders.filter((o: any) => o.status === st).map((o: any) => (
               <Card key={o.id} onPress={() => open(o.id)} style={{ padding: space.md, gap: 2, borderColor: o.late_risk ? colors.warning : colors.border }}>
-                <T weight="bold">{o.no}</T><T v="caption" color={colors.muted}>{SERVICE[o.service]} · {kgText(o.est_grams)}</T><T v="caption" color={colors.muted}>{o.pincode} · {o.slot?.start}</T>
+                <T weight="bold">{o.no}</T><T v="caption" color={colors.muted}>{SERVICE[o.service]} · {qtyText(o.service, o.est_grams)}</T><T v="caption" color={colors.muted}>{o.pincode} · {o.slot?.start}</T>
                 {o.late_risk ? <T v="caption" weight="bold" color={colors.warning}>Late risk</T> : null}
               </Card>
             ))}
@@ -98,7 +98,7 @@ export function OrdersSection({ tick, focus, clear }: { tick: number; focus: str
         <Card key={o.id} testID={`aorder-${o.no}`} onPress={() => setSel(o.id)} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}><T weight="bold">{o.no}</T><StatusPill status={o.status} /></View>
           <T color={colors.muted}>{o.customer_name} · {o.customer_mobile} · {o.flat}, {o.address} · {o.pincode}</T>
-          <T v="caption" color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {kgText(o.final_grams || o.est_grams)} · {o.slot?.label}</T>
+          <T v="caption" color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {qtyText(o.service, o.final_grams || o.est_grams)} · {o.slot?.label}</T>
           {o.money && !o.money.cancelled ? <T v="caption" weight="bold">Sale {rupees(o.money.sale)} · TezHelp {rupees(o.money.tezhelp)} · Pro {rupees(o.money.pro)} · GST {rupees(o.money.gst)}{o.money.discount ? ` · discount ${rupees(o.money.discount)}` : ""}</T> : null}
         </Card>
       ))}
@@ -121,7 +121,7 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
       {!o || !o.events ? <Loading /> : (
         <View style={{ gap: space.md }}>
           <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}><StatusPill status={o.status} /><T color={colors.muted}>{o.customer_name} · {o.customer_mobile}</T></View>
-          <Row2 k={`${SERVICE[o.service]} · ${SPEED[o.speed]}`} v={kgText(o.final_grams || o.est_grams)} />
+          <Row2 k={`${SERVICE[o.service]} · ${SPEED[o.speed]}`} v={qtyText(o.service, o.final_grams || o.est_grams)} />
           {o.money && !o.money.cancelled ? <MoneyFlow m={o.money} title={o.money.final ? "Final bill" : "Estimate until the laundry is weighed"} testID="order-flow" /> : null}
           <Row2 k="Paid so far" v={rupees(o.paid || 0)} />
           {o.balance_due > 0 ? <Row2 k="Customer still owes" v={rupees(o.balance_due)} bold color={colors.warning} /> : null}
@@ -276,7 +276,7 @@ function CustomerDetail({ id, back, open }: { id: string; back: () => void; open
             <Pressable key={o.id} testID={`cust-order-${o.no}`} accessibilityRole="button" onPress={() => open(o.id)}>
               <Card style={{ gap: 2 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><T weight="bold">{o.no}</T><Pill text={o.status.replace(/_/g, " ")} color={o.status === "delivered" || o.status === "closed" ? "#2F7D5B" : o.status === "cancelled" ? "#B42318" : "#B7791F"} /></View>
-                <T color={colors.muted}>{SERVICE[o.service] || o.service} · {SPEED[o.speed] || o.speed} · {kgText(o.final_grams || o.est_grams)} · {rupees(o.paid)}</T>
+                <T color={colors.muted}>{SERVICE[o.service] || o.service} · {SPEED[o.speed] || o.speed} · {qtyText(o.service, o.final_grams || o.est_grams)} · {rupees(o.paid)}</T>
                 <T v="caption" color={colors.muted}>Pickup {o.slot || when(o.pickup_at)} · booked {when(o.created_at)}{o.rating ? ` · rated ${o.rating} ★` : ""}</T>
               </Card>
             </Pressable>
@@ -484,7 +484,7 @@ export function MoneySection({ tick }: { tick: number }) {
 }
 
 // ---------------------------------------------------------------- A9 prices and coupons
-const SV: [string, string][] = [["wash_fold", "Wash + Fold"], ["wash_iron", "Wash + Iron"], ["iron_only", "Iron only"]];
+const SV: [string, string][] = [["wash_fold", "Wash + Fold"], ["wash_iron", "Wash + Iron"], ["iron_piece", "Iron only"]];
 const STATE: Record<string, [string, string]> = { active: ["Live", "#2F7D5B"], paused: ["Paused", "#6B5A6E"], scheduled: ["Starts later", "#B7791F"], expired: ["Expired", "#B42318"], used_up: ["All uses taken", "#B42318"], budget_used: ["Budget used up", "#B42318"] };
 const rs = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -499,31 +499,31 @@ export function PricesSection({ tick }: { tick: number }) {
   const proOf = (e: any) => Math.floor((e.customer * (100 - Number(e.commission_pct || 0))) / 100 + 0.5);   // exact, to the paisa: 75% of Rs 69 is Rs 51.75
   const save = async () => {
     const out: any = {};
-    for (const [sv] of SV) for (const sp of ["next_day", "express"]) (out[sv] ||= {})[sp] = { customer: p[sv][sp].customer, commission_pct: Number(p[sv][sp].commission_pct) };
+    for (const [sv] of SV) for (const sp of speedsOf(sv)) (out[sv] ||= {})[sp] = { customer: p[sv][sp].customer, commission_pct: Number(p[sv][sp].commission_pct) };
     try { await post("/config", { prices: out }, "PUT"); setEdit(null); toast("Prices saved"); reload(); } catch (e: any) { toast(e.message, "error"); }
   };
-  const applyAll = () => { const n = Number(all); if (!(n >= 0 && n <= 90)) return toast("Enter a % between 0 and 90", "error"); const q: any = {}; for (const [sv] of SV) { q[sv] = {}; for (const sp of ["next_day", "express"]) q[sv][sp] = { ...p[sv][sp], commission_pct: n }; } setEdit(q); };
+  const applyAll = () => { const n = Number(all); if (!(n >= 0 && n <= 90)) return toast("Enter a % between 0 and 90", "error"); const q: any = {}; for (const [sv] of SV) { q[sv] = {}; for (const sp of speedsOf(sv)) q[sv][sp] = { ...p[sv][sp], commission_pct: n }; } setEdit(q); };
   return (
     <View style={{ gap: space.md }}>
       <T v="h2">Prices and TezHelp's share</T>
-      <T color={colors.muted}>Set what the customer pays per kg and the % TezHelp keeps. The Pro earns exactly the rest: if TezHelp keeps 25%, the Pro gets 75.00% of every order. Changes apply to new orders only.</T>
+      <T color={colors.muted}>Set what the customer pays per kg (per piece for ironing) and the % TezHelp keeps. The Pro earns exactly the rest: if TezHelp keeps 25%, the Pro gets 75.00% of every order. Changes apply to new orders only.</T>
       <Card style={{ flexDirection: "row", gap: space.md, alignItems: "flex-end" }}>
         <View style={{ flex: 1 }}><Input label="Use one TezHelp % for everything" keyboardType="numeric" value={all} onChangeText={setAll} placeholder="e.g. 40" testID="price-all-pct" /></View>
         <Button small variant="secondary" title="Apply to all" onPress={applyAll} />
       </Card>
-      {SV.map(([sv, label]) => ["next_day", "express"].map((sp) => {
+      {SV.map(([sv, label]) => speedsOf(sv).map((sp) => {
         const e = p[sv][sp];
         const pro = proOf(e);
         return (
           <Card key={sv + sp} style={{ gap: space.sm }}>
-            <T weight="bold">{label} · {sp === "next_day" ? "Next-day" : "Express"}</T>
+            <T weight="bold">{label} · {sp === "next_day" ? "Next-day" : sp === "tez" ? "Tez (120 min)" : "Express"}</T>
             <View style={{ flexDirection: "row", gap: space.md }}>
-              <View style={{ flex: 1 }}><Input label="Customer pays ₹/kg" keyboardType="numeric" value={String(e.customer / 100)} onChangeText={(v) => upd(sv, sp, "customer", rs(v))} testID={`price-${sv}-${sp}-customer`} /></View>
+              <View style={{ flex: 1 }}><Input label={`Customer pays ₹/${isPiece(sv) ? "piece" : "kg"}`} keyboardType="numeric" value={String(e.customer / 100)} onChangeText={(v) => upd(sv, sp, "customer", rs(v))} testID={`price-${sv}-${sp}-customer`} /></View>
               <View style={{ flex: 1 }}><Input label="TezHelp keeps %" keyboardType="numeric" value={String(e.commission_pct)} onChangeText={(v) => upd(sv, sp, "commission_pct", v)} testID={`price-${sv}-${sp}-pct`} /></View>
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <T color={colors.success} weight="bold">Pro earns {rupees(pro)} / kg ({Math.round((100 - Number(e.commission_pct || 0)) * 100) / 100}%)</T>
-              <T color={colors.brandPrimary} weight="bold">TezHelp keeps {rupees(e.customer - pro)} / kg</T>
+              <T color={colors.success} weight="bold">Pro earns {rupees(pro)} / {isPiece(sv) ? "piece" : "kg"} ({Math.round((100 - Number(e.commission_pct || 0)) * 100) / 100}%)</T>
+              <T color={colors.brandPrimary} weight="bold">TezHelp keeps {rupees(e.customer - pro)} / {isPiece(sv) ? "piece" : "kg"}</T>
             </View>
           </Card>
         );
@@ -649,7 +649,7 @@ function CouponsSection({ tick }: { tick: number }) {
             <T v="caption" color={colors.muted}>The minimum is checked on the price of the laundry, before the coupon and before taxes and fees. Below it, the customer is told the code needs an order of at least this much.</T>
             <T v="caption" weight="bold" color={colors.muted}>Works only for (none selected = every service)</T>
             <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-              {Object.entries(SERVICE).map(([k, l]) => <Chip key={k} label={String(l)} selected={form.services.includes(k)} onPress={() => f("services")(form.services.includes(k) ? form.services.filter((x: string) => x !== k) : [...form.services, k])} testID={`cp-svc-${k}`} />)}
+              {Object.entries(SERVICE).filter(([k]) => k !== "iron_only").map(([k, l]) => <Chip key={k} label={String(l)} selected={form.services.includes(k)} onPress={() => f("services")(form.services.includes(k) ? form.services.filter((x: string) => x !== k) : [...form.services, k])} testID={`cp-svc-${k}`} />)}
             </View>
             <T v="label" color={colors.muted}>LIMITS (leave blank for no limit)</T>
             <View style={{ flexDirection: "row", gap: space.md }}>

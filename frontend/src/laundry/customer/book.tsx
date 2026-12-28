@@ -7,7 +7,7 @@ import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { addMoney } from "@/src/laundry/wallet";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
-import { OptionGrid, Row2, SERVICE, SPEED, Stepper, TAX_EXPLAINER, TaxRow, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { PIECE_GRAMS, isPiece, qtyText, speedsOf, OptionGrid, Row2, SERVICE, SPEED, Stepper, TAX_EXPLAINER, TaxRow, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
 import { AddressFields, Addr, addrOk, emptyAddr } from "@/src/laundry/address";
 import { Button, Card, Chip, Empty, ErrorView, Icon, Input, Loading, T, toast } from "@/src/ui";
@@ -84,7 +84,7 @@ function ServiceCard({ id, on, onPress, price, sub }: { id: string; on: boolean;
       <Icon name={id === "wash_fold" ? "washing-machine" : "shirt"} size={28} color={colors.brandPrimary} />
       <T v="h3">{SERVICE[id]}</T>
       <T color={colors.muted}>{sub}</T>
-      <T weight="extrabold" style={{ fontSize: 18 }}>{rupees(price)}<T color={colors.muted}> /kg</T></T>
+      <T weight="extrabold" style={{ fontSize: 18 }}>{rupees(price)}<T color={colors.muted}> {isPiece(id) ? "/piece" : "/kg"}</T></T>
     </Card>
   );
 }
@@ -99,11 +99,15 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const [service, setService] = useState("wash_fold");
   const [speed, setSpeed] = useState("next_day");
-  const [kg, setKg] = useState(5);
+  const [kg, setKg] = useState(5);            // pieces when the service is ironing
+  const piece = isPiece(service);
+  const unitGrams = piece ? PIECE_GRAMS : 1000;
   const amb = usePoll<any>("/laundry/ambassador", [], 60);
   const ambOn = !!amb.data?.active && speed === "next_day";
-  const minKg = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / 1000;
-  useEffect(() => { if (kg < minKg) setKg(minKg); }, [minKg]);
+  const minKg = (prices.data?.min_order_grams?.[service]?.[speed] ?? 5000) / unitGrams;
+  const maxQty = piece ? prices.data?.max_pieces?.[speed] ?? 60 : 30;
+  const pick = (sv: string) => { setService(sv); if (isPiece(sv) !== piece) setKg(isPiece(sv) ? 15 : 5); if (!speedsOf(sv).includes(speed)) setSpeed("next_day"); };
+  useEffect(() => { setKg((n) => Math.min(maxQty, Math.max(minKg, n))); }, [minKg, maxQty]);
   const [slot, setSlot] = useState<any>(null);
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed, tick], 60);
   const [quote, setQuote] = useState<any>(null);
@@ -120,7 +124,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
   useEffect(() => {
     let off = false;
-    api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code: applied } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => {
+    api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * unitGrams), code: applied } }).then((q) => { if (!off) { setQuote(q); setErr(""); } }).catch((e) => {
       if (off) return;
       if (applied) { setApplied(""); setCodeMsg({ ok: false, text: e.message }); return; }       // the order changed so the code no longer fits (for example the minimum): drop it, say why, price without it
       setQuote(null); setErr(e.message);
@@ -130,7 +134,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   useEffect(() => {
     if (step !== "pay") return;
     let off = false;
-    api("/laundry/coupons/available", { body: { service, speed, est_grams: Math.round(kg * 1000) } }).then((r) => { if (!off) setOffers(r || []); }).catch(() => { if (!off) setOffers([]); });
+    api("/laundry/coupons/available", { body: { service, speed, est_grams: Math.round(kg * unitGrams) } }).then((r) => { if (!off) setOffers(r || []); }).catch(() => { if (!off) setOffers([]); });
     return () => { off = true; };
   }, [service, speed, kg, step, applied]);
   const applyCode = async (given?: string) => {
@@ -138,7 +142,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
     if (!c) return;
     setChecking(true); setCodeMsg(null);
     try {
-      const q = await api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * 1000), code: c } });
+      const q = await api("/laundry/quote", { body: { service, speed, est_grams: Math.round(kg * unitGrams), code: c } });
       setApplied(c); setCode(c); setQuote(q); setErr("");
       setCodeMsg({ ok: true, text: q.discount ? t("{code} applied. You save {amt}.", { code: c, amt: rupees(q.discount) }) : t("{code} applied.", { code: c }) });
       track("coupon_applied", { coupon: c });
@@ -164,7 +168,8 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
   const sameAsLast = async () => {
     const l = await api("/laundry/orders/last").catch(() => null);
     if (!l) return toast(t("No earlier order yet"), "error");
-    setService(l.service); setSpeed(l.speed); setKg(l.est_grams / 1000); setNotes(l.care_notes || "");
+    if (l.service === "iron_only") return pick("iron_piece");
+    setService(l.service); setSpeed(l.speed); setKg(l.est_grams / (isPiece(l.service) ? PIECE_GRAMS : 1000)); setNotes(l.care_notes || "");
   };
   const pay = async () => {
     if (!slot) return;
@@ -175,7 +180,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         if (b == null) return;
         await me.reload();
       }
-      const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * 1000), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code: applied } });
+      const o = await api("/laundry/orders", { body: { service, speed, est_grams: Math.round(kg * unitGrams), slot_date: slot.date, slot_start: slot.start, care_notes: notes, code: applied } });
       track("purchase", { transaction_id: o.id, value: Math.round((o.paid ?? o.quote?.payable ?? quote?.payable ?? 0) / 100), currency: "INR", items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });
       toast(t("Booked! Finding your Laundry Pro."));
       setStep("pick"); setCode(""); setNotes("");
@@ -225,7 +230,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         {quote ? (
           <Card style={{ gap: space.sm }}>
             <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
-            <Row2 k={`${kgText(quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
+            <Row2 k={`${qtyText(quote.service, quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
             <Row2 k={t("Pickup and delivery")} v={t("Free")} color={colors.success} />
             {quote.discount ? <Row2 k={quote.ambassador ? t("Ambassador benefit") : `${t("Coupon")} ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
             {quote.ambassador ? <T v="caption" color={colors.muted} testID="ambassador-split">{t("{free} free, {paid} at {rate} a kilo. {left} free left this month after this order.", { free: kgText(quote.ambassador.free_grams), paid: kgText(quote.ambassador.paid_grams), rate: rupees(quote.ambassador.rate), left: kgText(quote.ambassador.free_left) })}</T> : null}
@@ -236,7 +241,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
             {quote.fee ? <T v="caption" color={colors.muted}>{t("The Trust & Safety Fee helps cover identity verification, safety screening, fraud prevention and order protection. It is refunded if you cancel.")}</T> : null}
             <Row2 k={t("Wallet balance")} v={rupees(quote.wallet)} />
             {quote.shortfall > 0 ? <Row2 k={t("To add now")} v={rupees(quote.shortfall)} bold /> : null}
-            <T v="caption" color={colors.muted}>{t("We weigh your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery.")}</T>
+            <T v="caption" color={colors.muted}>{t(piece ? "We count your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery." : "We weigh your clothes and settle the real amount. If it is less, the difference goes back to your wallet. If it is more, we ask you to pay the extra before delivery.")}</T>
           </Card>
         ) : null}
         <Button testID="pay-button" title={quote && quote.shortfall > 0 ? `${t("Add")} ${rupees(Math.ceil(quote.shortfall / 100) * 100)} ${t("and book")}` : `${t("Book and pay")} ${quote ? rupees(quote.payable) : ""}`} loading={busy} onPress={pay} />
@@ -273,24 +278,24 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
         <Icon name="rotate-ccw" size={18} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary}>{t("Same as last time")}</T>
       </Pressable>
       <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
-        <ServiceCard id="wash_fold" on={service === "wash_fold"} onPress={() => setService("wash_fold")} price={pr?.wash_fold[speed].customer ?? 0} sub={t("Washed, dried, folded")} />
-        <ServiceCard id="wash_iron" on={service === "wash_iron"} onPress={() => setService("wash_iron")} price={pr?.wash_iron[speed].customer ?? 0} sub={t("Washed, dried, ironed")} />
-        {pr?.iron_only ? <ServiceCard id="iron_only" on={service === "iron_only"} onPress={() => setService("iron_only")} price={pr.iron_only[speed].customer} sub={t("Your clean clothes, ironed")} /> : null}
+        <ServiceCard id="wash_fold" on={service === "wash_fold"} onPress={() => pick("wash_fold")} price={pr?.wash_fold[speed]?.customer ?? pr?.wash_fold.next_day.customer ?? 0} sub={t("Washed, dried, folded")} />
+        <ServiceCard id="wash_iron" on={service === "wash_iron"} onPress={() => pick("wash_iron")} price={pr?.wash_iron[speed]?.customer ?? pr?.wash_iron.next_day.customer ?? 0} sub={t("Washed, dried, ironed")} />
+        {pr?.iron_piece ? <ServiceCard id="iron_piece" on={piece} onPress={() => pick("iron_piece")} price={pr.iron_piece[speed].customer} sub={t("Your clean clothes, ironed")} /> : null}
       </View>
       <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
-        {(["next_day", "express"] as const).map((s) => (
+        {speedsOf(service).map((s) => (
           <Pressable key={s} testID={`speed-${s}`} onPress={() => setSpeed(s)} style={{ flex: 1, minHeight: 48, borderRadius: radius.md - 2, alignItems: "center", justifyContent: "center", backgroundColor: speed === s ? colors.surfaceSecondary : "transparent" }}>
-            <T weight="bold" color={speed === s ? colors.brandPrimary : colors.muted}>{s === "next_day" ? t("Next-day") : t("Express")}</T>
-            <T v="caption" color={colors.muted}>{s === "next_day" ? t("Back by 8 pm next day") : t("Back by 9 pm today")}</T>
+            <T weight="bold" color={speed === s ? colors.brandPrimary : colors.muted}>{s === "next_day" ? t("Next-day") : s === "tez" ? t("Tez") : t("Express")}</T>
+            <T v="caption" color={colors.muted}>{s === "next_day" ? t("Back by 8 pm next day") : s === "tez" ? t("Back in 120 minutes") : t("Back by 9 pm today")}</T>
           </Pressable>
         ))}
       </View>
       <View style={{ gap: space.sm }}>
-        <T v="label" color={colors.onSurfaceTertiary}>{t("How much laundry? (weight)")}</T>
+        <T v="label" color={colors.onSurfaceTertiary}>{piece ? t("How many clothes?") : t("How much laundry? (weight)")}</T>
         <Card style={{ gap: space.sm }}>
-          <Stepper value={kg} onChange={setKg} min={minKg} max={30} step={0.5} />
+          <Stepper value={kg} onChange={setKg} min={minKg} max={maxQty} step={piece ? 1 : 0.5} unit={piece ? t("pieces") : "kg"} />
         </Card>
-        <T v="caption" color={colors.muted}>{t("A rough guess is fine. We weigh it and charge the real weight. Minimum {kg} kg for this service.", { kg: minKg })}</T>
+        <T v="caption" color={colors.muted}>{piece ? t("We count them with you at your door. Minimum {n} pieces. No sarees, suits, silk or heavy work yet.", { n: minKg }) : t("A rough guess is fine. We weigh it and charge the real weight. Minimum {kg} kg for this service.", { kg: minKg })}</T>
       </View>
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>

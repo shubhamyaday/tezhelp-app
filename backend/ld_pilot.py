@@ -173,7 +173,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
         lat, lng = valid_point(b.lat, b.lng)
     if check_area and await pros_in(b.pincode, lat, lng) == 0:
         raise HTTPException(409, "We do not serve this pincode yet")
-    slot = next((s for s in slots_for(cfg, b.speed) if s["date"] == b.slot_date and s["start"] == b.slot_start), None) if b.speed in SPEEDS else None
+    slot = next((s for s in slots_for(cfg, b.speed) if s["date"] == b.slot_date and s["start"] == b.slot_start), None) if b.speed in C.ALL_SPEEDS else None
     if not slot or not slot.get("available", True):
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     attr = {k: str(v)[:100] for k, v in list(b.attribution.items())[:8] if k in ATTR_KEYS and v}
@@ -199,7 +199,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
         await db.users.update_one({"id": u["id"], "referred_by": {"$exists": False}}, {"$set": {"referred_by": {"code": partner["code"], "at": iso(now())}}})
     who = {"role": "admin" if actor else "customer", "id": (actor or u)["id"], "name": (actor or {}).get("name", b.name)}
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": who["role"], "actor_id": who["id"], "actor_name": who["name"], "note": f"Pilot order ({channel})"})
-    M.fire(f"New pilot order {o['no']}: {b.est_grams / 1000:g} kg, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {b.speed}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPartner code: {(partner or {}).get('code') or '-'}{' (referred by ' + ref + ')' if ref and ref != (partner or {}).get('code') else ''}\nPayment is pending. Assign a Pro from Pilot in the admin.")
+    M.fire(f"New pilot order {o['no']}: {C.qty_text(b.service, b.est_grams)}, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {C.SPEED_LABEL[b.speed]}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPartner code: {(partner or {}).get('code') or '-'}{' (referred by ' + ref + ')' if ref and ref != (partner or {}).get('code') else ''}\nPayment is pending. Assign a Pro from Pilot in the admin.")
     return o
 
 
@@ -222,12 +222,18 @@ async def rates():
     """Per kilo price including GST for each service and speed: the change in the payable amount for 10 more kilos, divided by 10 (so a flat fee is left out)."""
     cfg = await get_config()
     out = {}
+    piece = {}
+    for sp in C.speeds_of("iron_piece"):                    # ironing: the same sum, per piece
+        a, b = (quote(cfg, "iron_piece", sp, n * C.PIECE_GRAMS, enforce_min=False)["payable"] for n in (50, 100))
+        piece[sp] = round((b - a) / 50)
     for sv in SERVICES:
+        if C.per_piece(sv):
+            continue
         out[sv] = {}
         for sp in SPEEDS:
             a, b = quote(cfg, sv, sp, 10000, enforce_min=False)["payable"], quote(cfg, sv, sp, 20000, enforce_min=False)["payable"]
             out[sv][sp] = round((b - a) / 10)
-    return {"per_kg": out, "fee": quote(cfg, "wash_fold", "next_day", 10000, enforce_min=False).get("fee", 0)}
+    return {"per_kg": out, "per_piece": piece, "fee": quote(cfg, "wash_fold", "next_day", 10000, enforce_min=False).get("fee", 0)}
 
 
 class PilotQuoteIn(BaseModel):
@@ -297,7 +303,8 @@ async def place_order(b: PilotOrderIn, request: Request):
 
 def _timeline(o: dict) -> list:
     at = STAGE_AT.get(o["status"], 0)
-    return [{"key": k, "label": label, "done": i <= at and o["status"] != "cancelled"} for i, (k, label) in enumerate(STAGES)]
+    words = {"picked_up": "Clothes collected and counted", "washing": "Being ironed"} if C.per_piece(o["service"]) else {}
+    return [{"key": k, "label": words.get(k, label), "done": i <= at and o["status"] != "cancelled"} for i, (k, label) in enumerate(STAGES)]
 
 
 async def _by_token(token: str) -> dict:
@@ -508,13 +515,13 @@ async def orders_csv(code: str = "", start: str = "", end: str = "", admin: dict
             f["created_at"]["$gte"] = iso(at_ist(_day(start), "00:00"))
         if end:
             f["created_at"]["$lt"] = iso(at_ist(_day(end) + timedelta(days=1), "00:00"))
-    head = ["Order", "Placed (IST)", "Customer", "Mobile", "Pincode", "Service", "Speed", "Status", "Est kg", "Billed kg", "Total Rs", "Discount Rs", "Received Rs", "Coupon or partner code", "Referred by", "Ad source", "Ad campaign"]
+    head = ["Order", "Placed (IST)", "Customer", "Mobile", "Pincode", "Service", "Speed", "Status", "Est kg", "Billed kg", "Total Rs", "Discount Rs", "Received Rs", "Coupon or partner code", "Referred by", "Ad source", "Ad campaign", "Pieces (ironing)"]
     rows = []
     async for o in C._db().ld_orders.find(f, {"_id": 0}).sort("created_at", -1).limit(5000):
         q = o.get("final") or o["quote"]
         a = o.get("attribution") or {}
         rows.append([o["no"], _ist_text(o["created_at"]), o["customer_name"], o["customer_mobile"], o["pincode"], o["service"], o["speed"], o["status"], o["est_grams"] / 1000, (q.get("billable_grams") or 0) / 1000,
-                     q["payable"] / 100, q.get("discount", 0) / 100, o.get("paid", 0) / 100, o.get("coupon", ""), o.get("referred_by", ""), a.get("utm_source", ""), a.get("utm_campaign", "")])
+                     q["payable"] / 100, q.get("discount", 0) / 100, o.get("paid", 0) / 100, o.get("coupon", ""), o.get("referred_by", ""), a.get("utm_source", ""), a.get("utm_campaign", ""), q.get("pieces") or ""])
     return {"filename": f"pilot-orders{'-' + code.strip().upper() if code.strip() else ''}.csv", "csv": _csv(rows, head)}
 
 

@@ -14,6 +14,6 @@ LIVE = ('<script>fetch("https://api.tezhelp.com/api/laundry/policies/%s").then(f
         'if(d){document.getElementById("policy").innerHTML=d.html;document.title=d.title+" | TezHelp"}}).catch(function(){})</script>')
 nav = [(t, f"/{k}.html") for k, (t, _) in PL.CORE.items()]
 for key, (title, eff) in PL.CORE.items():
-    html = PL.page(title, PL.block(title, PL.default_body(key), eff), nav).replace("</body>", LIVE % key + "</body>")
+    html = PL.page(title, PL.block(title, PL.fill(PL.default_body(key), PL.C.DEFAULT_CONFIG), eff), nav).replace("</body>", LIVE % key + "</body>")
     open(os.path.join(ROOT, "legal", f"{key}.html"), "w", encoding="utf-8").write(html)
     print("wrote legal/%s.html" % key)

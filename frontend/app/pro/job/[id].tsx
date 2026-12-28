@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fileUrl } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useT } from "@/src/i18n";
-import { SERVICE, SPEED, Stepper, kgText, rupees, usePoll } from "@/src/laundry/kit";
+import { PIECE_GRAMS, SERVICE, SPEED, Stepper, isPiece, qtyText, rupees, usePoll } from "@/src/laundry/kit";
 import { eventId, sendStep } from "@/src/laundry/pro/queue";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Header, Icon, Input, Loading, Sheet, T, toast } from "@/src/ui";
@@ -25,6 +25,13 @@ const STEPS = [
   { key: "out", need: "ready", icon: "truck", title: "Start delivery", help: "Tap when you leave to deliver." },
   { key: "deliver", need: "out_for_delivery", icon: "door-open", title: "Deliver", help: "Take a photo at the door, or ask the customer for their 4-digit code.", photo: "Photo at the door", otp: true },
 ] as const;
+// Ironing by the piece: counted at the door, no scale, no washing or drying.
+const IRON_STEPS = [
+  { key: "collect", need: "assigned", icon: "list-checks", title: "Count and collect", help: "Count the clothes with the customer at their door. Enter the number of pieces and take a photo of them. This is what the customer pays for.", photo: "Photo of the clothes", weight: true },
+  STEPS[1],
+  { key: "fold", need: "washing", icon: "shirt", title: "Iron and fold", help: "Iron and fold every piece. Tap Done when they are ready." },
+  STEPS[5], STEPS[6],
+] as const;
 // Orders collected before weighing moved to the doorstep are still weighed once, after folding.
 const LEGACY_WEIGH = { key: "weigh", need: "washing", icon: "scale", title: "Weigh", help: "Put the folded clothes on the scale. Enter the weight and take a photo of the scale.", photo: "Photo of the scale", weight: true } as const;
 
@@ -39,7 +46,9 @@ export default function JobScreen() {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [kg, setKg] = useState(5);
   const estKg = j?.est_grams ? j.est_grams / 1000 : 0;
-  useEffect(() => { if (estKg) setKg(estKg); }, [estKg]);        // start the scale entry at what the customer booked
+  const piece = isPiece(j?.service);
+  const estQty = piece ? j.est_grams / PIECE_GRAMS : estKg;
+  useEffect(() => { if (estQty) setKg(estQty); }, [estQty]);        // start the scale entry at what the customer booked
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
@@ -51,10 +60,11 @@ export default function JobScreen() {
 
   const done = j.steps || {};
   const wash3 = ["wash", "dry", "fold"];
-  let cur: (typeof STEPS)[number] | typeof LEGACY_WEIGH | undefined;
-  if (j.status === "washing") cur = STEPS.find((s) => wash3.includes(s.key) && !done[s.key]) || (j.final_grams ? undefined : LEGACY_WEIGH);
-  else cur = STEPS.find((s) => s.need === j.status);
-  const idx = cur ? (cur.key === "weigh" ? 4 : STEPS.findIndex((s) => s.key === cur!.key)) : STEPS.length;
+  const steps: readonly ((typeof STEPS)[number] | (typeof IRON_STEPS)[number])[] = piece ? IRON_STEPS : STEPS;
+  let cur: (typeof STEPS)[number] | (typeof IRON_STEPS)[number] | typeof LEGACY_WEIGH | undefined;
+  if (j.status === "washing") cur = steps.find((s) => wash3.includes(s.key) && !done[s.key]) || (j.final_grams ? undefined : LEGACY_WEIGH);
+  else cur = steps.find((s) => s.need === j.status);
+  const idx = cur ? (cur.key === "weigh" ? 4 : steps.findIndex((s) => s.key === cur!.key)) : steps.length;
   const finished = ["delivered", "closed", "claim_open"].includes(j.status);
 
   const snap = async () => {
@@ -70,7 +80,7 @@ export default function JobScreen() {
     setBusy(true);
     try {
       const f: Record<string, string> = { step: cur.key, client_event_id: eid };
-      if (cur.key === "weigh" || cur.key === "collect") f.grams = String(Math.round(kg * 1000));
+      if (cur.key === "weigh" || cur.key === "collect") f.grams = String(Math.round(kg * (piece ? PIECE_GRAMS : 1000)));
       if (cur.key === "deliver" && otp) f.otp = otp;
       const r = await sendStep(j.id, f, photo);
       if (!r.sent) toast(t("No internet. This step is saved and will be sent soon."));
@@ -90,7 +100,7 @@ export default function JobScreen() {
           <T weight="bold" style={BIG}>{j.flat}, {j.address}</T>
           <T style={BIG} color={colors.muted}>{j.pincode}{j.landmark ? ` · ${j.landmark}` : ""}</T>
           {j.maps_url ? <Button testID="open-map" icon="navigation" title={t("Open in Maps")} onPress={() => Linking.openURL(j.maps_url)} style={{ minHeight: 56 }} /> : null}
-          <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label} · {kgText(j.final_grams || j.est_grams)}</T>
+          <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label} · {qtyText(j.service, j.final_grams || j.est_grams)}</T>
           <T weight="extrabold" color={colors.success} style={{ fontSize: 22, lineHeight: 28 }}>{t("You earn")} {rupees(j.pro_earning)}</T>
           {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}
           {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${j.masked_number.replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{t("Call customer (private number)")}</T></Pressable> : null}
@@ -99,7 +109,7 @@ export default function JobScreen() {
         <ChatButton orderId={j.id} />
 
         <View style={{ flexDirection: "row", gap: 4 }}>
-          {STEPS.map((s, i) => <View key={s.key} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < idx ? colors.success : i === idx ? colors.brandPrimary : colors.border }} />)}
+          {steps.map((s, i) => <View key={s.key} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < idx ? colors.success : i === idx ? colors.brandPrimary : colors.border }} />)}
         </View>
 
         {finished ? (
@@ -113,11 +123,11 @@ export default function JobScreen() {
           <Card style={{ gap: space.lg }} testID={`step-${cur.key}`}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
               <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><Icon name={cur.icon as any} size={28} color={colors.brandPrimary} /></View>
-              <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>{t("STEP")} {Math.min(idx + 1, 7)} / 7</T><T v="h1" style={{ fontSize: 24 }}>{t(cur.title)}</T></View>
+              <View style={{ flex: 1 }}><T v="caption" color={colors.muted}>{t("STEP")} {Math.min(idx + 1, steps.length)} / {steps.length}</T><T v="h1" style={{ fontSize: 24 }}>{t(cur.title)}</T></View>
             </View>
             {waiting ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }} testID="waiting-customer"><T weight="bold" style={BIG}>{t("Waiting for the customer to pay {amount} extra", { amount: rupees(j.balance_due) })}</T><T color={colors.muted}>{t("We have asked them. This unlocks by itself once they pay.")}</T></View> : null}
             <T style={BIG} color={colors.muted}>{t(cur.help)}</T>
-            {"weight" in cur && cur.weight ? <><T style={BIG} color={colors.muted}>{t("Customer booked {kg} kg", { kg: estKg })}</T><Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} /></> : null}
+            {"weight" in cur && cur.weight ? <><T style={BIG} color={colors.muted}>{piece ? t("Customer booked {n} pieces", { n: estQty }) : t("Customer booked {kg} kg", { kg: estKg })}</T>{piece ? <Stepper big value={kg} onChange={setKg} min={1} max={120} step={1} unit={t("pieces")} /> : <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} />}</> : null}
             {"photo" in cur && cur.photo ? (
               <View style={{ gap: space.sm }}>
                 {photo ? <Image source={{ uri: photo.uri }} style={{ width: "100%", height: 200, borderRadius: radius.md }} /> : null}

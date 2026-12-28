@@ -179,3 +179,11 @@ Service `iron_only` ("Iron only"): Rs 49/kg next-day, Rs 89/kg express, 5 kg min
 - Both screens now share three blocks: **Money received** (cash by the day it arrives: app payments and wallet top-ups, pilot QR payments, refunds paid back), **Orders by stage** (booked, delivered, in progress, cancelled) and **Sales and where the money goes** (order value to net revenue). Each figure is shown for Total, App and Pilot.
 - `ld_reports.revenue_totals(start, end, only=None)` takes `only="app"|"pilot"`; a ledger row belongs to pilot when its `ref` is a pilot order id. GST paid and Pro payouts belong to neither, so they appear in the total only.
 - `/admin/revenue` now also returns `by_source`, `pipeline` and `pilot` (to collect, received on orders in progress, to give back, order list). Guests are no longer counted as sign-ups in analytics.
+
+## Ironing by the piece, and Tez (28 Dec 2026)
+Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece next-day, Rs 15 express, Rs 30 Tez (back within 120 minutes).
+- New service `iron_piece`. The old `iron_only` (by the kilo) is retired: it cannot be booked, but orders already made with it are still billed by the kilo. A new key means prices saved in the live settings for the old service cannot leak into the new one.
+- An order is still stored in grams everywhere. For ironing, grams = pieces x 250 (`PIECE_GRAMS`), so Pro capacity and the kilo reports stay about right. Prices use `price_of()`, text uses `qty_text()` / `qtyText()`.
+- Third speed `tez`, only for `iron_piece` (`speeds_of()`). Hourly pickups 10:00 to 18:00, today and tomorrow, 30 minutes of notice. The 120 minutes start when the Pro marks the clothes collected (`do_step` resets `deliver_by`). Late Tez goes back to the next-day price, the same rule as Express. A Pro needs the express unlock for it.
+- Minimums 15 pieces (next-day, express) and 5 (Tez), editable in Admin > Settings. Most in one order: 60, and 15 for Tez (`max_pieces`). TezHelp's share is 25%, as for the other services now.
+- The Pro counts at the door with a photo instead of weighing, and the wash and dry steps are skipped.

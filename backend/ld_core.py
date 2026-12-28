@@ -46,10 +46,36 @@ def at_ist(day, hhmm: str) -> datetime:
     return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=IST)
 
 
-SERVICES = ("wash_fold", "wash_iron", "iron_only")
+SERVICES = ("wash_fold", "wash_iron", "iron_piece")    # what can be booked. "iron_only" (ironing by the kilo) was replaced by "iron_piece" on 28 Dec 2026: old orders keep it, new ones cannot use it
+RETIRED_SERVICES = ("iron_only",)
+IRONING = ("iron_piece", "iron_only")              # no washing or drying in these
+PIECE_GRAMS = 250                                 # an ironing order is counted, not weighed: its `grams` are always pieces x this, so Pro capacity and the kilo reports stay true
 AMB_SERVICES = ("wash_fold", "wash_iron")          # the ambassador program covers these two; ironing-only has no free kilos
 SPEEDS = ("next_day", "express")
-SERVICE_LABEL = {"wash_fold": "Wash + Fold", "wash_iron": "Wash + Iron", "iron_only": "Iron only"}
+ALL_SPEEDS = ("next_day", "express", "tez")        # tez: ironing only, back within `tez_minutes` of the pickup
+SERVICE_LABEL = {"wash_fold": "Wash + Fold", "wash_iron": "Wash + Iron", "iron_piece": "Iron only", "iron_only": "Iron only"}
+SPEED_LABEL = {"next_day": "next-day", "express": "express", "tez": "Tez (120 min)"}
+
+
+def speeds_of(service: str) -> tuple:
+    return ALL_SPEEDS if service == "iron_piece" else SPEEDS
+
+
+def per_piece(service: str) -> bool:
+    return service == "iron_piece"
+
+
+def pieces_of(grams: int) -> int:
+    return int(math.ceil(max(0, grams) / PIECE_GRAMS))
+
+
+def qty_text(service: str, grams: int) -> str:
+    """How much is in an order, the way people say it: "20 pieces" for ironing, "5.5 kg" for the rest."""
+    if per_piece(service):
+        n = pieces_of(grams)
+        return f"{n} piece{'' if n == 1 else 's'}"
+    return f"{grams / 1000:g} kg"
+
 
 DEFAULT_CONFIG = {
     "id": "global",
@@ -66,20 +92,25 @@ DEFAULT_CONFIG = {
     "pilot": {"mode": "login", "whatsapp": "", "upi_id": "", "payee": "TezHelp", "site_url": "https://app.tezhelp.com", "api_url": "https://api.tezhelp.com",
               "greeting": "Hi TezHelp! I would like to book a laundry pickup.\n\nName:\nAddress (house no, area, pincode):\nService (Wash + Fold or Wash + Iron):\nApprox. weight in kg:\nPickup date and time:\n\nOr book in a minute without logging in: {order_link}"},
     # Minimum order weight (grams) for each service and speed. Orders below it are not accepted. Pickup and delivery are free on every order. A lighter load found at pickup is billed at this weight.
-    "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}, "iron_only": {"next_day": 5000, "express": 5000}},
+    "min_order_grams": {"wash_fold": {"next_day": 5000, "express": 5000}, "wash_iron": {"next_day": 5000, "express": 5000}, "iron_only": {"next_day": 5000, "express": 5000},
+                        "iron_piece": {"next_day": 15 * PIECE_GRAMS, "express": 15 * PIECE_GRAMS, "tez": 5 * PIECE_GRAMS}},
+    "max_pieces": {"next_day": 60, "express": 60, "tez": 15},          # the most clothes in one ironing order
     # paise per kg of the weight taken at pickup
     "prices": {
         # TezHelp keeps commission_pct of what the customer pays; the Pro rate is worked out from it (see get_config)
         "wash_fold": {"next_day": {"customer": 6900, "commission_pct": 49}, "express": {"customer": 9900, "commission_pct": 55}},
         "wash_iron": {"next_day": {"customer": 10900, "commission_pct": 40}, "express": {"customer": 14900, "commission_pct": 50}},
         "iron_only": {"next_day": {"customer": 4900, "commission_pct": 40}, "express": {"customer": 8900, "commission_pct": 50}},
+        # ironing is paise per piece, not per kg
+        "iron_piece": {"next_day": {"customer": 1200, "commission_pct": 25}, "express": {"customer": 1500, "commission_pct": 25}, "tez": {"customer": 3000, "commission_pct": 25}},
     },
     "min_grams": 1000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
-    "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]]},
-    "cutoff": {"next_day": "23:55", "express": "11:00"},          # next_day: last time today to book for tomorrow (any slot, morning included); express: last time to book same-day
-    "slots_off": {"next_day": [], "express": []},                 # pickup slots (by start time) the admin has switched off; customers see them greyed out
+    "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]],
+              "tez": [[f"{h}:00", f"{h + 1}:00"] for h in range(10, 18)]},
+    "cutoff": {"next_day": "23:55", "express": "11:00", "tez": "18:00"},          # next_day: last time today to book for tomorrow (any slot, morning included); express: last time to book same-day
+    "slots_off": {"next_day": [], "express": [], "tez": []},                 # pickup slots (by start time) the admin has switched off; customers see them greyed out
     "advance_days": 15,                                          # how many days ahead a customer can book a pickup (today + this many)
     "dispatch_lead_hours": 24,                                   # an order booked further ahead than this is held, then offered to Pros this long before pickup
     # Cancelling: `until` is the last stage a customer can cancel in on their own ("booked" = before a Pro is assigned, "assigned" = until pickup). A cancellation closer to pickup than
@@ -87,9 +118,10 @@ DEFAULT_CONFIG = {
     "cancel": {"until": "assigned", "free_hours": 0, "fee": 0},
     # Rescheduling: the customer moves the pickup to another open slot, up to `max_times`, and no later than `min_hours` before the current pickup. An assigned Pro is released and the order is offered again.
     "reschedule": {"enabled": True, "max_times": 2, "min_hours": 2},
-    "min_lead_minutes": {"next_day": 60, "express": 30},
+    "min_lead_minutes": {"next_day": 60, "express": 30, "tez": 30},
+    "tez_minutes": 120,                                           # Tez: back this long after the clothes are collected
     "deliver_by": {"next_day": "20:00", "express": "21:00"},      # next_day: the day after pickup; express: the pickup day
-    "offer_minutes": {"next_day": 15, "express": 5}, "alert_minutes": {"next_day": 45, "express": 15},
+    "offer_minutes": {"next_day": 15, "express": 5, "tez": 5}, "alert_minutes": {"next_day": 45, "express": 15, "tez": 10},
     "problem_window_hours": 48, "late_credit": 5000, "claim_order_cap": 200000, "claim_item_multiple": 10,
     "payout": {"min_withdraw": 20000, "withdraws_per_day": 2, "batch_time": "21:00"},
     "unlock": {"wash_iron_min_points": 200, "express_min_points": 600},
@@ -143,12 +175,13 @@ async def get_config() -> dict:
 def min_order_grams(cfg: dict, service: str = "", speed: str = "") -> int:
     """The least weight an order of this service and speed can be (and is billed at)."""
     v = ((cfg.get("min_order_grams") or {}).get(service) or {}).get(speed)
-    return max(int(cfg["min_grams"]), int(v)) if v else int(cfg["min_grams"])
+    floor = PIECE_GRAMS if per_piece(service) else int(cfg["min_grams"])
+    return max(floor, int(v)) if v else floor
 
 
 def billable_grams(grams: int, cfg: dict, service: str = "", speed: str = "") -> int:
-    """Weight at pickup rounded up to the next half kilo, never below the minimum charge for this service and speed."""
-    step = cfg["round_grams"]
+    """Weight at pickup rounded up to the next half kilo, never below the minimum charge for this service and speed. Ironing is counted, so it only rounds to whole pieces."""
+    step = PIECE_GRAMS if per_piece(service) else cfg["round_grams"]
     return max(min_order_grams(cfg, service, speed), int(math.ceil(max(grams, 0) / step) * step))
 
 
@@ -169,6 +202,11 @@ def gst_of(taxable: int, pct: float) -> int:
 
 def amount_for(grams: int, rate: int) -> int:
     return int(round(grams * rate / 1000))
+
+
+def price_of(service: str, grams: int, rate: int) -> int:
+    """The price of an order in paise. `rate` is per piece for ironing and per kg for everything else."""
+    return pieces_of(grams) * int(rate) if per_piece(service) else amount_for(grams, rate)
 
 
 def ceil_to(v: float, step: int) -> int:
@@ -218,7 +256,7 @@ def check_coupon(c: dict, subtotal: int, service: str, first_order: bool, stats:
         raise HTTPException(400, COUPON_WHY[st])
     if c.get("first_order_only") and not first_order:
         raise HTTPException(400, "That code is only for your first order")
-    if c.get("services") and service not in c["services"]:
+    if c.get("services") and service not in c["services"] and not (service == "iron_piece" and "iron_only" in c["services"]):   # a code saved for ironing by the kilo works for ironing by the piece
         raise HTTPException(400, "That code does not work for this service")
     if c.get("min_order") and subtotal < int(c["min_order"]):
         raise HTTPException(400, f"That code needs an order of at least Rs {int(c['min_order']) // 100}")
@@ -241,23 +279,27 @@ async def coupon_stats(code: str, user_id: Optional[str] = None) -> dict:
 
 
 def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None, enforce_min: bool = True, amb: Optional[dict] = None) -> dict:
-    if service not in SERVICES or speed not in SPEEDS:
-        raise HTTPException(400, "Choose a service and a speed")
+    if service in RETIRED_SERVICES and not enforce_min:          # an order booked by the kilo before the change is still billed the way it was booked
+        pass
+    elif service not in SERVICES or speed not in speeds_of(service):
+        raise HTTPException(400, "Tez is only for ironing. Choose next-day or express" if speed == "tez" and service in SERVICES else "Choose a service and a speed")
     if grams < 1 or grams > cfg["max_grams"]:
         raise HTTPException(400, f"Weight must be up to {cfg['max_grams'] // 1000} kg")
     mn = min_order_grams(cfg, service, speed)
     if enforce_min and grams < mn:
-        raise HTTPException(400, f"The minimum order for {SERVICE_LABEL[service]}, {speed.replace('_', '-')} is {mn / 1000:g} kg")
+        raise HTTPException(400, f"The minimum order for {SERVICE_LABEL[service]}, {SPEED_LABEL[speed]} is {qty_text(service, mn)}")
+    if enforce_min and per_piece(service) and pieces_of(grams) > int(cfg["max_pieces"][speed]):
+        raise HTTPException(400, f"The most for {SERVICE_LABEL[service]}, {SPEED_LABEL[speed]} is {cfg['max_pieces'][speed]} pieces in one order")
     pr = kg_price(cfg, service, speed)
     bg = billable_grams(grams, cfg, service, speed)
-    subtotal = amount_for(bg, pr["customer"])
+    subtotal = price_of(service, bg, pr["customer"])
     discount, applied = 0, ""
     code = (code or "").strip().upper()
     ambassador = None
     if amb and speed == "next_day":                              # the ambassador benefit: free kilos first, then the ambassador rate
         free_g = max(0, min(bg, int((amb.get("free_left") or {}).get(service, 0))))
         rate = min(int(pr["customer"]), int((amb.get("rate") or {}).get(service, pr["customer"])))
-        discount = subtotal - amount_for(bg - free_g, rate)
+        discount = subtotal - price_of(service, bg - free_g, rate)
         ambassador = {"free_grams": free_g, "paid_grams": bg - free_g, "rate": rate, "discount": discount, "free_left": max(0, int((amb.get("free_left") or {}).get(service, 0)) - free_g)}
         if code:
             raise HTTPException(400, "Your ambassador benefit cannot be combined with a coupon. Remove the code to use the benefit.")
@@ -274,7 +316,7 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     pro_share = pro_part(subtotal, pr["commission_pct"])        # exactly the declared share of the price, before any coupon (a coupon is TezHelp's cost)
     gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
     gst = gp["gst"]
-    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
+    return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "pieces": pieces_of(bg) if per_piece(service) else 0, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
             "ambassador": ambassador, "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
 
 
@@ -291,7 +333,7 @@ def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_p
 def pro_earning(cfg: dict, service: str, speed: str, grams: int) -> int:
     """What the Pro earns for this weight: the declared % of the price of the whole order."""
     e = kg_price(cfg, service, speed)
-    return pro_part(amount_for(billable_grams(grams, cfg, service, speed), e["customer"]), e["commission_pct"])
+    return pro_part(price_of(service, billable_grams(grams, cfg, service, speed), e["customer"]), e["commission_pct"])
 
 
 # ---------------------------------------------------------------- slots
@@ -303,7 +345,9 @@ def slots_for(cfg: dict, speed: str, at: Optional[datetime] = None) -> list:
     cutoff = cfg["cutoff"][speed]
     ahead = max(1, int(cfg.get("advance_days", 15)))
     days = [at.date() + timedelta(days=n) for n in range(ahead + 1)]
-    if speed == "express" and at >= at_ist(at.date(), cutoff):
+    if speed == "tez":
+        days = days[:2]                                  # Tez is for clothes needed soon: today and tomorrow
+    if speed != "next_day" and at >= at_ist(at.date(), cutoff):
         days = days[1:]                                 # today's express cut-off has passed; later days are open
     for d in days:
         for s, e in cfg["slots"][speed]:
@@ -315,7 +359,7 @@ def slots_for(cfg: dict, speed: str, at: Optional[datetime] = None) -> list:
             gap = (d - at.date()).days
             name = "Today" if gap == 0 else "Tomorrow" if gap == 1 else d.strftime("%a %-d %b")
             on = s not in (cfg.get("slots_off") or {}).get(speed, [])
-            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d)), "available": on, "note": "" if on else "Not available right now"})
+            out.append({"date": d.isoformat(), "start": s, "end": e, "label": f"{name} {s}-{e}", "deliver_by": iso(deliver_by(cfg, speed, d, e)), "available": on, "note": "" if on else "Not available right now"})
     return out
 
 
@@ -349,7 +393,9 @@ def reschedule_policy(cfg: dict, o: dict, at: Optional[datetime] = None) -> dict
     return {"allowed": True, "left": left, "why": ""}
 
 
-def deliver_by(cfg: dict, speed: str, pickup_day) -> datetime:
+def deliver_by(cfg: dict, speed: str, pickup_day, slot_end: str = "") -> datetime:
+    if speed == "tez":                                   # until the clothes are collected this is the latest it can be; the clock starts for real at pickup (see do_step)
+        return at_ist(pickup_day, slot_end or cfg["cutoff"]["tez"]) + timedelta(minutes=int(cfg["tez_minutes"]))
     day = pickup_day if speed == "express" else pickup_day + timedelta(days=1)
     return at_ist(day, cfg["deliver_by"][speed])
 

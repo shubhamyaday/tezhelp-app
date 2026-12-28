@@ -16,7 +16,8 @@ If you would rather have unspent wallet money back in your bank account, email u
 | Your clothes weigh less than the minimum order weight | You are billed at the minimum weight, so the refund for a lighter load stops at that minimum. |
 | Your clothes weigh more than you booked | No refund applies. You pay the extra before delivery. |
 | Next-day order delivered late | A ₹50 credit in your wallet. |
-| Express order delivered late | The express extra is refunded to your wallet. |
+| Fewer or more pieces than you booked, for ironing only | You pay for the pieces counted at pickup, with the same refund, minimum and extra payment rules as for weight. |
+| Express or Tez order delivered late | What you paid above the next-day price is refunded to your wallet. |
 | Damage, loss, a stain left, or a wash you are not happy with | We wash again for free, or pay for the damage up to ₹2,000, after we review your report. Payment is made to your wallet. |
 
 ## 3. Reporting a problem

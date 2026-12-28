@@ -222,16 +222,25 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
     weighed = False
     if step == "collect":
         # The Pro weighs the clothes at the customer's door, with a photo of the scale, and that weight is what is billed.
-        if grams < 500 or grams > cfg["max_grams"] * 2:
+        if C.per_piece(cur["service"]):                         # ironing is counted, with a photo of the clothes
+            if grams < C.PIECE_GRAMS or grams % C.PIECE_GRAMS or grams > cfg["max_grams"]:
+                raise HTTPException(400, "Enter the number of pieces")
+            if not photo:
+                raise HTTPException(400, "Take a photo of the clothes you counted")
+        elif grams < 500 or grams > cfg["max_grams"] * 2:
             raise HTTPException(400, "Enter the weight in kg")
         if not photo:
             raise HTTPException(400, "Take a photo of the clothes on the scale")
+        if cur["speed"] == "tez":                               # the 120 minutes start when the clothes are collected
+            sets["deliver_by"] = iso(at + timedelta(minutes=int(cfg["tez_minutes"])))
         sets["photos.bag"] = photo
         weighed = True
     elif step == "sort" and photo:
         sets["photos.stain"] = photo
     elif step in ("wash", "dry", "fold"):
-        order_ = ("wash", "dry", "fold")
+        order_ = ("fold",) if C.per_piece(cur["service"]) else ("wash", "dry", "fold")
+        if step not in order_:
+            raise HTTPException(409, "This order is only for ironing")
         for prior in order_[:order_.index(step)]:
             if prior not in (cur.get("steps") or {}):
                 raise HTTPException(409, f"Finish '{prior}' first")
@@ -271,8 +280,8 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         sets["final"] = final
         sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
-            await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: weighed {grams / 1000:g} kg vs {cur['est_grams'] / 1000:g} kg estimate", "heavy")
-            await notify(cur["customer_id"], "booking_update", "Your laundry weighed more", f"{cur['no']}: {grams / 1000:g} kg on the scale (you booked {cur['est_grams'] / 1000:g} kg). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
+            await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: {'counted' if C.per_piece(cur['service']) else 'weighed'} {C.qty_text(cur['service'], grams)} vs {C.qty_text(cur['service'], cur['est_grams'])} estimate", "heavy")
+            await notify(cur["customer_id"], "booking_update", "More clothes than you booked" if C.per_piece(cur["service"]) else "Your laundry weighed more", f"{cur['no']}: {C.qty_text(cur['service'], grams)} {'counted' if C.per_piece(cur['service']) else 'on the scale'} (you booked {C.qty_text(cur['service'], cur['est_grams'])}). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
     elif step == "out":
         if cur.get("balance_due", 0) > 0:
             raise HTTPException(409, f"Waiting for the customer to pay the extra Rs {cur['balance_due'] // 100}. We will tell you when it is done.")
@@ -296,7 +305,7 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
     if weighed:
         await settle_weighing(new, at)
     if step == "collect":
-        await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your laundry.", f"/orders/{o['id']}")
+        await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your clothes.", f"/orders/{o['id']}")
     if step == "out":
         await notify(cur["customer_id"], "booking_update", "On the way", f"Your clean clothes are out for delivery. Code to share at the door: {cur['otp']}", f"/orders/{o['id']}", must_see=True)
     if step == "deliver":
@@ -317,11 +326,11 @@ async def settle_weighing(o: dict, at):
         diff = paid - final
         await C.post("settle_refund", o["id"], [(f"order_paid:{o['id']}", diff, 0), (f"cust_credit:{cid}", 0, diff)])
         await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"paid": final, "refunded": diff}})
-        await notify(cid, "booking_update", "Money back in your wallet", f"{o['no']} weighed {o['final_grams'] / 1000:g} kg. Rs {diff // 100} went back to your wallet.", f"/orders/{o['id']}", must_see=True)
+        await notify(cid, "booking_update", "Money back in your wallet", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_text(o['service'], o['final_grams'])}. Rs {diff // 100} went back to your wallet.", f"/orders/{o['id']}", must_see=True)
     elif final > paid:
         due = final - paid
         await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"balance_due": due, "due_at": iso(at)}})
-        await notify(cid, "booking_update", "A little more to pay", f"{o['no']} weighed {o['final_grams'] / 1000:g} kg. Please pay Rs {due // 100} more so we can deliver.", f"/orders/{o['id']}", must_see=True)
+        await notify(cid, "booking_update", "A little more to pay", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_text(o['service'], o['final_grams'])}. Please pay Rs {due // 100} more so we can deliver.", f"/orders/{o['id']}", must_see=True)
 
 
 async def finish_delivery(o: dict, pro: dict, at):
@@ -351,11 +360,11 @@ async def finish_delivery(o: dict, pro: dict, at):
             note = f"Late: Rs {c // 100} credit added"
         else:
             nd = kg_price(cfg, o["service"], "next_day")["customer"]
-            prem = max(0, amount_for(o["billable_grams"], q["rate"] - nd))
+            prem = max(0, C.price_of(o["service"], o["billable_grams"], q["rate"] - nd))
             prem_gst = int(prem * (q.get("gst", 0) - gst_of(q.get("fee", 0), q.get("gst_pct", 0))) / max(1, q["subtotal"] - q.get("discount", 0)) + 0.5)   # the premium carries the same blended GST as the service part of the order
             if prem:
                 await C.post("late_refund", o["id"], [("revenue", prem, 0), ("gst_payable", prem_gst, 0), (f"cust_credit:{cid}", 0, prem + prem_gst)] if prem_gst else [("revenue", prem, 0), (f"cust_credit:{cid}", 0, prem)])
-            note = f"Late: express premium Rs {(prem + prem_gst) / 100:g} refunded"
+            note = f"Late: {'Tez' if o['speed'] == 'tez' else 'express'} premium Rs {(prem + prem_gst) / 100:g} refunded"
         await notify(cid, "booking_update", "Sorry we were late", note, f"/orders/{o['id']}")
         await C.event(o["id"], "late", {"role": "system"}, note)
     await db.ld_pros.update_one({"id": pid}, {"$inc": {"total_n": 1, "on_time_n": 0 if late else 1}})

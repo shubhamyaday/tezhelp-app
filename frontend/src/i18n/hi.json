@@ -425,5 +425,13 @@
  "Being washed": "धुल रहे हैं",
  "On the way back": "वापस आ रहे हैं",
  "Problem under review": "समस्या की जाँच जारी",
- "How much laundry? (weight)": "कितने कपड़े? (सूखा वज़न)"
+ "How much laundry? (weight)": "कितने कपड़े? (सूखा वज़न)",
+ "Count and collect": "कपड़े गिनकर लें",
+ "Count the clothes with the customer at their door. Enter the number of pieces and take a photo of them. This is what the customer pays for.": "ग्राहक के दरवाज़े पर उनके साथ कपड़े गिनें। कपड़ों की संख्या लिखें और फ़ोटो लें। ग्राहक इसी संख्या का पैसा देता है।",
+ "Photo of the clothes": "कपड़ों की फ़ोटो",
+ "Iron and fold": "प्रेस करके तह करें",
+ "Iron and fold every piece. Tap Done when they are ready.": "हर कपड़ा प्रेस करके तह करें। तैयार होने पर Done दबाएँ।",
+ "Customer booked {n} pieces": "ग्राहक ने {n} कपड़े बुक किए",
+ "pieces": "कपड़े",
+ "Tez: 120 minutes": "तेज़: 120 मिनट"
 }

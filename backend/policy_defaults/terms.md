@@ -2,7 +2,7 @@ These terms are an agreement between you and TezHelp Hospitality ("TezHelp", "we
 
 ## 1. About TezHelp
 
-TezHelp is an on-demand laundry marketplace. Customers book wash and fold or wash and iron, and a **Laundry Pro**, an independent, ID-verified service provider from the customer's own area, collects, washes and returns the clothes. Laundry Pros are independent service providers, not employees of TezHelp. You must be at least 18 years old and able to enter a binding contract.
+TezHelp is an on-demand laundry marketplace. Customers book wash and fold, wash and iron, or ironing only, and a **Laundry Pro**, an independent, ID-verified service provider from the customer's own area, collects, washes and returns the clothes. Laundry Pros are independent service providers, not employees of TezHelp. You must be at least 18 years old and able to enter a binding contract.
 
 ## 2. Where we serve
 
@@ -16,9 +16,11 @@ Give accurate information, including a correct address and map location, and kee
 
 You pay by the kilo for the weight of your clothes, taken by your Laundry Pro on a scale at your door when they collect it, with a photo of the scale in the app, rounded up to the next half kilo, with a minimum order weight for each service and speed ({{min_weight}}). We do not accept orders below the minimum, and a load that weighs less when it is weighed is billed at the minimum. Current prices are shown in the app and on our website before you order, and are before GST. GST at the applicable rates is added to your order, both on the Laundry Pro's service (charged on the Pro's behalf) and on TezHelp's own service charges, together with a flat Trust & Safety Fee on each order that is accepted and completed. The fee helps cover identity verification, safety screening, fraud prevention and order protection. The fee and the GST are shown before you confirm and again on your invoice. When you book, the estimated total is paid from your TezHelp wallet. Your Laundry Pro weighs your clothes on a scale and photographs the weight, and you are charged for the real weight only. If it weighs less than you booked, the difference goes back to your wallet. If it weighs more, you pay the extra before delivery. Adding money to your wallet carries no GST or fee. Pickup and delivery are free on every order. Please be available at the pickup and delivery times, and hand over the bag and receive it yourself or through someone you trust.
 
+Ironing only is priced by the piece, not by weight. Your Laundry Pro counts the clothes with you at your door and photographs them, and you pay for the number counted, with a minimum order of {{min_pieces}}. If there are fewer or more pieces than you booked, the difference is settled in the same way as a difference in weight. Ironing only is for everyday clothes. We do not take sarees, suits, silk or clothes with heavy work for ironing at present.
+
 ## 5. Pickup and delivery times
 
-Next-day orders are returned by 8 pm the next day. Express orders are returned by 9 pm the same day. Cut-off times for booking are shown in the app. If a next-day order is late you receive a credit of ₹50, and if an express order is late you are refunded the express extra.
+Next-day orders are returned by 8 pm the next day. Express orders are returned by 9 pm the same day. Tez orders, which are for ironing only, are returned within 120 minutes of the time your clothes are collected. Cut-off times for booking are shown in the app. If a next-day order is late you receive a credit of ₹50, and if an Express or Tez order is late you are refunded what you paid above the next-day price.
 
 ## 6. Payments, coupons and referrals
 
