@@ -104,7 +104,7 @@ async def my_ambassador(user: dict = Depends(customer_only)):
 @orders_router.get("/prices")
 async def prices():
     cfg = await get_config()
-    return {"prices": {sv: cfg["prices"][sv] for sv in SERVICES}, "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "min_order_grams": {sv: {sp: C.min_order_grams(cfg, sv, sp) for sp in C.speeds_of(sv)} for sv in SERVICES}, "piece_grams": C.PIECE_GRAMS, "max_pieces": cfg["max_pieces"],
+    return {"prices": {sv: cfg["prices"][sv] for sv in SERVICES}, "min_kg": cfg["min_grams"] // 1000, "max_kg": cfg["max_grams"] // 1000, "tips": cfg["tip_options"], "support_phone": cfg["support_phone"], "gst_pct": cfg["gst"]["pct"], "gst_service_pct": cfg["gst"].get("service_pct", 0), "trust_fee": cfg["trust_fee"]["amount"], "min_order_grams": {sv: {sp: C.min_order_grams(cfg, sv, sp) for sp in C.speeds_of(sv)} for sv in SERVICES}, "piece_grams": C.PIECE_GRAMS, "max_pieces": cfg["max_pieces"], "tez_minutes": cfg["tez_minutes"], "tez_hours": {"from": cfg["slots"]["tez"][0][0], "to": cfg["slots"]["tez"][-1][1]},
             "not_accepted": ["Leather", "Shoes", "Carpets", "Dry-clean-only clothes"], "coupons": [c["code"] for c in cfg["coupons"] if c.get("public") and coupon_state(c, {}) == "active"]}
 
 
