@@ -21,7 +21,7 @@ const LEVELS: [string, string, string, string, A][] = [
 const DAY: [string, string][] = [
   ["An offer arrives", "You see the pincode and distance, not the address. Next-day offers stay open for 15 minutes and express offers for 5, so accept only what you can do."],
   ["You accept, then you see the address", "After you accept you get the full address, the landmark and a map link, and a chat opens with the customer."],
-  ["Pickup", "Collect the bag in the slot the customer chose. Pickup windows run 7 to 11 am and 5 to 9 pm."],
+  ["Pickup", "Collect the bag in the slot the customer chose. Pickup windows run 7 to 11 am and 5 to 9 pm. Tez ironing pickups run from 10 am to 9 pm, and those clothes go back within 120 minutes of pickup."],
   ["Weigh on a scale and take a photo", "Weigh the clothes at the customer's door when you pick them up, and photograph the scale. The customer sees the photo and pays for the real weight only."],
   ["Wash, dry, fold or iron", "Follow the care note the customer left. Leather, shoes, carpets and dry-clean-only clothes are not accepted."],
   ["Deliver by 8 pm the next day", "Express orders are delivered the same day, by 9 pm. The customer gives you a 4-digit code at the door."],

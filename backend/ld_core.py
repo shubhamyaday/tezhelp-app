@@ -108,8 +108,8 @@ DEFAULT_CONFIG = {
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
     "slots": {"next_day": [["07:00", "09:00"], ["09:00", "11:00"], ["17:00", "19:00"], ["19:00", "21:00"]], "express": [["07:00", "09:00"], ["09:00", "11:00"]],
-              "tez": [[f"{h}:00", f"{h + 1}:00"] for h in range(10, 18)]},
-    "cutoff": {"next_day": "23:55", "express": "11:00", "tez": "18:00"},          # next_day: last time today to book for tomorrow (any slot, morning included); express: last time to book same-day
+              "tez": [[f"{h}:00", f"{h + 1}:00"] for h in range(10, 21)]},
+    "cutoff": {"next_day": "23:55", "express": "11:00", "tez": "20:30"},          # next_day: last time today to book for tomorrow (any slot, morning included); express: last time to book same-day
     "slots_off": {"next_day": [], "express": [], "tez": []},                 # pickup slots (by start time) the admin has switched off; customers see them greyed out
     "advance_days": 15,                                          # how many days ahead a customer can book a pickup (today + this many)
     "dispatch_lead_hours": 24,                                   # an order booked further ahead than this is held, then offered to Pros this long before pickup
