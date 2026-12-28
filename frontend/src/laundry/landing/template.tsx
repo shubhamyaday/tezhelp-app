@@ -166,7 +166,7 @@ export function Accordion({ q, a, open, onToggle, testID }: { q: string; a: stri
 }
 
 /** Top bar. `links` show on wide screens only. */
-export function NavBar({ links, action }: { links?: { label: string; testID?: string; onPress: () => void }[]; action: { label: string; testID?: string; onPress: () => void; solid?: boolean } }) {
+export function NavBar({ links, action }: { links?: { label: string; testID?: string; onPress: () => void }[]; action?: { label: string; testID?: string; onPress: () => void; solid?: boolean } }) {
   const { colors } = useTheme();
   const { t } = useT();
   const insets = useSafeAreaInsets();
@@ -178,7 +178,7 @@ export function NavBar({ links, action }: { links?: { label: string; testID?: st
         <Pressable onPress={() => router.push("/welcome")} accessibilityRole="link"><Logo size={40} /></Pressable>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xl }}>
           {wide ? links?.map((l) => <T key={l.label} testID={l.testID} weight="semibold" onPress={l.onPress}>{t(l.label)}</T>) : null}
-          <Button testID={action.testID} small variant={action.solid ? "primary" : "outline"} title={t(action.label)} onPress={action.onPress} />
+          {action ? <Button testID={action.testID} small variant={action.solid ? "primary" : "outline"} title={t(action.label)} onPress={action.onPress} /> : null}
         </View>
       </View>
     </View>

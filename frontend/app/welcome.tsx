@@ -167,7 +167,6 @@ export default function Welcome() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface }}>
       <NavBar
         links={[{ label: "Prices", onPress: () => {} }, { label: "Become a Laundry Pro", testID: "nav-pro", onPress: () => router.push("/pros") }]}
-        action={{ label: "Log in", testID: "nav-login", onPress: () => router.push("/auth/login") }}
       />
 
       {/* hero */}
@@ -185,7 +184,6 @@ export default function Welcome() {
             <T color={colors.muted} style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>{t("Book a pickup and a verified person from your area collects your clothes, washes them, folds or irons them and brings them back. Pickup and delivery are free. You pay by the kilo, on the weight shown on a scale, or by the piece for ironing. Need shirts ironed fast? Tez brings them back in 120 minutes.")}</T>
             <View style={{ flexDirection: "row", gap: space.md, flexWrap: "wrap" }}>
               <Button testID="start-order" title={t("Start your order")} onPress={startOrder} style={{ minWidth: 200 }} />
-              {!pilotOn ? <Button testID="hero-login" variant="outline" title={t("Log in")} onPress={() => router.push("/auth/login")} /> : null}
               {pilotOn && pilot.data?.whatsapp_url ? <Button testID="order-whatsapp" variant="outline" title={t("Order on WhatsApp")} onPress={() => { track("whatsapp_click", { source: "welcome" }); Platform.OS === "web" ? window.open(pilot.data.whatsapp_url, "_blank") : Linking.openURL(pilot.data.whatsapp_url); }} /> : null}
             </View>
             <PincodeCheck onOrder={startOrder} />
