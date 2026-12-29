@@ -20,7 +20,6 @@ const tags = `
     <meta property="og:type" content="website" />
     <meta property="og:title" content="${TITLE}" />
     <meta property="og:description" content="${OG}" />
-    <meta property="og:url" content="https://app.tezhelp.com/" />
     <meta property="og:image" content="https://app.tezhelp.com/brand/tezhelp-share-1200x600.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
