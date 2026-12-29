@@ -25,7 +25,7 @@ const tags = `
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="600" />
-    <meta property="og:image:alt" content="TezHelp: your laundry back by 8 pm the next day. Wash and fold Rs 69 a kg, wash and iron Rs 109 a kg, Tez ironing back in 120 minutes." />
+    <meta property="og:image:alt" content="TezHelp: your laundry back by 8 pm the next day. Wash and fold Rs 69 a kg, wash and iron Rs 109 a kg, ironing Rs 12 a piece, Tez ironing back in 120 minutes." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${TITLE}" />
     <meta name="twitter:description" content="${OG}" />
