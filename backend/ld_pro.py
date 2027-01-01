@@ -236,12 +236,34 @@ async def weighed_lines(cfg: dict, cur: dict, pro: dict, grams: int, lines: Opti
     return out
 
 
+async def go_back(o: dict, pro: dict, ceid: str, at) -> dict:
+    """Back to step 1 after a mistake at pickup (wrong weight, wrong services, wrong photo). Allowed until washing starts. The weighing is cleared so the Pro does it again;
+    what the customer paid stays as it is, and the new weight is settled against it (a refund if it is now less, a balance to pay if it is more)."""
+    db = C._db()
+    if ceid and await db.ld_client_events.find_one({"id": ceid}):
+        return _job_view(await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0}))
+    cur = await db.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+    done = cur.get("steps") or {}
+    if cur["status"] not in ("picked_up", "washing") or "collect" not in done or any(k in done for k in ("wash", "dry", "fold", "weigh")):
+        raise HTTPException(409, "You can only go back to step 1 before washing starts")
+    actor = {"role": "pro", "id": pro["user_id"], "name": pro["name"]}
+    t = iso(at)
+    await db.ld_orders.update_one({"id": cur["id"]}, {"$set": {"status": "assigned", "balance_due": 0, "pro_earning": 0, "updated_at": t},
+                                                      "$unset": {"steps.collect": "", "steps.sort": "", "photos.bag": "", "photos.scale": "", "photos.stain": "", "final": "", "final_grams": "", "billable_grams": ""}})
+    await db.ld_order_events.insert_one({"id": uid(), "order_id": cur["id"], "at": t, "from": cur["status"], "to": "assigned", "kind": "back", "actor_role": "pro", "actor_id": actor["id"], "actor_name": actor["name"], "note": "Pro went back to step 1 to redo the weighing"})
+    if ceid:
+        await db.ld_client_events.insert_one({"id": ceid, "order_id": cur["id"], "step": "back", "at": t})
+    return _job_view(await db.ld_orders.find_one({"id": cur["id"]}, {"_id": 0}))
+
+
 async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str = "", otp: str = "", ceid: str = "", at=None, lines: Optional[list] = None) -> dict:
     """One tap of the checklist. Idempotent on client_event_id so a flaky connection or an offline queue can resend safely."""
     at = at or now()
     db = C._db()
-    if step not in STEP_RULES:
+    if step not in STEP_RULES and step != "back":
         raise HTTPException(400, "Unknown step")
+    if step == "back":
+        return await go_back(o, pro, ceid, at)
     if ceid:
         prev = await db.ld_client_events.find_one({"id": ceid})
         if prev:

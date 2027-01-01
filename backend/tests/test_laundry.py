@@ -2091,3 +2091,31 @@ def test_pro_without_iron_unlock_cannot_add_ironing_at_pickup():
         assert e.value.status_code == 403
     import asyncio
     asyncio.run(go())
+
+
+def test_pro_can_go_back_to_step_one_and_reweigh():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book_services(cust, ["wash_fold"])
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "back")                                              # nothing to undo yet
+        await P.do_step(raw, pro, "collect", photo="/f/s.jpg", lines=[{"service": "wash_fold", "grams": 9000}])     # a slip: 9 kg instead of 7
+        due = (await d.ld_orders.find_one({"id": o["id"]}))["balance_due"]
+        assert due > 0
+        await P.do_step(raw, pro, "back")
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["status"] == "assigned" and cur["balance_due"] == 0 and "final" not in cur and "collect" not in cur["steps"]
+        await P.do_step(raw, pro, "collect", photo="/f/s2.jpg", lines=[{"service": "wash_fold", "grams": 7000}])
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        assert cur["status"] == "picked_up" and cur["final_grams"] == 7000 and cur["balance_due"] == cur["final"]["payable"] - cur["paid"]
+        await P.do_step(raw, pro, "sort")
+        await P.do_step(raw, pro, "wash")
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "back")                                              # washing has started
+        assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())

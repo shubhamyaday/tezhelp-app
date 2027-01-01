@@ -66,6 +66,7 @@ export default function JobScreen() {
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
   const [eid, setEid] = useState(eventId());
+  const [confirmBack, setConfirmBack] = useState(false);
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
   if (!user) return <Redirect href={{ pathname: "/auth/login", params: { next: "/pro" } }} />;
@@ -106,6 +107,17 @@ export default function JobScreen() {
       const r = await sendStep(j.id, f, photo);
       if (!r.sent) toast(t("No internet. This step is saved and will be sent soon."));
       setPhoto(null); setOtp(""); setEid(eventId());
+      await reload();
+    } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  const canBack = !finished && ["picked_up", "washing"].includes(j.status) && !!done.collect && !["wash", "dry", "fold", "weigh"].some((k) => done[k]);
+  const goBack = async () => {
+    if (!confirmBack) { setConfirmBack(true); return; }
+    setBusy(true);
+    try {
+      await sendStep(j.id, { step: "back", client_event_id: eventId() });
+      setConfirmBack(false); setPhoto(null); setEid(eventId());
+      toast(t("Back at step 1. Weigh again."));
       await reload();
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
@@ -178,6 +190,13 @@ export default function JobScreen() {
             {"otp" in cur && cur.otp ? <Input label={t("Or the customer's 4-digit code")} value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" testID="deliver-otp" /> : null}
             <Button testID="step-go" title={cur.key === "wash" || cur.key === "dry" || cur.key === "fold" ? t("Done") : t(cur.title)} loading={busy} disabled={!canGo} onPress={go} style={{ minHeight: 64 }} />
           </Card>
+        ) : null}
+
+        {canBack ? (
+          <View style={{ gap: space.sm }}>
+            <Button testID="go-back" variant={confirmBack ? "danger" : "outline"} icon="undo-2" title={confirmBack ? t("Tap again to go back to step 1") : t("Made a mistake? Go back to step 1")} loading={busy} onPress={goBack} style={{ minHeight: 56 }} />
+            {confirmBack ? <T color={colors.muted}>{t("This clears the weight and photo so you can do step 1 again. The customer's payment is settled again on the new weight.")}</T> : null}
+          </View>
         ) : null}
 
         {j.photos?.bag ? <View style={{ flexDirection: "row", gap: space.sm }}>{[j.photos.bag, j.photos.scale, j.photos.door].filter(Boolean).map((u: string) => <Image key={u} source={{ uri: fileUrl(u) }} style={{ width: 84, height: 84, borderRadius: radius.md }} />)}</View> : null}

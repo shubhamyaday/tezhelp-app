@@ -195,3 +195,5 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 - The Pro's collect step takes `lines` (service + weight each) with one photo, from the camera or the gallery. The washing weights add up to the scale total. The Pro can add or drop a service at pickup; adding ironing needs the iron unlock.
 - Ambassador free kilos apply only to single-service orders.
 - Older apps that still send `service` + `est_grams` are priced and charged exactly as before.
+
+- A Pro can go back to step 1 after a mistake, until washing starts. It clears the weighing and photos and settles the payment again on the new weight.
