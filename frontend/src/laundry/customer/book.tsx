@@ -6,6 +6,7 @@ import { api } from "@/src/api";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { addMoney } from "@/src/laundry/wallet";
+import { WeighNote } from "@/src/laundry/weigh-note";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { PIECE_GRAMS, isPiece, qtyText, speedsOf, OptionGrid, Row2, SERVICE, SPEED, TAX_EXPLAINER, TaxRow, kgText, rupees, usePoll } from "@/src/laundry/kit";
 import { radius, space, useTheme } from "@/src/theme";
@@ -294,12 +295,7 @@ export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => voi
           </Pressable>
         ))}
       </View>
-      <Card tone="sage" style={{ gap: 6 }} testID="weigh-note">
-        <T weight="bold">{t("We weigh at your doorstep")}</T>
-        <T color={colors.muted}>{t("You do not need to guess the weight. Your Laundry Pro weighs your clothes at your door and you pay for the actual weight. You can also change the services at pickup.")}</T>
-        {services.map((sv) => <T key={sv} v="caption" color={colors.muted}>{`${SERVICE[sv]}: ${t("minimum load")} ${qtyText(sv, Math.round(minOf(sv) * (isPiece(sv) ? PIECE_GRAMS : 1000)))}`}</T>)}
-        {services.length > 1 ? <T v="caption" color={colors.muted}>{t("Washing services share one minimum load. Tap a service again to remove it.")}</T> : <T v="caption" color={colors.muted}>{t("Tap more than one service if you need both.")}</T>}
-      </Card>
+      <WeighNote testID="weigh-note" services={services} minText={(sv) => qtyText(sv, Math.round(minOf(sv) * (isPiece(sv) ? PIECE_GRAMS : 1000)))} />
       <View style={{ gap: space.sm }}>
         <T v="label" color={colors.onSurfaceTertiary}>{t("Pickup time")}</T>
         {slots.data && !slots.data.length ? <Card tone="sage"><T>{speed === "express" ? t("Express booking closed for today (11 am cut-off). Try next-day.") : t("No pickup slots left right now.")}</T></Card> : null}

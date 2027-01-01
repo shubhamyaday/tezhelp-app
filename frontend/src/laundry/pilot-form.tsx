@@ -5,6 +5,7 @@ import { api } from "@/src/api";
 import { attribution, track } from "@/src/analytics";
 import { currentFix } from "@/src/utils/location";
 import { PIECE_GRAMS, SERVICE, SPEED, Row2, isPiece, kgText, qtyText, rupees, speedsOf, usePoll } from "@/src/laundry/kit";
+import { WeighNote } from "@/src/laundry/weigh-note";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
@@ -134,12 +135,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
           </Pressable>
         ))}
       </View>
-      <Card tone="sage" style={{ gap: 4 }} testID="pf-weigh-note">
-        <T weight="bold">We weigh at your doorstep</T>
-        <T v="caption" color={colors.muted}>{ironing ? "We count your clothes with you at your door and charge for the actual number. For everyday clothes like shirts, T-shirts, trousers and kurtas. We do not take sarees, suits, silk or heavy work." : "You do not need to guess the weight. Your Laundry Pro weighs your clothes at your door and you pay for the actual weight. You can also change the services at pickup."}</T>
-        {services.map((sv) => <T key={sv} v="caption" color={colors.muted}>{SERVICE[sv]}: minimum load {minText(sv)}</T>)}
-        <T v="caption" color={colors.muted}>{services.length > 1 ? "Washing services share one minimum load. Tap a service again to remove it." : "Need more than one? Tap another service to add it."}</T>
-      </Card>
+      <WeighNote testID="pf-weigh-note" services={services} minText={minText} />
       {quote ? (
         <Card style={{ gap: space.sm }} testID="pf-quote">
           <Row2 k={`${services.map((sv) => SERVICE[sv]).join(" + ")} · ${SPEED[speed]}`} v="" />
