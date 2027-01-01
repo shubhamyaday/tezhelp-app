@@ -169,9 +169,10 @@ async def save_me(body: MeIn, user: dict = Depends(customer_only)):
 
 # ---------------------------------------------------------------- quote and book
 class QuoteIn(BaseModel):
-    service: str
+    service: str = ""                                   # one service (older apps), or
+    services: list[str] = Field(default_factory=list, max_length=3)      # one or more services: the customer picks services and never a weight
     speed: str
-    est_grams: int = Field(ge=1, le=60000)
+    est_grams: int = Field(default=0, ge=0, le=60000)    # only for an older app that still sends a weight
     code: str = ""
 
 
@@ -180,14 +181,23 @@ async def _quote(user: dict, b: QuoteIn) -> dict:
     first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
     stats = await coupon_stats(b.code, user["id"]) if (b.code or "").strip() else None
     amb = await C.ambassador_context(user["id"], cfg)
-    return quote(cfg, b.service, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats, amb=amb)
+    return C.priced(cfg, b.service, b.services, b.speed, b.est_grams, first_order=first, code=b.code, cstats=stats, amb=amb)
+
+
+async def pay_now(q: dict) -> int:
+    """What is taken when the order is placed. A customer who only picked services pays a small booking amount (it counts towards the final bill, and the minimum load is
+    billed if the real load is lighter); an older app that sent a weight still pays the whole estimate."""
+    if not q.get("weigh_at_door"):
+        return int(q["payable"])
+    return min(int(q["payable"]), max(0, int((await get_config()).get("booking_deposit", 4900))))
 
 
 @orders_router.post("/quote")
 async def quote_ep(body: QuoteIn, user: dict = Depends(customer_only)):
     q = await _quote(user, body)
     bal = await wallet_balance(user["id"])
-    return {**q, "wallet": bal, "shortfall": max(0, q["payable"] - bal)}
+    now_pay = await pay_now(q)
+    return {**q, "wallet": bal, "pay_now": now_pay, "shortfall": max(0, now_pay - bal)}
 
 
 def _coupon_headline(c: dict) -> str:
@@ -215,9 +225,11 @@ async def available_coupons(body: QuoteIn, user: dict = Depends(customer_only)):
     cfg = await get_config()
     first = not await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}})
     try:
-        subtotal = quote(cfg, body.service, body.speed, body.est_grams, enforce_min=False)["subtotal"]
+        lines = C.priced(cfg, body.service, body.services, body.speed, body.est_grams, enforce_min=False)["lines"]
     except HTTPException:
         return []
+    subtotal = sum(l["subtotal"] for l in lines)
+    primary = lines[0]["service"]
     out = []
     for c in cfg["coupons"]:
         if not c.get("public"):
@@ -226,7 +238,7 @@ async def available_coupons(body: QuoteIn, user: dict = Depends(customer_only)):
         if coupon_state(c, stats) != "active" or stats["user_uses"] >= int(c.get("per_user_limit") or 1):
             continue                                                    # not live, fully used, or this customer already used it: nothing to show
         try:
-            d, why = check_coupon(c, subtotal, body.service, first, stats), ""
+            d, why = check_coupon(c, C.coupon_base(c, lines) or subtotal, primary, first, stats), ""
         except HTTPException as e:
             d, why = 0, str(e.detail)
         if c.get("first_order_only") and not first:
@@ -256,27 +268,28 @@ async def book(body: OrderIn, request: Request, user: dict = Depends(customer_on
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     q = await _quote(user, body)
     oid = uid()
-    if await wallet_balance(user["id"]) < q["payable"]:
-        raise HTTPException(402, f"Add Rs {math.ceil((q['payable'] - await wallet_balance(user['id'])) / 100)} to your wallet to book")
+    charge = await pay_now(q)
+    if await wallet_balance(user["id"]) < charge:
+        raise HTTPException(402, f"Add Rs {math.ceil((charge - await wallet_balance(user['id'])) / 100)} to your wallet to book")
     use_id = await redeem_coupon(cfg, q, oid, user) if q["coupon"] else None
     try:
-        await wallet_spend(user["id"], q["payable"], "order_pay", oid, f"order_paid:{oid}")        # pay the estimate now; any difference is settled after weighing
+        await wallet_spend(user["id"], charge, "order_pay", oid, f"order_paid:{oid}")        # pay the estimate now; any difference is settled after weighing
     except HTTPException:
         if use_id:
             await db.ld_coupon_uses.delete_one({"id": use_id})
         raise
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": user["id"], "customer_name": user["name"], "customer_mobile": user["mobile"],
-         "pincode": p["pincode"], "flat": p["flat"], "address": p["address"], "landmark": p.get("landmark", ""), "lat": p["lat"], "lng": p["lng"], "service": body.service, "speed": body.speed, "est_grams": body.est_grams,
+         "pincode": p["pincode"], "flat": p["flat"], "address": p["address"], "landmark": p.get("landmark", ""), "lat": p["lat"], "lng": p["lng"], "service": q["service"], "services": [l["service"] for l in q["lines"]], "weigh_at_door": True, "speed": body.speed, "est_grams": q["est_grams"],
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
-         "care_notes": body.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": q["payable"], "balance_due": 0, "status": "booked", "pro_id": None, "pro_earning": 0,
+         "care_notes": body.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": charge, "balance_due": 0, "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now())}
     await db.ld_orders.insert_one(dict(o))
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": "customer", "actor_id": user["id"], "actor_name": user["name"], "note": "Order placed"})
     await notify(user["id"], "booking_confirmed", "Order booked", f"{o['no']}: pickup {slot['label']}.", f"/orders/{oid}")
-    M.fire(f"New booking {o['no']}: {C.qty_text(body.service, body.est_grams)}, Rs {q['payable'] // 100}",
-           f"A customer has booked a laundry pickup.\n\nOrder: {o['no']}\nCustomer: {user['name']} ({user['mobile']})\nService: {body.service.replace('_', ' ')}, {body.speed.replace('_', ' ')}\n"
-           f"Estimate: {C.qty_text(body.service, body.est_grams)} (billed from {C.qty_text(body.service, q['billable_grams'])})\nPaid: Rs {q['payable'] // 100}\nPickup: {slot['label']}\nArea: {p['pincode']}, {p['flat']}, {p['address']}\n\nOpen the admin dashboard: https://app.tezhelp.com/admin")
+    M.fire(f"New booking {o['no']}: {C.lines_text(q['lines'])}, Rs {q['payable'] // 100}",
+           f"A customer has booked a laundry pickup.\n\nOrder: {o['no']}\nCustomer: {user['name']} ({user['mobile']})\nService: {' + '.join(C.SERVICE_LABEL[x['service']] for x in q['lines'])}, {body.speed.replace('_', ' ')}\n"
+           f"Minimum load charged now: {C.lines_text(q['lines'])}; the Pro weighs at the door and the real weight is billed\nPaid: Rs {charge // 100} now (estimate Rs {q['payable'] // 100})\nPickup: {slot['label']}\nArea: {p['pincode']}, {p['flat']}, {p['address']}\n\nOpen the admin dashboard: https://app.tezhelp.com/admin")
     await D.advance(oid)
     return await order_view(await db.ld_orders.find_one({"id": oid}, {"_id": 0}), customer=True)
 
@@ -314,7 +327,7 @@ async def my_orders(user: dict = Depends(customer_only)):
 @orders_router.get("/orders/last")
 async def last(user: dict = Depends(customer_only)):
     o = await C._db().ld_orders.find_one({"customer_id": user["id"], "status": {"$ne": "cancelled"}}, {"_id": 0}, sort=[("created_at", -1)])
-    return {"service": o["service"], "speed": o["speed"], "est_grams": o["est_grams"], "care_notes": o.get("care_notes", "")} if o else None
+    return {"service": o["service"], "services": [l["service"] for l in C.order_lines(o)], "speed": o["speed"], "est_grams": o["est_grams"], "care_notes": o.get("care_notes", "")} if o else None
 
 
 async def _mine(oid: str, user: dict) -> dict:
@@ -549,7 +562,9 @@ def invoice_pdf(o: dict, cust: dict, gst: Optional[dict] = None) -> bytes:
     for line in (*head, f"Date: {ist(parse(o.get('delivered_at') or o['created_at'])).strftime('%d %b %Y')}", f"Customer: {cust.get('name', '')}", f"Address: {o['flat']}, {o.get('address', '')} {o.get('pincode', '')}"):
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
-    rows = [(f"{SERVICE_LABEL[o['service']]} ({C.SPEED_LABEL[o['speed']]}) {C.qty_text(o['service'], q['billable_grams'])} x Rs {q['rate'] / 100:g}", q["subtotal"]), ("Pickup and delivery", 0)]
+    rows = [(f"{SERVICE_LABEL[l['service']]} ({C.SPEED_LABEL[o['speed']]}) {C.qty_text(l['service'], l['billable_grams'])} x Rs {l['rate'] / 100:g}", l["subtotal"]) for l in (q.get("lines") or [])
+            if l.get("subtotal")] or [(f"{SERVICE_LABEL[o['service']]} ({C.SPEED_LABEL[o['speed']]}) {C.qty_text(o['service'], q['billable_grams'])} x Rs {q['rate'] / 100:g}", q["subtotal"])]
+    rows.append(("Pickup and delivery", 0))
     if q.get("discount"):
         rows.append((f"Discount {q.get('coupon', '')}", -q["discount"]))
     if q.get("fee"):

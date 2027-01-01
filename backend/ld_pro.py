@@ -1,4 +1,5 @@
 """Laundry Pro side: sign-up, online switch, offers, the 7-step job, earnings and withdraw. Prefix /api/laundry/pro."""
+import json
 import re
 from datetime import datetime, timedelta
 from typing import Optional
@@ -173,7 +174,7 @@ async def decline(oid: str, p: dict = Depends(active_pro)):
 def _job_view(o: dict) -> dict:
     """What a Pro may see: the address they need, the earning, the care notes. Never the customer's mobile (calls go through the masked number)."""
     keep = ("id", "no", "service", "speed", "est_grams", "final_grams", "billable_grams", "slot", "pickup_at", "deliver_by", "care_notes", "status", "pincode", "flat", "address", "landmark", "lat", "lng", "pro_earning", "photos", "steps", "late_risk", "customer_name", "tip", "balance_due")
-    return {**{k: o.get(k) for k in keep}, "maps_url": maps_url(o.get("lat"), o.get("lng"))}
+    return {**{k: o.get(k) for k in keep}, "lines": C.order_lines(o), "weigh_at_door": bool(o.get("weigh_at_door")), "maps_url": maps_url(o.get("lat"), o.get("lng"))}
 
 
 @pro_router.get("/jobs")
@@ -202,7 +203,40 @@ STEP_RULES = {"collect": ("assigned", "picked_up"), "sort": ("picked_up", "washi
               "weigh": ("washing", "ready"), "out": ("ready", "out_for_delivery"), "deliver": ("out_for_delivery", "delivered")}
 
 
-async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str = "", otp: str = "", ceid: str = "", at=None) -> dict:
+async def weighed_lines(cfg: dict, cur: dict, pro: dict, grams: int, lines: Optional[list]) -> list:
+    """What the Pro recorded at the door: the services in the bag and what each weighed (kilos for washing, counted pieces for ironing).
+    One scale photo covers the whole washing load, so the weights of the washing services add up to what the scale showed.
+    The Pro can change the services here (add one, drop one) and the bill follows. Without `lines`, the order's own service gets `grams`, as before."""
+    if not lines:
+        lines = [{"service": cur["service"], "grams": grams}]
+    out, seen = [], set()
+    for l in lines:
+        sv, g = str((l or {}).get("service", "")), int((l or {}).get("grams", 0))
+        if sv in seen:
+            raise HTTPException(400, "Each service can only be listed once")
+        seen.add(sv)
+        if sv not in C.SERVICES and not (sv in C.RETIRED_SERVICES and sv == cur.get("service")):
+            raise HTTPException(400, "Choose a service from the list")
+        if g <= 0:
+            continue                                            # a service with nothing in it is simply not part of the order
+        if C.per_piece(sv):
+            if g < C.PIECE_GRAMS or g % C.PIECE_GRAMS or g > cfg["max_grams"]:
+                raise HTTPException(400, "Enter the number of pieces")
+        elif g < 500 or g > cfg["max_grams"] * 2:
+            raise HTTPException(400, "Enter the weight in kg")
+        out.append({"service": sv, "grams": g})
+    if not out:
+        raise HTTPException(400, "Enter the weight in kg")
+    if len(out) > 1 and cur["speed"] == "tez":
+        raise HTTPException(400, "A Tez order is for ironing only")
+    out.sort(key=lambda x: C.SVC_RANK.get(x["service"], 9))
+    booked = {l["service"] for l in C.order_lines(cur)}
+    if any(l["service"] in ("wash_iron", *C.IRONING) and l["service"] not in booked for l in out) and not (pro.get("unlock") or {}).get("iron"):
+        raise HTTPException(403, "Ironing is not unlocked on your account yet, so you cannot add it at pickup")
+    return out
+
+
+async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str = "", otp: str = "", ceid: str = "", at=None, lines: Optional[list] = None) -> dict:
     """One tap of the checklist. Idempotent on client_event_id so a flaky connection or an offline queue can resend safely."""
     at = at or now()
     db = C._db()
@@ -222,23 +256,21 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
     weighed = False
     if step == "collect":
         # The Pro weighs the clothes at the customer's door, with a photo of the scale, and that weight is what is billed.
-        if C.per_piece(cur["service"]):                         # ironing is counted, with a photo of the clothes
-            if grams < C.PIECE_GRAMS or grams % C.PIECE_GRAMS or grams > cfg["max_grams"]:
-                raise HTTPException(400, "Enter the number of pieces")
-            if not photo:
-                raise HTTPException(400, "Take a photo of the clothes you counted")
-        elif grams < 500 or grams > cfg["max_grams"] * 2:
-            raise HTTPException(400, "Enter the weight in kg")
+        wl = await weighed_lines(cfg, cur, pro, grams, lines)          # the services and what each weighed or counted, checked
         if not photo:
-            raise HTTPException(400, "Take a photo of the clothes on the scale")
+            raise HTTPException(400, "Take a photo of the clothes you counted" if C.ironing_only({"quote": {"lines": wl}, "service": wl[0]["service"]}) else "Take a photo of the clothes on the scale")
         if cur["speed"] == "tez":                               # the 120 minutes start when the clothes are collected
             sets["deliver_by"] = iso(at + timedelta(minutes=int(cfg["tez_minutes"])))
         sets["photos.bag"] = photo
         weighed = True
+        grams = sum(l["grams"] for l in wl)
+        sets["services"] = [l["service"] for l in wl]
+        sets["service"] = wl[0]["service"]                       # the first of them stays the order's main service for everything that reads one
+        cur = {**cur, "service": wl[0]["service"], "services": sets["services"]}
     elif step == "sort" and photo:
         sets["photos.stain"] = photo
     elif step in ("wash", "dry", "fold"):
-        order_ = ("fold",) if C.per_piece(cur["service"]) else ("wash", "dry", "fold")
+        order_ = ("fold",) if C.ironing_only(cur) else ("wash", "dry", "fold")
         if step not in order_:
             raise HTTPException(409, "This order is only for ironing")
         for prior in order_[:order_.index(step)]:
@@ -255,7 +287,7 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             raise HTTPException(400, "Take a photo of the scale")
         weighed = True
     if weighed:
-        sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": billable_grams(grams, cfg, cur["service"], cur["speed"])})
+        sets.update({"photos.scale": photo, "final_grams": grams, "billable_grams": sum(l["billable_grams"] for l in C.quote_lines(cfg, wl if step == "collect" else [{"service": cur["service"], "grams": grams}], cur["speed"], enforce_min=False)["lines"])})
         base = cur["quote"]
         amb = None
         if base.get("ambassador"):                       # the free kilos are worked out again on the real weight, from what the month had left when this order was placed
@@ -263,11 +295,13 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
             amb = await C.ambassador_context(cur["customer_id"], cfg, made, exclude=cur["id"])
             if amb is None:                              # the programme was switched off or expired since: keep what the customer was promised at booking
                 amb = {"free_left": {cur["service"]: base["ambassador"]["free_grams"]}, "rate": {cur["service"]: base["ambassador"]["rate"]}}
-        q = quote(cfg, cur["service"], cur["speed"], grams, enforce_min=False, amb=amb)
+        items = wl if step == "collect" else [{"service": cur["service"], "grams": grams}]
+        q = C.quote_lines(cfg, items, cur["speed"], enforce_min=False, amb=amb)
         cpn = coupon_by_code(cfg, base.get("coupon", ""))
-        disc = q["discount"] if amb else min(base.get("discount", 0), q["subtotal"])
+        cbase = C.coupon_base(cpn, q["lines"]) if cpn else q["subtotal"]
+        disc = q["discount"] if amb else min(base.get("discount", 0), cbase)
         if cpn and cpn.get("type") == "percent":          # a percentage follows the real weight; a budget-limited code never grows past what was reserved at booking
-            disc = min(coupon_discount(cpn, q["subtotal"]), base.get("discount", 0) if cpn.get("budget") else q["subtotal"])
+            disc = min(coupon_discount(cpn, cbase), base.get("discount", 0) if cpn.get("budget") else cbase)
         if base.get("coupon"):
             await C._db().ld_coupon_uses.update_many({"order_id": o["id"], "status": "used"}, {"$set": {"discount": disc}})
         fee = base.get("fee", 0)                                 # the Trust & Safety Fee the customer saw at booking does not change with weight
@@ -278,10 +312,10 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         gst = gp["gst"]
         final = {**q, "discount": disc, "coupon": base.get("coupon", ""), "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst, "est_grams": grams}
         sets["final"] = final
-        sets["pro_earning"] = pro_earning(cfg, cur["service"], cur["speed"], grams)
+        sets["pro_earning"] = q["pro_share"]
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
-            await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: {'counted' if C.per_piece(cur['service']) else 'weighed'} {C.qty_text(cur['service'], grams)} vs {C.qty_text(cur['service'], cur['est_grams'])} estimate", "heavy")
-            await notify(cur["customer_id"], "booking_update", "More clothes than you booked" if C.per_piece(cur["service"]) else "Your laundry weighed more", f"{cur['no']}: {C.qty_text(cur['service'], grams)} {'counted' if C.per_piece(cur['service']) else 'on the scale'} (you booked {C.qty_text(cur['service'], cur['est_grams'])}). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
+            await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: {'counted' if C.per_piece(cur['service']) else 'weighed'} {C.qty_of({**cur, 'final': {'lines': wl if step == 'collect' else []}}, grams)} vs {C.qty_of(cur, cur['est_grams'])} estimate", "heavy")
+            await notify(cur["customer_id"], "booking_update", "More clothes than you booked" if C.per_piece(cur["service"]) else "Your laundry weighed more", f"{cur['no']}: {C.qty_of({**cur, 'final': {'lines': wl if step == 'collect' else []}}, grams)} {'counted' if C.per_piece(cur['service']) else 'on the scale'} (you booked {C.qty_of(cur, cur['est_grams'])}). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
     elif step == "out":
         if cur.get("balance_due", 0) > 0:
             raise HTTPException(409, f"Waiting for the customer to pay the extra Rs {cur['balance_due'] // 100}. We will tell you when it is done.")
@@ -326,11 +360,11 @@ async def settle_weighing(o: dict, at):
         diff = paid - final
         await C.post("settle_refund", o["id"], [(f"order_paid:{o['id']}", diff, 0), (f"cust_credit:{cid}", 0, diff)])
         await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"paid": final, "refunded": diff}})
-        await notify(cid, "booking_update", "Money back in your wallet", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_text(o['service'], o['final_grams'])}. Rs {diff // 100} went back to your wallet.", f"/orders/{o['id']}", must_see=True)
+        await notify(cid, "booking_update", "Money back in your wallet", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_of(o, o['final_grams'])}. Rs {diff // 100} went back to your wallet.", f"/orders/{o['id']}", must_see=True)
     elif final > paid:
         due = final - paid
         await db.ld_orders.update_one({"id": o["id"]}, {"$set": {"balance_due": due, "due_at": iso(at)}})
-        await notify(cid, "booking_update", "A little more to pay", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_text(o['service'], o['final_grams'])}. Please pay Rs {due // 100} more so we can deliver.", f"/orders/{o['id']}", must_see=True)
+        await notify(cid, "booking_update", "A little more to pay", f"{o['no']} {'had' if C.per_piece(o['service']) else 'weighed'} {C.qty_of(o, o['final_grams'])}. Please pay Rs {due // 100} more so we can deliver.", f"/orders/{o['id']}", must_see=True)
 
 
 async def finish_delivery(o: dict, pro: dict, at):
@@ -379,14 +413,20 @@ async def finish_delivery(o: dict, pro: dict, at):
 
 
 @pro_router.post("/jobs/{jid}/step")
-async def step(jid: str, step: str = Form(...), grams: int = Form(0), otp: str = Form(""), client_event_id: str = Form(""), photo: Optional[UploadFile] = File(None), p: dict = Depends(active_pro)):
+async def step(jid: str, step: str = Form(...), grams: int = Form(0), lines: str = Form(""), otp: str = Form(""), client_event_id: str = Form(""), photo: Optional[UploadFile] = File(None), p: dict = Depends(active_pro)):
     o = await C._db().ld_orders.find_one({"id": jid, "pro_id": p["id"]}, {"_id": 0})
     if not o:
         raise HTTPException(404, "Job not found")
     url = ""
     if photo is not None and photo.filename:
         url = (await store_image(photo, {"id": p["user_id"]}, "photo"))["url"]
-    return await do_step(o, p, step, grams=grams, photo=url, otp=otp, ceid=client_event_id)
+    parsed = None
+    if lines.strip():
+        try:
+            parsed = json.loads(lines)
+        except ValueError:
+            raise HTTPException(400, "Could not read the services")
+    return await do_step(o, p, step, grams=grams, photo=url, otp=otp, ceid=client_event_id, lines=parsed)
 
 
 class HelpIn(BaseModel):

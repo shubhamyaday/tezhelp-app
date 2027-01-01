@@ -77,6 +77,41 @@ def qty_text(service: str, grams: int) -> str:
     return f"{grams / 1000:g} kg"
 
 
+WASH = ("wash_fold", "wash_iron")                  # washing services share one minimum load
+SVC_RANK = {"wash_fold": 0, "wash_iron": 1, "iron_piece": 2, "iron_only": 3}
+
+
+def order_lines(o: dict) -> list:
+    """What an order holds, as [{service, grams}]: the weighed lines once it has been weighed, the booked lines before that,
+    and for orders made before an order could hold several services, the one service it was booked with."""
+    for src in (o.get("final"), o.get("quote")):
+        if src and src.get("lines"):
+            return [{"service": l["service"], "grams": int(l.get("grams", 0))} for l in src["lines"]]
+    return [{"service": o.get("service", ""), "grams": int(o.get("final_grams") or o.get("est_grams") or 0)}]
+
+
+def lines_text(lines: list) -> str:
+    """"4 kg Wash + Fold, 20 pieces Iron only". A service that has not been weighed yet is named without a quantity."""
+    return ", ".join((f"{qty_text(l['service'], l['grams'])} " if l.get("grams") else "") + SERVICE_LABEL.get(l["service"], l["service"]) for l in lines)
+
+
+def qty_of(o: dict, grams: Optional[int] = None) -> str:
+    """How much is in an order, for a message: one quantity for a one-service order, one per service for a mixed one."""
+    lines = order_lines(o)
+    if len(lines) > 1:
+        return " + ".join(qty_text(l["service"], l["grams"]) if l["grams"] else SERVICE_LABEL.get(l["service"], l["service"]) for l in lines)
+    return qty_text(o["service"], grams if grams is not None else (o.get("final_grams") or o.get("est_grams") or 0))
+
+
+def ironing_only(o: dict) -> bool:
+    """True when nothing in the order is washed: it is ironing by the piece (or the old ironing by the kilo) only."""
+    return all(l["service"] in IRONING for l in order_lines(o))
+
+
+def needs_iron_unlock(o: dict) -> bool:
+    return any(l["service"] == "wash_iron" or l["service"] in IRONING for l in order_lines(o))
+
+
 DEFAULT_CONFIG = {
     "id": "global",
     "city": "Gurugram",
@@ -104,6 +139,7 @@ DEFAULT_CONFIG = {
         # ironing is paise per piece, not per kg
         "iron_piece": {"next_day": {"customer": 1200, "commission_pct": 25}, "express": {"customer": 1500, "commission_pct": 25}, "tez": {"customer": 3000, "commission_pct": 25}},
     },
+    "booking_deposit": 4900,                                      # paise charged at booking when the customer picks services and the Pro weighs at the door; it is part of the final bill
     "min_grams": 1000, "round_grams": 500, "max_grams": 30000, "hold_multiplier": 1.3, "hold_round": 1000,
     "coupons": [{"code": "FIRSTWASH", "type": "flat", "amount": 10000, "first_order_only": True, "active": True, "per_user_limit": 1, "public": True}],
     "referral_credit": 10000, "tip_options": [2000, 5000, 10000],
@@ -318,6 +354,132 @@ def quote(cfg: dict, service: str, speed: str, grams: int, *, first_order: bool 
     gst = gp["gst"]
     return {"service": service, "speed": speed, "est_grams": grams, "billable_grams": bg, "pieces": pieces_of(bg) if per_piece(service) else 0, "rate": pr["customer"], "subtotal": subtotal, "discount": discount, "coupon": applied,
             "ambassador": ambassador, "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share, "commission_pct": float(pr["commission_pct"]), "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gst, "payable": taxable + gst}
+
+
+def _line_row(cfg: dict, service: str, speed: str, grams: int, bg: int) -> dict:
+    pr = kg_price(cfg, service, speed)
+    sub = price_of(service, bg, pr["customer"]) if grams > 0 or bg > 0 else 0
+    return {"service": service, "grams": grams, "billable_grams": bg, "pieces": pieces_of(bg) if per_piece(service) and bg else 0, "rate": int(pr["customer"]), "subtotal": sub,
+            "pro_share": pro_part(sub, pr["commission_pct"]), "commission_pct": float(pr["commission_pct"])}
+
+
+def estimate_lines(cfg: dict, services: list, speed: str) -> list:
+    """What is charged at booking when nothing has been weighed: the minimum load. Washing services share one minimum (the largest of theirs),
+    billed at the cheapest of the washing services picked; the others are weighed at pickup. Ironing by the piece has its own minimum number of pieces."""
+    services = sorted(set(services), key=lambda x: SVC_RANK.get(x, 9))
+    wash = [x for x in services if x in WASH]
+    cheapest = min(wash, key=lambda x: int(kg_price(cfg, x, speed)["customer"])) if wash else ""
+    mn = max((min_order_grams(cfg, x, speed) for x in wash), default=0)
+    out = []
+    for x in services:
+        if x in WASH:
+            out.append({"service": x, "grams": mn if x == cheapest else 0})
+        else:
+            out.append({"service": x, "grams": min_order_grams(cfg, x, speed)})
+    return out
+
+
+def coupon_base(c: Optional[dict], lines: list) -> int:
+    """The part of an order a coupon applies to: every line when the code covers all services, else only the lines of the services it names."""
+    if not c:
+        return 0
+    allowed = c.get("services")
+    return sum(int(l["subtotal"]) for l in lines if not allowed or l["service"] in allowed or (l["service"] == "iron_piece" and "iron_only" in allowed))
+
+
+def quote_lines(cfg: dict, items: list, speed: str, *, estimate: bool = False, first_order: bool = False, code: str = "", cstats: Optional[dict] = None, at: Optional[datetime] = None,
+                enforce_min: bool = True, amb: Optional[dict] = None) -> dict:
+    """Price an order of one or more services. `items` is [{service, grams}] (or bare service names when `estimate` is true).
+    estimate=True prices the minimum load for the services picked, which is what a customer pays at booking; the real weights come at pickup.
+    One service gives exactly what `quote` gives (plus a `lines` list). Several services are priced line by line and added up:
+    each at its own rate and Pro share, the washing ones sharing one minimum, one Trust & Safety Fee, a coupon on the lines it covers, GST on the total."""
+    raw = [{"service": i} if isinstance(i, str) else dict(i) for i in items]
+    seen = set()
+    for i in raw:
+        if i["service"] in seen:
+            raise HTTPException(400, "Each service can only be picked once")
+        seen.add(i["service"])
+    if not raw:
+        raise HTTPException(400, "Choose at least one service")
+    for i in raw:
+        if i["service"] in RETIRED_SERVICES and not enforce_min:
+            continue
+        if i["service"] not in SERVICES or speed not in speeds_of(i["service"]):
+            raise HTTPException(400, "Tez is only for ironing. Choose next-day or express" if speed == "tez" and i["service"] in SERVICES else "Choose a service and a speed")
+    if len(raw) > 1 and speed == "tez":
+        raise HTTPException(400, "Tez is only for ironing. Choose next-day or express")
+    lines = estimate_lines(cfg, [i["service"] for i in raw], speed) if estimate else sorted(({"service": i["service"], "grams": int(i.get("grams", 0))} for i in raw), key=lambda x: SVC_RANK.get(x["service"], 9))
+    lines = [l for l in lines if estimate or l["grams"] > 0]                       # a service with nothing in it is not part of the order
+    if not lines:
+        raise HTTPException(400, "Choose at least one service")
+    if len(lines) == 1 and lines[0]["grams"] > 0:
+        l = lines[0]
+        q = quote(cfg, l["service"], speed, l["grams"], first_order=first_order, code=code, cstats=cstats, at=at, enforce_min=enforce_min and not estimate, amb=amb)
+        q["lines"] = [{"service": l["service"], "grams": l["grams"], "billable_grams": q["billable_grams"], "pieces": q["pieces"], "rate": q["rate"], "subtotal": q["subtotal"], "pro_share": q["pro_share"], "commission_pct": q["commission_pct"]}]
+        q["weigh_at_door"] = estimate
+        return q
+    # several services: each line on its own, then the washing minimum shared between the washing lines
+    rows = []
+    for l in lines:
+        g = int(l["grams"])
+        if g > cfg["max_grams"] * (2 if not enforce_min else 1):
+            raise HTTPException(400, f"Weight must be up to {cfg['max_grams'] // 1000} kg")
+        if per_piece(l["service"]):
+            bg = billable_grams(g, cfg, l["service"], speed) if g else 0
+            if enforce_min and g and pieces_of(bg) > int(cfg["max_pieces"][speed]):
+                raise HTTPException(400, f"The most for {SERVICE_LABEL[l['service']]}, {SPEED_LABEL[speed]} is {cfg['max_pieces'][speed]} pieces in one order")
+        else:
+            bg = int(math.ceil(g / cfg["round_grams"]) * cfg["round_grams"]) if g else 0
+        rows.append({"service": l["service"], "grams": g, "bg": bg})
+    wash_rows = [r for r in rows if r["service"] in WASH and r["grams"] > 0]
+    if wash_rows:
+        mn = max(min_order_grams(cfg, r["service"], speed) for r in wash_rows)
+        short = max(0, mn - sum(r["bg"] for r in wash_rows))
+        if short:                                                   # a light load is billed up to the minimum, at the cheapest washing rate in it
+            min(wash_rows, key=lambda r: int(kg_price(cfg, r["service"], speed)["customer"]))["bg"] += short
+    out = [_line_row(cfg, r["service"], speed, r["grams"], r["bg"]) for r in rows]
+    subtotal = sum(l["subtotal"] for l in out)
+    pro_share = sum(l["pro_share"] for l in out)
+    discount, applied = 0, ""
+    code = (code or "").strip().upper()
+    if code:
+        c = coupon_by_code(cfg, code)
+        if not c:
+            raise HTTPException(400, "That code is not valid")
+        base = coupon_base(c, out)
+        if not base:
+            raise HTTPException(400, "That code does not work for this service")
+        first_svc = next(l["service"] for l in out if l["subtotal"] and coupon_base(c, [l]))
+        discount, applied = check_coupon(c, base, first_svc, first_order, cstats or {}, at), c["code"].upper()
+    fee = max(0, int((cfg.get("trust_fee") or {}).get("amount", 0)))
+    g_ = cfg.get("gst") or {}
+    gst_pct, svc_pct = float(g_.get("pct", 0)), float(g_.get("service_pct", 0))
+    taxable = subtotal - discount + fee
+    gp = gst_parts(subtotal, discount, pro_share, fee, gst_pct, svc_pct)
+    first = out[0]
+    return {"service": first["service"], "speed": speed, "est_grams": sum(l["grams"] for l in out), "billable_grams": sum(l["billable_grams"] for l in out), "pieces": sum(l["pieces"] for l in out), "rate": first["rate"],
+            "subtotal": subtotal, "discount": discount, "coupon": applied, "ambassador": None, "fee": fee, "taxable": taxable, "gst_pct": gst_pct, "gst_service_pct": svc_pct, "pro_share": pro_share,
+            "commission_pct": first["commission_pct"], "gst_service": gp["gst_service"], "gst_platform": gp["gst_platform"], "gst": gp["gst"], "payable": taxable + gp["gst"],
+            "lines": out, "weigh_at_door": estimate}
+
+
+def priced(cfg: dict, service: str, services: Optional[list], speed: str, est_grams: int = 0, **kw) -> dict:
+    """The price at booking. The customer picks services, not a weight: the minimum load of each service picked is charged now and the real weight is billed after the Pro weighs at the door.
+    A caller that still sends one service with a weight (est_grams) is priced on that weight, as before."""
+    svcs = [s for s in (services or []) if s]
+    if not svcs and service:
+        svcs = [service]
+    if est_grams and len(svcs) == 1 and not services:
+        return quote_lines(cfg, [{"service": svcs[0], "grams": int(est_grams)}], speed, **kw)
+    return quote_lines(cfg, svcs, speed, estimate=True, **kw)
+
+
+def est_earning(cfg: dict, o: dict) -> int:
+    """What the Pro is offered for an order before it is weighed: the Pro share of every line, or the one-service figure for an order made before orders held several services."""
+    q = o.get("quote") or {}
+    if len(q.get("lines") or []) > 1:
+        return int(q.get("pro_share", 0))
+    return pro_earning(cfg, o["service"], o["speed"], o["est_grams"])
 
 
 def gst_parts(subtotal: int, discount: int, pro_share: int, fee: int, platform_pct: float, service_pct: float) -> dict:

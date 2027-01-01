@@ -2031,3 +2031,63 @@ def test_tez_ironing_order_from_booking_to_a_late_delivery():
         await step("deliver", photo="/f/d.jpg", at=C.now())
         assert await C.balance(f"cust_credit:{o['customer_id']}") == 12 * (3000 - 1200)                          # late: back to the next-day price
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- services picked, weighed at the door
+async def book_services(u, services, speed="next_day", wallet=500000):
+    if wallet and await C.wallet_balance(u["id"]) < wallet:
+        await fund(u, wallet)
+    s = C.slots_for(CFG, speed, NOW)[0]
+    return await O.book(O.OrderIn(services=services, speed=speed, slot_date=s["date"], slot_start=s["start"]), req(), u)
+
+
+def test_services_only_booking_pays_deposit_and_weighs_at_door():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d, iron=True)
+        o = await book_services(cust, ["wash_iron", "wash_fold"])
+        assert o["paid"] == 4900 and o["balance_due"] == 0 and o["weigh_at_door"] and o["services"] == ["wash_fold", "wash_iron"]
+        assert [l["service"] for l in o["quote"]["lines"]] == ["wash_fold", "wash_iron"] and o["quote"]["payable"] > 4900
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        with pytest.raises(HTTPException):
+            await P.do_step(raw, pro, "collect", grams=7000, photo="/f/s.jpg", lines=[{"service": "wash_fold", "grams": 4000}, {"service": "wash_fold", "grams": 3000}])
+        await P.do_step(raw, pro, "collect", photo="/f/s.jpg", lines=[{"service": "wash_fold", "grams": 4000}, {"service": "wash_iron", "grams": 3000}])
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        f = cur["final"]
+        assert cur["final_grams"] == 7000 and [l["grams"] for l in f["lines"]] == [4000, 3000]
+        assert f["subtotal"] == C.amount_for(4000, 6900) + C.amount_for(3000, 10900)
+        assert cur["balance_due"] == f["payable"] - 4900 and cur["paid"] == 4900          # the deposit counts towards the bill
+        assert cur["pro_earning"] == f["pro_share"]
+        await O.pay_due(o["id"], cust)
+        for s in ("sort", "wash", "dry", "fold", "out"):
+            await P.do_step(raw, pro, s)
+        await P.do_step(raw, pro, "deliver", otp=(await d.ld_orders.find_one({"id": o["id"]}))["otp"])
+        assert (await C.trial_balance())["balanced"]
+        # a light load is billed at the minimum; the Pro can also change the services at pickup
+        c2 = await make_customer(d, "9822222222", "202")
+        o2 = await book_services(c2, ["wash_fold"])
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw2 = await d.ld_orders.find_one({"id": o2["id"]}, {"_id": 0})
+        await P.do_step(raw2, pro, "collect", photo="/f/s.jpg", lines=[{"service": "wash_fold", "grams": 2000}])
+        cur2 = await d.ld_orders.find_one({"id": o2["id"]}, {"_id": 0})
+        assert cur2["final"]["billable_grams"] == 5000 and cur2["final"]["subtotal"] == C.amount_for(5000, 6900)
+        assert (await C.trial_balance())["balanced"]
+    import asyncio
+    asyncio.run(go())
+
+
+def test_pro_without_iron_unlock_cannot_add_ironing_at_pickup():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book_services(cust, ["wash_fold"])
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        with pytest.raises(HTTPException) as e:
+            await P.do_step(raw, pro, "collect", photo="/f/s.jpg", lines=[{"service": "wash_iron", "grams": 5000}])
+        assert e.value.status_code == 403
+    import asyncio
+    asyncio.run(go())

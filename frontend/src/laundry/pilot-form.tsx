@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 import { api } from "@/src/api";
 import { attribution, track } from "@/src/analytics";
 import { currentFix } from "@/src/utils/location";
-import { PIECE_GRAMS, SERVICE, SPEED, Row2, Stepper, isPiece, kgText, qtyText, rupees, speedsOf, usePoll } from "@/src/laundry/kit";
+import { PIECE_GRAMS, SERVICE, SPEED, Row2, isPiece, kgText, qtyText, rupees, speedsOf, usePoll } from "@/src/laundry/kit";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
@@ -14,12 +14,11 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
   const { colors } = useTheme();
   const prices = usePoll<any>("/laundry/prices", [], 600);
   const [f, setF] = useState({ name: "", mobile: "", flat: "", address: "", landmark: "", pincode: "", care_notes: "" });
-  const [service, setService] = useState("wash_fold");
+  const [services, setServices] = useState<string[]>(["wash_fold"]);     // one or more; no weight is asked, the Pro weighs at the door
   const [speed, setSpeed] = useState("next_day");
-  const [kg, setKg] = useState(5);
-  const [pcs, setPcs] = useState(15);
-  const ironing = isPiece(service);
-  const grams = ironing ? pcs * PIECE_GRAMS : Math.round(kg * 1000);
+  const service = services[0];
+  const ironing = services.every((x) => isPiece(x));
+  const speedList = ["next_day", "express", "tez"].filter((sp) => services.every((x) => speedsOf(x).includes(sp)));
   const [slot, setSlot] = useState<any>(null);
   const [quote, setQuote] = useState<any>(null);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -34,10 +33,14 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
   const rates = usePoll<any>("/laundry/pilot/rates", [], 600);
   const price = (sv: string, sp: string) => { const r = isPiece(sv) ? rates.data?.per_piece?.[sp] : rates.data?.per_kg?.[sv]?.[sp === "tez" ? "next_day" : sp]; return r == null ? "" : rupees(r); };
   const unit = (sv: string) => (isPiece(sv) ? "/piece" : "/kg");
-  const minGrams = prices.data?.min_order_grams?.[service]?.[speed];
-  const min = ironing ? (minGrams ?? 15 * PIECE_GRAMS) / PIECE_GRAMS : (minGrams ?? 5000) / 1000;
-  const maxPcs = prices.data?.max_pieces?.[speed] ?? 60;
-  const choose = (sv: string) => { begin(); setService(sv); if (!speedsOf(sv).includes(speed)) setSpeed("next_day"); };
+  const minText = (sv: string) => { const g = prices.data?.min_order_grams?.[sv]?.[speed]; return qtyText(sv, g ?? (isPiece(sv) ? 15 * PIECE_GRAMS : 5000)); };
+  const choose = (sv: string) => {
+    begin();
+    const next = services.includes(sv) ? services.filter((x) => x !== sv) : [...services, sv];
+    if (!next.length) return;
+    setServices(next);
+    if (!["next_day", "express", "tez"].filter((sp) => next.every((x) => speedsOf(x).includes(sp))).includes(speed)) setSpeed("next_day");
+  };
   const started = useRef(false);
   const begin = () => {                                           // once, on the first thing the visitor changes
     if (started.current || admin) return;
@@ -45,10 +48,9 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
     track("begin_checkout", { value: Math.round((quote?.payable || 0) / 100), currency: "INR" });
   };
   const set = (k: string) => (v: string) => { if (v) begin(); setF({ ...f, [k]: v }); };
-  useEffect(() => { if (ironing) setPcs((n) => Math.min(maxPcs, Math.max(min, n))); else if (kg < min) setKg(min); }, [min, maxPcs, ironing]); // eslint-disable-line
   useEffect(() => { if (slots.data && !slots.data.find((s) => slot && s.available !== false && s.date === slot.date && s.start === slot.start)) setSlot(slots.data.find((s) => s.available !== false) || null); }, [slots.data]); // eslint-disable-line
   const mobile = f.mobile.replace(/\D/g, "").slice(-10);
-  const body = { service, speed, est_grams: grams, code: applied, mobile: mobile.length === 10 ? mobile : "" };
+  const body = { services, speed, code: applied, mobile: mobile.length === 10 ? mobile : "" };
   useEffect(() => {
     let live = true;
     api("/laundry/pilot/quote", { method: "POST", body, auth: false }).then((q) => {
@@ -57,12 +59,12 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
       if (q.coupon_error) { setCodeErr(q.coupon_error); setApplied(""); } else if (applied) setCodeErr("");
     }).catch((e) => live && (setQuote(null), setErr(e.message)));
     return () => { live = false; };
-  }, [service, speed, grams, applied, mobile]); // eslint-disable-line
+  }, [services.join(), speed, applied, mobile]); // eslint-disable-line
   useEffect(() => {
     let live = true;
     api("/laundry/pilot/coupons", { method: "POST", body: { ...body, code: "" }, auth: false }).then((r) => live && setOffers(r)).catch(() => live && setOffers([]));
     return () => { live = false; };
-  }, [service, speed, grams, mobile]); // eslint-disable-line
+  }, [services.join(), speed, mobile]); // eslint-disable-line
   const best = applied ? null : offers.find((o) => o.eligible);       // the offer that saves the most, shown beside the total before anyone taps it
   const [preview, setPreview] = useState<any>(null);
   useEffect(() => {
@@ -70,7 +72,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
     if (!best) { setPreview(null); return; }
     api("/laundry/pilot/quote", { method: "POST", body: { ...body, code: best.code }, auth: false }).then((q) => live && setPreview(q.coupon ? q : null)).catch(() => live && setPreview(null));
     return () => { live = false; };
-  }, [best?.code, service, speed, grams, mobile]); // eslint-disable-line
+  }, [best?.code, services.join(), speed, mobile]); // eslint-disable-line
   const apply = (c: string) => { const v = c.trim().toUpperCase(); setCode(v); setCodeErr(""); setApplied(v); };
   useEffect(() => { if (initialCode && /^[A-Za-z0-9]{2,12}$/.test(initialCode)) apply(initialCode); }, [initialCode]); // eslint-disable-line   // /order?code=TH07 fills the box and shows the discount
   const locate = async () => {
@@ -83,10 +85,10 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
     if (!slot) return setErr("Pick a pickup time");
     setBusy(true); setErr("");
     try {
-      const body = { ...f, service, speed, est_grams: grams, slot_date: slot.date, slot_start: slot.start, code: applied, attribution: admin ? {} : attribution(), ...(pin || {}) };
+      const body = { ...f, services, speed, slot_date: slot.date, slot_start: slot.start, code: applied, attribution: admin ? {} : attribution(), ...(pin || {}) };
       const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
       toast("Order placed");
-      if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, ...(quote?.coupon ? { coupon: quote.coupon } : {}), items: [{ item_id: service, item_name: SERVICE[service], quantity: 1 }] });   // once, only for orders customers place themselves
+      if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, ...(quote?.coupon ? { coupon: quote.coupon } : {}), items: services.map((sv) => ({ item_id: sv, item_name: SERVICE[sv], quantity: 1 })) });   // once, only for orders customers place themselves
       onDone(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -95,7 +97,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
       <T v="h3">1. Choose your service</T>
       <View style={{ gap: space.sm }} testID="pf-services">
         {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"], ["iron_piece", "Your clean clothes, ironed. Paid by the piece", "shirt"]] as const).map(([k, sub, ic]) => {
-          const on = service === k;
+          const on = services.includes(k);
           return (
             <Pressable key={k} testID={`pf-service-${k}`} onPress={() => choose(k)}
               style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: 10, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: on ? 2 : 1, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary }}>
@@ -115,7 +117,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
         })}
       </View>
       <View style={{ flexDirection: "row", backgroundColor: colors.brandTertiary, borderRadius: radius.md, padding: 4 }}>
-        {speedsOf(service).map((sp) => (
+        {speedList.map((sp) => (
           <Pressable key={sp} testID={`pf-speed-${sp}`} onPress={() => { begin(); setSpeed(sp); }} style={{ flex: 1, minHeight: 56, paddingVertical: 6, paddingHorizontal: 2, borderRadius: radius.md - 2, alignItems: "center", justifyContent: "center", backgroundColor: speed === sp ? colors.surfaceSecondary : "transparent" }}>
             {ironing ? (
               <>
@@ -132,29 +134,22 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
           </Pressable>
         ))}
       </View>
-      {ironing ? (
-        <>
-          <T weight="bold">How many clothes?</T>
-          <Stepper value={pcs} onChange={(v: number) => { begin(); setPcs(v); }} min={min} max={maxPcs} step={1} unit={pcs === 1 ? "piece" : "pieces"} />
-          <T v="caption" color={colors.muted} testID="pf-iron-note">Minimum {min} pieces{speed === "tez" ? `, up to ${maxPcs}. Your clothes are back within 120 minutes of pickup` : ""}. We count them with you at your door. For everyday clothes like shirts, T-shirts, trousers and kurtas. We do not take sarees, suits, silk or heavy work yet.</T>
-        </>
-      ) : (
-        <>
-          <T weight="bold">Approximate weight</T>
-          <Stepper value={kg} onChange={(v: number) => { begin(); setKg(v); }} min={min} max={60} step={1} />
-          <T v="caption" color={colors.muted}>Minimum {kgText(min * 1000)}. We weigh your clothes at your door and bill the actual weight.</T>
-        </>
-      )}
+      <Card tone="sage" style={{ gap: 4 }} testID="pf-weigh-note">
+        <T weight="bold">We weigh at your doorstep</T>
+        <T v="caption" color={colors.muted}>{ironing ? "We count your clothes with you at your door and charge for the actual number. For everyday clothes like shirts, T-shirts, trousers and kurtas. We do not take sarees, suits, silk or heavy work." : "You do not need to guess the weight. Your Laundry Pro weighs your clothes at your door and you pay for the actual weight. You can also change the services at pickup."}</T>
+        {services.map((sv) => <T key={sv} v="caption" color={colors.muted}>{SERVICE[sv]}: minimum load {minText(sv)}</T>)}
+        <T v="caption" color={colors.muted}>{services.length > 1 ? "Washing services share one minimum load. Tap a service again to remove it." : "Need more than one? Tap another service to add it."}</T>
+      </Card>
       {quote ? (
         <Card style={{ gap: space.sm }} testID="pf-quote">
-          <Row2 k={`${SERVICE[service]} · ${SPEED[speed]}`} v="" />
-          <Row2 k={`${qtyText(quote.service, quote.billable_grams)} × ${rupees(quote.rate)}`} v={rupees(quote.subtotal)} />
+          <Row2 k={`${services.map((sv) => SERVICE[sv]).join(" + ")} · ${SPEED[speed]}`} v="" />
+          {(quote.lines || []).filter((l: any) => l.subtotal).map((l: any) => <Row2 key={l.service} k={`${SERVICE[l.service]}: minimum ${qtyText(l.service, l.billable_grams)} × ${rupees(l.rate)}`} v={rupees(l.subtotal)} />)}
           <Row2 k="Pickup and delivery" v="Free" color={colors.success} />
           {quote.discount ? <Row2 k={`Coupon ${quote.coupon}`} v={`− ${rupees(quote.discount)}`} color={colors.success} /> : null}
           {quote.fee ? <Row2 k="Trust & Safety Fee" v={rupees(quote.fee)} /> : null}
           {quote.gst ? <Row2 k="Est. govt. taxes" v={rupees(quote.gst)} /> : null}
           <View style={{ height: 1, backgroundColor: colors.border }} />
-          <Row2 k="Estimated total" v={rupees(quote.payable)} bold />
+          <Row2 k="Minimum bill (before weighing)" v={rupees(quote.payable)} bold />
           {best && preview && preview.payable < quote.payable ? (
             <Pressable onPress={() => apply(best.code)} testID="pf-with-offer" style={{ alignSelf: "flex-end", backgroundColor: colors.brandTertiary, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 8 }}>
               <T weight="extrabold" color={colors.brandPrimary}>{rupees(preview.payable)} with {best.code}</T>
@@ -162,7 +157,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
             </Pressable>
           ) : null}
           {quote.fee ? <T v="caption" color={colors.muted}>The Trust & Safety Fee ({rupees(quote.fee)} per order) helps cover identity verification, safety screening, fraud prevention and order protection.</T> : null}
-          <T v="caption" color={colors.muted}>{ironing ? "We count your clothes at your door. If there are more or fewer, the total changes with it." : "We weigh your clothes at your door and bill the real weight. If it is more or less, the total changes with it."}</T>
+          <T v="caption" color={colors.muted}>We weigh at your door and bill the real weight, never less than the minimum load. The total changes with it.</T>
         </Card>
       ) : null}
       <T weight="bold">Coupon code</T>

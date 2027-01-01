@@ -11,7 +11,7 @@ import { PIECE_GRAMS, SERVICE, SPEED, Stepper, isPiece, qtyText, rupees, usePoll
 import { eventId, sendStep } from "@/src/laundry/pro/queue";
 import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Header, Icon, Input, Loading, Sheet, T, toast } from "@/src/ui";
-import { Photo, takePhoto } from "@/src/utils/formPost";
+import { Photo, pickPhoto, takePhoto } from "@/src/utils/formPost";
 
 const BIG = { fontSize: 18, lineHeight: 26 } as const;
 
@@ -49,6 +49,19 @@ export default function JobScreen() {
   const piece = isPiece(j?.service);
   const estQty = piece ? j.est_grams / PIECE_GRAMS : estKg;
   useEffect(() => { if (estQty) setKg(estQty); }, [estQty]);        // start the scale entry at what the customer booked
+  // At pickup the Pro records every service in the bag: kilos for washing, pieces for ironing. One scale photo covers the whole washing load.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [qty, setQty] = useState<Record<string, number>>({});
+  const booked = JSON.stringify((j?.lines || []).map((l: any) => l.service));
+  useEffect(() => {
+    if (!j) return;
+    const ls: any[] = j.lines?.length ? j.lines : [{ service: j.service, grams: j.est_grams }];
+    setPicked(ls.map((l) => l.service));
+    setQty(Object.fromEntries(ls.map((l, i) => [l.service, isPiece(l.service) ? Math.max(1, Math.round((l.grams || 0) / PIECE_GRAMS) || 15) : Math.max(0.5, (l.grams || 0) / 1000 || (i ? 2 : 5))])));
+  }, [j?.id, booked]); // eslint-disable-line
+  const togglePick = (sv: string) => setPicked((p) => (p.includes(sv) ? (p.length > 1 ? p.filter((x) => x !== sv) : p) : [...p, sv]));
+  const pickedPiece = picked.length > 0 && picked.every((x) => isPiece(x));
+  const washKg = picked.filter((x) => !isPiece(x)).reduce((a, x) => a + (qty[x] || 0), 0);
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
@@ -72,6 +85,10 @@ export default function JobScreen() {
     if (r.denied) toast(t("Allow the camera in your phone settings"), "error");
     else if (r.photo) setPhoto(r.photo);
   };
+  const fromGallery = async () => {
+    const p = await pickPhoto();
+    if (p) setPhoto(p);
+  };
   const needPhoto = cur && "photo" in cur && cur.photo && !("optionalPhoto" in cur && cur.optionalPhoto);
   const waiting = !!cur && cur.key === "out" && (j.balance_due || 0) > 0;
   const canGo = cur && !waiting && (!needPhoto || !!photo || (cur.key === "deliver" && otp.length === 4));
@@ -80,7 +97,11 @@ export default function JobScreen() {
     setBusy(true);
     try {
       const f: Record<string, string> = { step: cur.key, client_event_id: eid };
-      if (cur.key === "weigh" || cur.key === "collect") f.grams = String(Math.round(kg * (piece ? PIECE_GRAMS : 1000)));
+      if (cur.key === "collect") {
+        const ls = picked.map((sv) => ({ service: sv, grams: Math.round((qty[sv] || 0) * (isPiece(sv) ? PIECE_GRAMS : 1000)) }));
+        f.lines = JSON.stringify(ls);
+        f.grams = String(ls.reduce((a, l) => a + l.grams, 0));
+      } else if (cur.key === "weigh") f.grams = String(Math.round(kg * (piece ? PIECE_GRAMS : 1000)));
       if (cur.key === "deliver" && otp) f.otp = otp;
       const r = await sendStep(j.id, f, photo);
       if (!r.sent) toast(t("No internet. This step is saved and will be sent soon."));
@@ -94,13 +115,13 @@ export default function JobScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title={j.no} subtitle={`${SERVICE[j.service]} · ${SPEED[j.speed]}`} right={!finished ? <Pressable testID="help-button" onPress={() => setHelp(true)} style={{ minHeight: 48, paddingHorizontal: space.md, justifyContent: "center", borderRadius: radius.md, backgroundColor: colors.errorSoft }}><T weight="bold" color={colors.error} style={BIG}>{t("Help")}</T></Pressable> : null} />
+      <Header title={j.no} subtitle={`${(j.lines || [{ service: j.service }]).map((l: any) => SERVICE[l.service]).join(" + ")} · ${SPEED[j.speed]}`} right={!finished ? <Pressable testID="help-button" onPress={() => setHelp(true)} style={{ minHeight: 48, paddingHorizontal: space.md, justifyContent: "center", borderRadius: radius.md, backgroundColor: colors.errorSoft }}><T weight="bold" color={colors.error} style={BIG}>{t("Help")}</T></Pressable> : null} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl, maxWidth: 640, width: "100%", alignSelf: "center" }}>
         <Card style={{ gap: 6 }}>
           <T weight="bold" style={BIG}>{j.flat}, {j.address}</T>
           <T style={BIG} color={colors.muted}>{j.pincode}{j.landmark ? ` · ${j.landmark}` : ""}</T>
           {j.maps_url ? <Button testID="open-map" icon="navigation" title={t("Open in Maps")} onPress={() => Linking.openURL(j.maps_url)} style={{ minHeight: 56 }} /> : null}
-          <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label} · {qtyText(j.service, j.final_grams || j.est_grams)}</T>
+          <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label}{j.final_grams || !j.weigh_at_door ? ` · ${qtyText(j.service, j.final_grams || j.est_grams)}` : ` · ${t("weigh at the door")}`}</T>
           <T weight="extrabold" color={colors.success} style={{ fontSize: 22, lineHeight: 28 }}>{t("You earn")} {rupees(j.pro_earning)}</T>
           {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}
           {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${j.masked_number.replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{t("Call customer (private number)")}</T></Pressable> : null}
@@ -127,11 +148,31 @@ export default function JobScreen() {
             </View>
             {waiting ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }} testID="waiting-customer"><T weight="bold" style={BIG}>{t("Waiting for the customer to pay {amount} extra", { amount: rupees(j.balance_due) })}</T><T color={colors.muted}>{t("We have asked them. This unlocks by itself once they pay.")}</T></View> : null}
             <T style={BIG} color={colors.muted}>{t(cur.help)}</T>
-            {"weight" in cur && cur.weight ? <><T style={BIG} color={colors.muted}>{piece ? t("Customer booked {n} pieces", { n: estQty }) : t("Customer booked {kg} kg", { kg: estKg })}</T>{piece ? <Stepper big value={kg} onChange={setKg} min={1} max={120} step={1} unit={t("pieces")} /> : <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} />}</> : null}
+            {"weight" in cur && cur.weight && cur.key === "collect" ? (
+              <View style={{ gap: space.md }} testID="collect-lines">
+                <T style={BIG} color={colors.muted}>{t("Booked")}: {(j.lines || []).map((l: any) => SERVICE[l.service]).join(" + ")}. {t("The customer pays the minimum load first and the rest for what you weigh.")}</T>
+                <T weight="bold" style={BIG}>{t("What is in the bag?")}</T>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                  {["wash_fold", "wash_iron", "iron_piece"].filter((sv) => j.speed !== "tez" || sv === "iron_piece").map((sv) => {
+                    const on = picked.includes(sv);
+                    return <Pressable key={sv} testID={`pick-${sv}`} accessibilityRole="button" onPress={() => togglePick(sv)} style={{ minHeight: 52, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: on ? 2 : 1, borderColor: on ? colors.brandPrimary : colors.border, backgroundColor: on ? colors.brandTertiary : colors.surfaceSecondary, alignItems: "center", justifyContent: "center" }}><T weight="bold" color={on ? colors.brandPrimary : colors.muted}>{SERVICE[sv]}</T></Pressable>;
+                  })}
+                </View>
+                {picked.map((sv) => (
+                  <View key={sv} style={{ gap: space.sm }}>
+                    <T weight="bold" style={BIG}>{SERVICE[sv]}{picked.length > 1 ? "" : ""}: {isPiece(sv) ? t("pieces counted") : t("weight")}</T>
+                    {isPiece(sv) ? <Stepper big value={qty[sv] || 1} onChange={(v) => setQty({ ...qty, [sv]: v })} min={1} max={120} step={1} unit={t("pieces")} /> : <Stepper big value={qty[sv] || 0.5} onChange={(v) => setQty({ ...qty, [sv]: v })} min={0.5} max={60} step={0.5} />}
+                  </View>
+                ))}
+                {!pickedPiece && washKg > 0 ? <T weight="extrabold" style={{ fontSize: 20 }} testID="scale-total">{t("Scale total")}: {washKg} kg</T> : null}
+                {picked.filter((x) => !isPiece(x)).length > 1 ? <T color={colors.muted}>{t("Put all the washing clothes on the scale together, take one photo, and split the weight between the services so they add up to the scale.")}</T> : null}
+              </View>
+            ) : "weight" in cur && cur.weight ? <><T style={BIG} color={colors.muted}>{piece ? t("Customer booked {n} pieces", { n: estQty }) : t("Customer booked {kg} kg", { kg: estKg })}</T>{piece ? <Stepper big value={kg} onChange={setKg} min={1} max={120} step={1} unit={t("pieces")} /> : <Stepper big value={kg} onChange={setKg} min={0.5} max={60} step={0.5} />}</> : null}
             {"photo" in cur && cur.photo ? (
               <View style={{ gap: space.sm }}>
                 {photo ? <Image source={{ uri: photo.uri }} style={{ width: "100%", height: 200, borderRadius: radius.md }} /> : null}
-                <Button testID="take-photo" variant={photo ? "outline" : "secondary"} icon="camera" title={photo ? t("Retake photo") : t(cur.photo)} onPress={snap} style={{ minHeight: 60 }} />
+                <Button testID="take-photo" variant={photo ? "outline" : "secondary"} icon="camera" title={photo ? t("Retake photo") : t(cur.key === "collect" && pickedPiece ? "Photo of the clothes" : cur.photo)} onPress={snap} style={{ minHeight: 60 }} />
+                {cur.key === "collect" ? <Button testID="pick-photo" variant="outline" icon="image" title={t("Choose from gallery")} onPress={fromGallery} style={{ minHeight: 56 }} /> : null}
               </View>
             ) : null}
             {"otp" in cur && cur.otp ? <Input label={t("Or the customer's 4-digit code")} value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" testID="deliver-otp" /> : null}

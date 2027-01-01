@@ -187,3 +187,11 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 - Third speed `tez`, only for `iron_piece` (`speeds_of()`). Hourly pickups 10:00 to 18:00, today and tomorrow, 30 minutes of notice. The 120 minutes start when the Pro marks the clothes collected (`do_step` resets `deliver_by`). Late Tez goes back to the next-day price, the same rule as Express. A Pro needs the express unlock for it.
 - Minimums 15 pieces (next-day, express) and 5 (Tez), editable in Admin > Settings. Most in one order: 60, and 15 for Tez (`max_pieces`). TezHelp's share is 25%, as for the other services now.
 - The Pro counts at the door with a photo instead of weighing, and the wash and dry steps are skipped.
+
+## Services picked, weighed at the door (1 Jan 2027)
+- The customer picks one or more services and never a weight. The booking page and the pilot order form say that the Pro weighs at the door and the real weight is billed, and show each service's minimum load.
+- App bookings take only a booking amount now (`booking_deposit`, Rs 49, in config). It counts towards the final bill. After the Pro weighs, the rest is due before delivery, as before. A load under the minimum is billed at the minimum. Pilot orders are still paid outside the app.
+- An order can hold several services. `quote.lines` / `final.lines` carry one row per service (own rate, Pro share). The washing services share one minimum. One Trust & Safety Fee, coupon applied to the lines it covers, GST on the total. `order["service"]` is the first line (wash before iron), so older code that reads one service still works. Tez is ironing only, one service.
+- The Pro's collect step takes `lines` (service + weight each) with one photo, from the camera or the gallery. The washing weights add up to the scale total. The Pro can add or drop a service at pickup; adding ironing needs the iron unlock.
+- Ambassador free kilos apply only to single-service orders.
+- Older apps that still send `service` + `est_grams` are priced and charged exactly as before.

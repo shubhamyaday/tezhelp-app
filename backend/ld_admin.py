@@ -84,7 +84,7 @@ async def notifications(admin: dict = Depends(admin_only)):
     items = []
     async for o in db.ld_orders.find({"created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).limit(30):
         items.append({"id": f"booking:{o['id']}", "kind": "booking", "level": "info", "title": f"New booking {o['no']}", "at": o["created_at"], "section": "orders", "order_id": o["id"],
-                      "text": f"{o.get('customer_name', '')} · {C.qty_text(o['service'], o['est_grams'])} · Rs {(o.get('paid') or (o.get('quote') or {}).get('payable') or 0) // 100} · pickup {(o.get('slot') or {}).get('label', '')} · {o.get('pincode', '')}"})
+                      "text": f"{o.get('customer_name', '')} · {C.qty_of(o, o['est_grams'])} · Rs {(o.get('paid') or (o.get('quote') or {}).get('payable') or 0) // 100} · pickup {(o.get('slot') or {}).get('label', '')} · {o.get('pincode', '')}"})
     async for o in db.ld_orders.find({"status": "cancelled", "updated_at": {"$gte": since}}, {"_id": 0}).sort("updated_at", -1).limit(15):
         items.append({"id": f"cancel:{o['id']}", "kind": "cancelled", "level": "attention", "title": f"Order {o['no']} cancelled", "at": o["updated_at"], "section": "orders", "order_id": o["id"],
                       "text": f"{o.get('customer_name', '')} · {o.get('pincode', '')}"})
@@ -173,7 +173,7 @@ async def assign(oid: str, body: AssignIn, admin: dict = Depends(admin_only)):
     if o["status"] == "assigned":
         o = await move(o, "booked", admin, "Reassigned", {"pro_id": None})
     await db.ld_offers.update_many({"order_id": oid, "status": "pending"}, {"$set": {"status": "expired"}})
-    earn = pro_earning(cfg, o["service"], o["speed"], o["est_grams"])
+    earn = C.est_earning(cfg, o)
     await move(o, "assigned", admin, f"Assigned to {p['name']}", {"pro_id": p["id"], "pro_earning": earn, "assigned_at": iso(now())})
     await notify(p["user_id"], "booking_update", "A job was assigned to you", f"{o['no']} - you earn Rs {earn // 100}.", "/pro", must_see=True)
     await audit(admin, "assign", "ld_order", oid, {"pro": p["id"]})
@@ -256,7 +256,7 @@ async def candidates(oid: str, admin: dict = Depends(admin_only)):
                 why = "Offline"
             elif p.get("holiday_until"):
                 why = "On holiday"
-            elif o["service"] in ("wash_iron", *C.IRONING) and not p.get("unlock", {}).get("iron"):
+            elif C.needs_iron_unlock(o) and not p.get("unlock", {}).get("iron"):
                 why = "Cannot iron yet"
             elif o["speed"] in ("express", "tez") and not p.get("unlock", {}).get("express"):
                 why = "Cannot do express yet"

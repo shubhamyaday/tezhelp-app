@@ -81,9 +81,10 @@ class PilotOrderIn(BaseModel):
     address: str = Field(min_length=3, max_length=200)
     landmark: str = Field(default="", max_length=100)
     pincode: str = Field(pattern=r"^\d{6}$")
-    service: str
+    service: str = ""
+    services: list[str] = Field(default_factory=list, max_length=3)      # what the customer picked: services, no weight (the Pro weighs at the door)
     speed: str
-    est_grams: int = Field(ge=1, le=60000)
+    est_grams: int = Field(default=0, ge=0, le=60000)
     slot_date: str
     slot_start: str
     code: str = Field(default="", max_length=30)
@@ -179,7 +180,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     attr = {k: str(v)[:100] for k, v in list(b.attribution.items())[:8] if k in ATTR_KEYS and v}
     u = await guest_for(b.name, m10)
     qcfg, code, partner, first, stats = await code_ctx(cfg, b.code, m10, u["id"])
-    q = quote(qcfg, b.service, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
+    q = C.priced(qcfg, b.service, b.services, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
     oid = uid()
     if q["coupon"]:                                                 # same limits as in the app: per-customer, total uses, budget, first order
         use_id = await O.redeem_coupon(qcfg, q, oid, {"id": u["id"], "name": b.name.strip(), "mobile": f"+91{m10}"})
@@ -189,7 +190,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     ref = (u.get("referred_by") or {}).get("code") or (partner or {}).get("code", "")
     start = at_ist(datetime.fromisoformat(slot["date"]).date(), slot["start"])
     o = {"id": oid, "no": await next_order_no(), "customer_id": u["id"], "customer_name": b.name.strip(), "customer_mobile": f"+91{m10}", "pincode": b.pincode, "flat": b.flat.strip(),
-         "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": lat, "lng": lng, "service": b.service, "speed": b.speed, "est_grams": b.est_grams,
+         "address": b.address.strip(), "landmark": b.landmark.strip(), "lat": lat, "lng": lng, "service": q["service"], "services": [l["service"] for l in q["lines"]], "weigh_at_door": True, "speed": b.speed, "est_grams": q["est_grams"],
          "slot": {"date": slot["date"], "start": slot["start"], "end": slot["end"], "label": slot["label"]}, "pickup_at": iso(start), "deliver_by": slot["deliver_by"],
          "care_notes": b.care_notes.strip(), "coupon": q["coupon"], "quote": q, "paid": 0, "balance_due": q["payable"], "status": "booked", "pro_id": None, "pro_earning": 0,
          "photos": {}, "late_risk": False, "otp": f"{secrets.randbelow(9000) + 1000}", "tip": 0, "created_at": iso(now()), "updated_at": iso(now()),
@@ -199,7 +200,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
         await db.users.update_one({"id": u["id"], "referred_by": {"$exists": False}}, {"$set": {"referred_by": {"code": partner["code"], "at": iso(now())}}})
     who = {"role": "admin" if actor else "customer", "id": (actor or u)["id"], "name": (actor or {}).get("name", b.name)}
     await db.ld_order_events.insert_one({"id": uid(), "order_id": oid, "at": iso(now()), "from": "", "to": "booked", "actor_role": who["role"], "actor_id": who["id"], "actor_name": who["name"], "note": f"Pilot order ({channel})"})
-    M.fire(f"New pilot order {o['no']}: {C.qty_text(b.service, b.est_grams)}, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{SERVICE_LABEL[b.service]}, {C.SPEED_LABEL[b.speed]}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPartner code: {(partner or {}).get('code') or '-'}{' (referred by ' + ref + ')' if ref and ref != (partner or {}).get('code') else ''}\nPayment is pending. Assign a Pro from Pilot in the admin.")
+    M.fire(f"New pilot order {o['no']}: {C.lines_text(q['lines'])}, Rs {q['payable'] // 100}", f"{b.name} {m10}\n{b.flat}, {b.address}, {b.pincode}\n{' + '.join(SERVICE_LABEL[x['service']] for x in q['lines'])}, {C.SPEED_LABEL[b.speed]}\nPickup: {slot['label']}\nSource: {attr.get('utm_source', 'direct')} {attr.get('utm_campaign', '')}\nPartner code: {(partner or {}).get('code') or '-'}{' (referred by ' + ref + ')' if ref and ref != (partner or {}).get('code') else ''}\nPayment is pending. Assign a Pro from Pilot in the admin.")
     return o
 
 
@@ -237,9 +238,10 @@ async def rates():
 
 
 class PilotQuoteIn(BaseModel):
-    service: str
+    service: str = ""
+    services: list[str] = Field(default_factory=list, max_length=3)
     speed: str
-    est_grams: int = Field(ge=1, le=60000)
+    est_grams: int = Field(default=0, ge=0, le=60000)
     code: str = Field(default="", max_length=30)
     mobile: str = Field(default="", max_length=16)         # lets "first order only" and "once per customer" codes be checked before the order is placed
 
@@ -257,11 +259,11 @@ async def pilot_quote(b: PilotQuoteIn, request: Request):
     m10 = "".join(ch for ch in (b.mobile or "") if ch.isdigit())[-10:]
     try:
         qcfg, code, _p, first, stats = await code_ctx(cfg, b.code, m10 if len(m10) == 10 else "", await _known_customer(b.mobile))
-        return quote(qcfg, b.service, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
+        return C.priced(qcfg, b.service, b.services, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
     except HTTPException as e:
         if not (b.code or "").strip() or e.status_code != 400 or "minimum order" in str(e.detail):
             raise
-        return {**quote(cfg, b.service, b.speed, b.est_grams), "coupon_error": str(e.detail)}     # the bill without the code, and why it did not apply
+        return {**C.priced(cfg, b.service, b.services, b.speed, b.est_grams), "coupon_error": str(e.detail)}     # the bill without the code, and why it did not apply
 
 
 @pilot_router.post("/coupons")
@@ -272,9 +274,10 @@ async def coupons(b: PilotQuoteIn, request: Request):
     cid = await _known_customer(b.mobile)
     first = not (cid and await C._db().ld_orders.find_one({"customer_id": cid, "status": {"$ne": "cancelled"}}))
     try:
-        subtotal = quote(cfg, b.service, b.speed, b.est_grams, enforce_min=False)["subtotal"]
+        lines = C.priced(cfg, b.service, b.services, b.speed, b.est_grams, enforce_min=False)["lines"]
     except HTTPException:
         return []
+    subtotal = sum(l["subtotal"] for l in lines)
     out = []
     for c in cfg["coupons"]:
         if not c.get("public"):
@@ -285,7 +288,7 @@ async def coupons(b: PilotQuoteIn, request: Request):
         if C.coupon_state(c, stats) != "active" or stats["user_uses"] >= int(c.get("per_user_limit") or 1) or (c.get("first_order_only") and not first):
             continue
         try:
-            d, why = C.check_coupon(c, subtotal, b.service, first, stats), ""
+            d, why = C.check_coupon(c, C.coupon_base(c, lines) or subtotal, lines[0]["service"], first, stats), ""
         except HTTPException as e:
             d, why = 0, str(e.detail)
         out.append({"code": c["code"], "title": O._coupon_headline(c), "note": c.get("note", ""), "eligible": not why, "saving": d, "reason": why})

@@ -38,7 +38,7 @@ async def eligible(order: dict, cfg: dict, at, *, exclude=()) -> list:
         hol = p.get("holiday_until")
         if hol and at.astimezone(IST).date().isoformat() <= hol:
             continue
-        if order["service"] in ("wash_iron", *C.IRONING) and not p.get("unlock", {}).get("iron"):
+        if C.needs_iron_unlock(order) and not p.get("unlock", {}).get("iron"):
             continue
         if order["speed"] in ("express", "tez") and not p.get("unlock", {}).get("express"):
             continue
@@ -84,10 +84,10 @@ async def raise_alert(kind: str, order_id: str, text: str, ref: str = ""):
 
 async def _offer(order: dict, pro: dict, rnd: int, cfg: dict, at):
     mins = cfg["offer_minutes"][order["speed"]]
-    earn = pro_earning(cfg, order["service"], order["speed"], order["est_grams"])
+    earn = C.est_earning(cfg, order)
     await C._db().ld_offers.insert_one({"id": uid(), "order_id": order["id"], "pro_id": pro["id"], "round": rnd, "status": "pending", "earning": earn,
                                          "created_at": iso(at), "expires_at": iso(at + timedelta(minutes=mins))})
-    await notify(pro["user_id"], "booking_update", "New job offer", f"{'Iron' if order['service'] in C.IRONING else 'Wash'} {C.qty_text(order['service'], order['est_grams'])}{' in 120 minutes' if order['speed'] == 'tez' else ''} - you earn Rs {earn // 100}. Open to accept.", "/pro", dedupe=f"offer:{order['id']}:{pro['id']}", must_see=True)
+    await notify(pro["user_id"], "booking_update", "New job offer", f"{'Iron' if C.ironing_only(order) else 'Wash'} {C.qty_of(order, order['est_grams'])}{' in 120 minutes' if order['speed'] == 'tez' else ''} - you earn Rs {earn // 100}. Open to accept.", "/pro", dedupe=f"offer:{order['id']}:{pro['id']}", must_see=True)
 
 
 async def advance(order_id: str, at=None) -> dict:

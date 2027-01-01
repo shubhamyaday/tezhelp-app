@@ -29,7 +29,7 @@ export function OrdersTab({ tick, onBook }: { tick: number; onBook: () => void }
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <T weight="bold">{o.no}</T><StatusPill status={o.status} />
           </View>
-          <T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]} · {o.final_grams ? qtyText(o.service, o.final_grams) : `~${qtyText(o.service, o.est_grams)}`}</T>
+          <T color={colors.muted}>{(o.services?.length ? o.services : [o.service]).map((x: string) => SERVICE[x]).join(" + ")} · {SPEED[o.speed]} · {o.final_grams ? qtyText(o.service, o.final_grams) : `~${qtyText(o.service, o.est_grams)}`}</T>
           <T v="caption" color={colors.muted}>{o.slot?.label} · {istTime(o.created_at)}</T>
         </Card>
       ))}
@@ -109,14 +109,14 @@ export function OrderDetail({ id }: { id: string }) {
   return (
     <View style={{ gap: space.lg }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <View><T v="h1">{o.no}</T><T color={colors.muted}>{SERVICE[o.service]} · {SPEED[o.speed]}</T></View>
+        <View><T v="h1">{o.no}</T><T color={colors.muted}>{(o.services?.length ? o.services : [o.service]).map((x: string) => SERVICE[x]).join(" + ")} · {SPEED[o.speed]}</T></View>
         <StatusPill status={o.status} />
       </View>
 
       {due > 0 ? (
         <Card testID="due-banner" style={{ gap: space.sm, borderColor: colors.brandPrimary, borderWidth: 2 }}>
           <T v="h3">{t("Please pay {amount} more", { amount: rupees(due) })}</T>
-          <T color={colors.muted}>{t(isPiece(o.service) ? "We counted {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid." : "Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: qtyText(o.service, o.final_grams || 0), e: qtyText(o.service, o.est_grams) })}</T>
+          {o.weigh_at_door ? <T color={colors.muted}>{t("Your Laundry Pro weighed your clothes at pickup: {w}. Your booking amount is already adjusted. Your Laundry Pro will bring them back as soon as the rest is paid.", { w: (o.final?.lines || []).map((l: any) => qtyText(l.service, l.billable_grams)).join(" + ") })}</T> : <T color={colors.muted}>{t(isPiece(o.service) ? "We counted {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid." : "Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: qtyText(o.service, o.final_grams || 0), e: qtyText(o.service, o.est_grams) })}</T>}
           <Button testID="pay-now" title={wallet >= due ? `${t("Pay now")} ${rupees(due)}` : `${t("Pay now")} ${rupees(due)} ${t("online")}`} loading={busy} onPress={() => payDue(true)} />
           {wallet >= due ? <T v="caption" color={colors.muted}>{t("Taken from your wallet balance of {amount}.", { amount: rupees(wallet) })}</T> : wallet > 0 ? <T v="caption" color={colors.muted}>{t("Your wallet has {amount}, so we will ask for the rest.", { amount: rupees(wallet) })}</T> : null}
         </Card>
@@ -176,13 +176,14 @@ export function OrderDetail({ id }: { id: string }) {
       ) : null}
 
       <Card style={{ gap: space.sm }}>
-        <Row2 k={`${qtyText(o.service, q.billable_grams)} × ${rupees(q.rate)}`} v={rupees(q.subtotal)} />
+        {(q.lines?.length ? q.lines.filter((l: any) => l.subtotal) : [{ service: o.service, billable_grams: q.billable_grams, rate: q.rate, subtotal: q.subtotal }]).map((l: any) => <Row2 key={l.service} k={`${q.lines?.length > 1 ? SERVICE[l.service] + ": " : ""}${o.final ? "" : o.weigh_at_door ? t("minimum") + " " : ""}${qtyText(l.service, l.billable_grams)} × ${rupees(l.rate)}`} v={rupees(l.subtotal)} />)}
         {q.discount ? <Row2 k={q.ambassador ? t("Ambassador benefit") : `${t("Coupon")} ${q.coupon}`} v={`− ${rupees(q.discount)}`} color={colors.success} /> : null}
         {q.fee ? <Row2 k={t("Trust & Safety Fee")} v={rupees(q.fee)} /> : null}
         {q.gst ? <TaxRow amount={rupees(q.gst)} label={t("Est. govt. taxes")} title={t("About taxes")} body={t(TAX_EXPLAINER)} /> : null}
         {o.tip ? <Row2 k={t("Tip")} v={rupees(o.tip)} /> : null}
-        <Row2 k={o.final ? t("Final amount") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
-        {o.final && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t(isPiece(o.service) ? "Counted {w} (you booked {e})." : "Weighed {w} (you booked {e}).", { w: qtyText(o.service, o.final_grams), e: qtyText(o.service, o.est_grams) })}</T> : null}
+        <Row2 k={o.final ? t("Final amount") : o.weigh_at_door ? t("Minimum bill (before weighing)") : t("Estimate")} v={rupees(q.payable + (o.tip || 0))} bold />
+        {o.weigh_at_door && o.paid ? <Row2 k={t("Paid so far")} v={rupees(o.paid)} color={colors.success} /> : null}
+        {o.final && !o.weigh_at_door && o.final_grams !== o.est_grams ? <T v="caption" color={colors.muted}>{t(isPiece(o.service) ? "Counted {w} (you booked {e})." : "Weighed {w} (you booked {e}).", { w: qtyText(o.service, o.final_grams), e: qtyText(o.service, o.est_grams) })}</T> : null}
       </Card>
 
       {delivered ? (
