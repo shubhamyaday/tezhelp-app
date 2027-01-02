@@ -197,3 +197,6 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 - Older apps that still send `service` + `est_grams` are priced and charged exactly as before.
 
 - A Pro can go back to step 1 after a mistake, until washing starts. It clears the weighing and photos and settles the payment again on the new weight.
+
+## Review request after delivery
+- Admin order sheet (delivered or closed orders) has a button that opens WhatsApp with a message asking the customer to rate TezHelp on Google and follow on social media. It is sent from the admin's own WhatsApp (wa.me link), and the order records when it was opened. Links are set in Settings, Reviews & social (`reviews` in config).

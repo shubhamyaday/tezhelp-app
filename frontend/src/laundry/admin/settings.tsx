@@ -6,7 +6,7 @@ import { PIECE_GRAMS, SERVICE, SPEED, isPiece, speedsOf, istTime, kgText, rupees
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Chip, ErrorView, Input, Loading, T, toast } from "@/src/ui";
 
-const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"], ["ambassadors", "Ambassadors"], ["ordering", "Ordering"]];
+const TABS: [string, string][] = [["slots", "Pickup slots"], ["cancel", "Cancellation"], ["reschedule", "Reschedule"], ["refunds", "Refunds & claims"], ["ambassadors", "Ambassadors"], ["ordering", "Ordering"], ["reviews", "Reviews & social"]];
 const rs = (v: string) => Math.round(Number(v || 0) * 100);
 const inRs = (p: any) => String(Math.round(Number(p || 0)) / 100);
 
@@ -311,6 +311,25 @@ function OrderingTab({ cfg, reload }: { cfg: any; reload: () => void }) {
   );
 }
 
+function ReviewsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
+  const { colors } = useTheme();
+  const [f, setF] = useState({ google_url: cfg.reviews?.google_url || "", instagram_url: cfg.reviews?.instagram_url || "", facebook_url: cfg.reviews?.facebook_url || "", youtube_url: cfg.reviews?.youtube_url || "" });
+  const rows: [keyof typeof f, string, string][] = [
+    ["google_url", "Google review link", "From Google Business Profile: Get more reviews, then copy the link (it starts with https://g.page or https://search.google.com)."],
+    ["instagram_url", "Instagram page", "https://instagram.com/yourpage"],
+    ["facebook_url", "Facebook page", "https://facebook.com/yourpage"],
+    ["youtube_url", "YouTube channel (optional)", "https://youtube.com/@yourchannel"],
+  ];
+  return (
+    <Card style={{ gap: space.md }} testID="reviews-card">
+      <T v="h3">Reviews and social links</T>
+      <T color={colors.muted}>After an order is delivered, open it in Orders and tap the review button. WhatsApp opens with a message to the customer that carries these links. Leave a link empty to leave it out.</T>
+      {rows.map(([k, label, hint]) => <Input key={k} label={label} value={f[k]} onChangeText={(v) => setF({ ...f, [k]: v })} placeholder={hint} autoCapitalize="none" testID={`reviews-${k}`} />)}
+      <Button title="Save" testID="reviews-save" onPress={async () => { if (await save({ reviews: f }, "Links saved")) reload(); }} />
+    </Card>
+  );
+}
+
 export function SettingsSection({ tick }: { tick: number }) {
   const [tab, setTab] = useState("slots");
   const { data, error, reload } = usePoll<any>("/laundry/admin/config", [tick], 600);
@@ -328,6 +347,7 @@ export function SettingsSection({ tick }: { tick: number }) {
         {tab === "refunds" ? <RefundsTab {...props} /> : null}
         {tab === "ordering" ? <OrderingTab {...props} /> : null}
         {tab === "ambassadors" ? <AmbassadorsTab {...props} /> : null}
+        {tab === "reviews" ? <ReviewsTab {...props} /> : null}
       </View>
     </View>
   );

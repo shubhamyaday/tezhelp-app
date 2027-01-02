@@ -148,6 +148,14 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
               )) : <T color={colors.warning}>{o.source === "pilot" ? "There is no approved Pro yet." : `No approved Pro works pincode ${o.pincode}.`}</T>}
             </View>
           ) : null}
+          {["delivered", "closed"].includes(o.status) ? (
+            <Card tone="sage" style={{ gap: space.sm }} testID="review-card">
+              <T weight="bold">Ask for a Google review</T>
+              <T v="caption" color={colors.muted}>{o.review_asked_at ? `Message opened on ${istTime(o.review_asked_at)}. You can send it again.` : "Opens WhatsApp with a ready message: rate us on Google and follow us on social media."}</T>
+              <Button small icon="message-circle" testID="review-request" title={o.review_asked_at ? "Send the review message again" : "Send review message on WhatsApp"} disabled={!o.review_wa} onPress={() => { Linking.openURL(o.review_wa); run(() => post(`/orders/${id}/review-request`, {}), "Marked as sent"); }} />
+              {!o.review_wa ? <T v="caption" color={colors.warning}>Add your Google review link first: Settings, Reviews & social.</T> : null}
+            </Card>
+          ) : null}
           <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Amount (₹) for credit / refund" />
           <Input value={note} onChangeText={setNote} placeholder="Note" />
           <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>

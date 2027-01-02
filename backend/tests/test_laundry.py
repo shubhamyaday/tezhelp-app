@@ -2136,3 +2136,20 @@ def test_call_buttons_get_real_numbers_only_while_the_order_is_live():
         assert (await P.job(o["id"], pro))["customer_phone"] == ""
     import asyncio
     asyncio.run(go())
+
+
+def test_review_request_after_delivery():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        await make_pro(d)
+        o = await book_services(cust, ["wash_fold"])
+        raw = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        rv = {"google_url": "https://g.page/r/abc/review", "instagram_url": "https://instagram.com/tezhelp", "facebook_url": "", "youtube_url": ""}
+        assert AD.review_message(raw, rv) == {}                                            # not delivered yet
+        raw["status"] = "delivered"
+        m = AD.review_message(raw, rv)
+        assert m["url"].startswith("https://wa.me/91") and "g.page/r/abc/review" in m["text"] and "instagram.com/tezhelp" in m["text"] and "Facebook" not in m["text"]
+        assert AD.review_message(raw, {}) == {}                                            # no links saved
+    import asyncio
+    asyncio.run(go())

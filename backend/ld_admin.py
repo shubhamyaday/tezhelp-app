@@ -1,6 +1,7 @@
 """TezHelp laundry admin: live ops, orders, dispatch, Pros, customers, areas, claims, money, prices. Prefix /api/laundry/admin. Every change is written to the audit log."""
 import asyncio
 import re
+from urllib.parse import quote_plus
 from starlette.concurrency import run_in_threadpool
 from datetime import datetime, timedelta
 from typing import List, Optional
@@ -152,12 +153,48 @@ async def order(oid: str, admin: dict = Depends(admin_only)):
     v = await order_view(o)
     v["offers"] = [x async for x in C._db().ld_offers.find({"order_id": oid}, {"_id": 0})]
     v["customer_mobile"] = o["customer_mobile"]
+    v["review_asked_at"] = o.get("review_asked_at")
+    v["review_wa"] = review_message(o, (await C.get_config()).get("reviews") or {}).get("url", "")
     v["money"] = order_money(o)
     return v
 
 
 class AssignIn(BaseModel):
     pro_id: str
+
+
+def review_message(o: dict, rv: dict) -> dict:
+    """The WhatsApp message asking a customer to rate TezHelp on Google and follow on social media, and the wa.me link that opens it. {} while there is nothing to send."""
+    digits = "".join(ch for ch in str(o.get("customer_mobile", "")) if ch.isdigit())
+    if o["status"] not in ("delivered", "closed") or len(digits) < 10 or not any(rv.get(k) for k in ("google_url", "instagram_url", "facebook_url", "youtube_url")):
+        return {}
+    first = (o.get("customer_name") or "").strip().split(" ")[0] or "there"
+    lines = [f"Hi {first}, thank you for choosing TezHelp! Your order {o['no']} has been delivered."]
+    if rv.get("google_url"):
+        lines += ["", "If you liked our service, please take a minute to rate us on Google. It helps a small local team a lot:", rv["google_url"]]
+    social = [(lbl, rv[k]) for lbl, k in (("Instagram", "instagram_url"), ("Facebook", "facebook_url"), ("YouTube", "youtube_url")) if rv.get(k)]
+    if social:
+        lines += ["", "Follow us for offers and laundry tips:"] + [f"{lbl}: {u}" for lbl, u in social]
+    lines += ["", "See you at your next pickup!"]
+    text = "\n".join(lines)
+    return {"url": f"https://wa.me/{digits}?text={quote_plus(text)}", "text": text}
+
+
+@admin_router.post("/orders/{oid}/review-request")
+async def review_request(oid: str, admin: dict = Depends(admin_only)):
+    """Records that the admin opened the review message for this order (the message itself is sent from their own WhatsApp), so it is not sent twice by accident."""
+    db = C._db()
+    o = await db.ld_orders.find_one({"id": oid}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Order not found")
+    if o["status"] not in ("delivered", "closed"):
+        raise HTTPException(409, "Ask for a review after the order is delivered")
+    if not review_message(o, (await C.get_config()).get("reviews") or {}):
+        raise HTTPException(400, "Add your Google review link in Settings, Reviews & social, first")
+    now_ = iso(now())
+    await db.ld_orders.update_one({"id": oid}, {"$set": {"review_asked_at": now_}})
+    await audit(admin, "review_request", "ld_order", oid, {"mobile": o.get("customer_mobile")})
+    return {"sent_at": now_}
 
 
 @admin_router.post("/orders/{oid}/assign")
@@ -643,6 +680,7 @@ class ConfigIn(BaseModel):
     min_order_grams: Optional[dict] = None
     ambassador: Optional[dict] = None
     pilot: Optional[dict] = None
+    reviews: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -730,6 +768,11 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if not 0 <= amt <= 50000:
             raise HTTPException(400, "The Trust & Safety Fee can be from Rs 0 to Rs 500 per order")
         sets["trust_fee"] = {"amount": amt}
+    if "reviews" in sets:
+        out = {k: str((sets["reviews"] or {}).get(k, "")).strip() for k in ("google_url", "instagram_url", "facebook_url", "youtube_url")}
+        if any(v and (not v.startswith(("http://", "https://")) or len(v) > 300 or " " in v) for v in out.values()):
+            raise HTTPException(400, "Each link must be a full web address starting with https://")
+        sets["reviews"] = out
     if "pilot" in sets:
         m = sets["pilot"]
         cur = (await C.get_config())["pilot"]
