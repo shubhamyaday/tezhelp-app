@@ -136,7 +136,7 @@ export default function JobScreen() {
           <T style={BIG} color={colors.muted}>{t("Pickup")} {j.slot?.label}{j.final_grams || !j.weigh_at_door ? ` · ${qtyText(j.service, j.final_grams || j.est_grams)}` : ` · ${t("weigh at the door")}`}</T>
           <T weight="extrabold" color={colors.success} style={{ fontSize: 22, lineHeight: 28 }}>{t("You earn")} {rupees(j.pro_earning)}</T>
           {j.care_notes ? <View style={{ backgroundColor: colors.warningSoft, padding: space.md, borderRadius: radius.md }}><T style={BIG}>📝 {j.care_notes}</T></View> : null}
-          {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${j.masked_number.replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{t("Call customer (private number)")}</T></Pressable> : null}
+          {!finished ? <Pressable testID="call-customer" onPress={() => Linking.openURL(`tel:${(j.customer_phone || j.masked_number).replace(/\s/g, "")}`)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.sm }}><Icon name="phone" size={20} color={colors.brandPrimary} /><T weight="bold" color={colors.brandPrimary} style={BIG}>{j.customer_phone ? `${t("Call customer")} ${j.customer_phone.replace(/^\+91/, "")}` : t("Call customer (private number)")}</T></Pressable> : null}
         </Card>
 
         <ChatButton orderId={j.id} />

@@ -2119,3 +2119,20 @@ def test_pro_can_go_back_to_step_one_and_reweigh():
         assert (await C.trial_balance())["balanced"]
     import asyncio
     asyncio.run(go())
+
+
+def test_call_buttons_get_real_numbers_only_while_the_order_is_live():
+    async def go():
+        d = await setup()
+        cust = await make_customer(d)
+        pro = await make_pro(d)
+        o = await book_services(cust, ["wash_fold"])
+        await P.accept((await P.offers(pro))[0]["id"], pro)
+        job = await P.job(o["id"], pro)
+        assert job["customer_phone"] == cust["mobile"]
+        view = await O.order_view(await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0}), customer=True)
+        assert view["pro_phone"] == pro["mobile"]
+        await d.ld_orders.update_one({"id": o["id"]}, {"$set": {"status": "delivered"}})
+        assert (await P.job(o["id"], pro))["customer_phone"] == ""
+    import asyncio
+    asyncio.run(go())

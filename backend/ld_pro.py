@@ -189,7 +189,9 @@ async def job(jid: str, p: dict = Depends(active_pro)):
     if not o:
         raise HTTPException(404, "Job not found")
     cfg = await get_config()
-    return {**_job_view(o), "masked_number": cfg["masked_number"], "support_phone": cfg["support_phone"], "events": [e async for e in C._db().ld_order_events.find({"order_id": jid}, {"_id": 0}).sort("at", 1)]}
+    live = o["status"] in C.ACTIVE_STATUSES               # the customer's real number is shown only while the job is live
+    phone = o.get("customer_mobile") or ""
+    return {**_job_view(o), "customer_phone": phone if live and phone.startswith("+") else "", "masked_number": cfg["masked_number"], "support_phone": cfg["support_phone"], "events": [e async for e in C._db().ld_order_events.find({"order_id": jid}, {"_id": 0}).sort("at", 1)]}
 
 
 @pro_router.get("/history")

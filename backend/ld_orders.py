@@ -309,7 +309,11 @@ async def order_view(o: dict, customer: bool = False) -> dict:
     ev = [{"at": e["at"], "to": e.get("to"), "kind": e.get("kind", ""), "note": e.get("note", ""), "by": e.get("actor_name", "")} async for e in db.ld_order_events.find({"order_id": o["id"]}, {"_id": 0}).sort("at", 1)]
     cfg = await get_config()
     out = _clean(o)
-    out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), masked_number=cfg["masked_number"])
+    pro_phone = ""
+    if customer and o.get("pro_id") and o["status"] in C.ACTIVE_STATUSES:       # the Pro's real number, only while the order is live
+        pp = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0, "mobile": 1})
+        pro_phone = (pp or {}).get("mobile", "") if str((pp or {}).get("mobile", "")).startswith("+") else ""
+    out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), masked_number=cfg["masked_number"], pro_phone=pro_phone)
     cp, rp = cancel_policy(cfg, o), reschedule_policy(cfg, o)
     out.update(can_cancel=cp["allowed"], cancel_fee=cp["fee"], free_cancel_until=cp["free_until"], cancel_fee_rule=int((cfg.get("cancel") or {}).get("fee") or 0), can_reschedule=rp["allowed"], reschedules_left=rp["left"], reschedule_why=rp["why"])
     if customer:

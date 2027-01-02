@@ -158,7 +158,7 @@ export function OrderDetail({ id }: { id: string }) {
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
             <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" }}><T v="h2" color={colors.brandPrimary}>{o.pro.name[0]}</T></View>
             <View style={{ flex: 1 }}><T weight="bold">{o.pro.name}</T><T color={colors.muted}>{o.pro.level}{o.pro.rating ? ` · ★ ${o.pro.rating}` : ""} · {o.pro.jobs} {t("orders")}</T></View>
-            <Pressable testID="call-pro" onPress={() => Linking.openURL(`tel:${o.masked_number.replace(/\s/g, "")}`)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name="phone" size={22} color="#fff" /></Pressable>
+            <Pressable testID="call-pro" onPress={() => Linking.openURL(`tel:${(o.pro_phone || o.masked_number).replace(/\s/g, "")}`)} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" }}><Icon name="phone" size={22} color="#fff" /></Pressable>
           </View>
           <T v="caption" color={colors.muted}>{t("Calls go through a TezHelp number, so your number stays private.")}</T>
         </Card>
