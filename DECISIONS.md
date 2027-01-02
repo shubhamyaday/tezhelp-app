@@ -213,3 +213,6 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 - The UPI link and QR reach the customer only after the Pro has collected the clothes and recorded the real weights or pieces (`final` is set), on the tracking page (`pay_state`) and in the app order (`pay`). Before that the page says when it will appear. The wallet "Pay now" banner is hidden for pilot orders.
 - Pro job screen: "Start pickup" and "I have reached" (steps `start`, `reached`, status stays `assigned`); each notifies the customer and shows on the tracking page and in the app (`pro_stage`). Reached also marks start if it was missed.
 - Needs a new app build for the Pro and customer app changes.
+
+## Account deletion page
+- Public page `/delete-account` (https://app.tezhelp.com/delete-account) for Google Play's account deletion link: how to ask (email support@tezhelp.com or WhatsApp), what is deleted, what is kept. Deletion is done by the team within 7 days after confirming with the customer. It is a website page, so no app build is needed.
