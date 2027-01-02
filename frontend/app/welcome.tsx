@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { PIECE_GRAMS, minWeightText, rupees, usePoll } from "@/src/laundry/kit";
+import { AppLinks } from "@/src/laundry/app-links";
 import { FaqSection, PincodeCheck, ProsSection, Testimonials } from "@/src/laundry/landing/sections";
 import { Band, Chip, CtaBand, FactRow, FeatureCard, Head, NavBar, Panel, SiteFooter, gradient } from "@/src/laundry/landing/template";
 import { elevation, palette, radius, space, type, useTheme } from "@/src/theme";
@@ -230,6 +231,9 @@ export default function Welcome() {
       <Testimonials />
       <FaqSection />
 
+      <Band tone="base" pad={1.25}>
+        <View style={{ maxWidth: 560, width: "100%", alignSelf: "center" }}><AppLinks /></View>
+      </Band>
       <CtaBand title="Check your pincode, then book a pickup." sub="Free pickup and delivery. Washing by the kilo, ironing by the piece, Tez ironing back in 120 minutes." button="Start your order" buttonTestID="start-order-2" onPress={startOrder} />
       <SiteFooter />
     </ScrollView>
