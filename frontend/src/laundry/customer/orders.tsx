@@ -113,7 +113,16 @@ export function OrderDetail({ id }: { id: string }) {
         <StatusPill status={o.status} />
       </View>
 
-      {due > 0 ? (
+      {o.pro_stage ? <Card tone="sage" testID="pro-stage"><T weight="bold" color={colors.brandPrimary}>{o.pro_stage === "reached" ? `${o.pro?.name || "Your Laundry Pro"} has reached your door.` : `${o.pro?.name || "Your Laundry Pro"} is on the way for the pickup.`}</T></Card> : null}
+      {o.pay?.upi_link ? (
+        <Card testID="pay-card" style={{ gap: space.sm, alignItems: "center", borderColor: colors.brandPrimary, borderWidth: 2 }}>
+          <T v="h3">{t("Please pay {amount}", { amount: rupees(o.pay.due) })}</T>
+          <T color={colors.muted} style={{ textAlign: "center" }}>Scan the QR with any UPI app, or tap Pay. We mark it paid here after we receive it.</T>
+          {o.pay.qr_url ? <Image source={{ uri: o.pay.qr_url }} style={{ width: 220, height: 220 }} testID="pay-qr" /> : null}
+          <Button testID="pay-upi" title="Pay with a UPI app" onPress={() => Linking.openURL(o.pay.upi_link)} style={{ alignSelf: "stretch" }} />
+        </Card>
+      ) : null}
+      {due > 0 && !o.pay ? (
         <Card testID="due-banner" style={{ gap: space.sm, borderColor: colors.brandPrimary, borderWidth: 2 }}>
           <T v="h3">{t("Please pay {amount} more", { amount: rupees(due) })}</T>
           {o.weigh_at_door ? <T color={colors.muted}>{t("Your Laundry Pro weighed your clothes at pickup: {w}. Your booking amount is already adjusted. Your Laundry Pro will bring them back as soon as the rest is paid.", { w: (o.final?.lines || []).map((l: any) => qtyText(l.service, l.billable_grams)).join(" + ") })}</T> : <T color={colors.muted}>{t(isPiece(o.service) ? "We counted {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid." : "Your clothes weighed {w} (you booked {e}). Your Laundry Pro will bring them back as soon as this is paid.", { w: qtyText(o.service, o.final_grams || 0), e: qtyText(o.service, o.est_grams) })}</T>}

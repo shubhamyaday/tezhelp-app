@@ -206,3 +206,10 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 - Booking uses the pilot form split into two steps: 1) services and pickup time, 2) address, coupon and confirm. No wallet and no Rs 49 payment; the team assigns a Pro and records the payment.
 - A signed-in customer's booking is created on their own account (`create_order(..., account=user)`, channel `app`), so it shows under Orders. A signed-out visitor books via `/order` as before (guest record, tracking link).
 - Needs a new app build; the website picks it up on deploy.
+
+## App links, payment after weighing, Pro start/reached
+- Settings → Reviews & social has "Customer app links" (Google Play, App Store). The website Book tab, the /order done card and the tracking page show them; an empty link shows "Coming soon". In the app the customer logs in or creates an account so orders are tracked there.
+- The website's logged-in Book tab uses the same 2-step form as the app (the old wallet-based form is removed).
+- The UPI link and QR reach the customer only after the Pro has collected the clothes and recorded the real weights or pieces (`final` is set), on the tracking page (`pay_state`) and in the app order (`pay`). Before that the page says when it will appear. The wallet "Pay now" banner is hidden for pilot orders.
+- Pro job screen: "Start pickup" and "I have reached" (steps `start`, `reached`, status stays `assigned`); each notifies the customer and shows on the tracking page and in the app (`pro_stage`). Reached also marks start if it was missed.
+- Needs a new app build for the Pro and customer app changes.

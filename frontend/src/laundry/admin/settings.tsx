@@ -314,6 +314,7 @@ function OrderingTab({ cfg, reload }: { cfg: any; reload: () => void }) {
 function ReviewsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
   const { colors } = useTheme();
   const [f, setF] = useState({ google_url: cfg.reviews?.google_url || "", instagram_url: cfg.reviews?.instagram_url || "", facebook_url: cfg.reviews?.facebook_url || "", youtube_url: cfg.reviews?.youtube_url || "" });
+  const [ap, setAp] = useState({ android_url: cfg.apps?.android_url || "", ios_url: cfg.apps?.ios_url || "" });
   const rows: [keyof typeof f, string, string][] = [
     ["google_url", "Google review link", "From Google Business Profile: Get more reviews, then copy the link (it starts with https://g.page or https://search.google.com)."],
     ["instagram_url", "Instagram page", "https://instagram.com/yourpage"],
@@ -326,6 +327,12 @@ function ReviewsTab({ cfg, reload }: { cfg: any; reload: () => void }) {
       <T color={colors.muted}>After an order is delivered, open it in Orders and tap the review button. WhatsApp opens with a message to the customer that carries these links. Leave a link empty to leave it out.</T>
       {rows.map(([k, label, hint]) => <Input key={k} label={label} value={f[k]} onChangeText={(v) => setF({ ...f, [k]: v })} placeholder={hint} autoCapitalize="none" testID={`reviews-${k}`} />)}
       <Button title="Save" testID="reviews-save" onPress={async () => { if (await save({ reviews: f }, "Links saved")) reload(); }} />
+      <View style={{ height: 1, backgroundColor: colors.border }} />
+      <T v="h3">Customer app links</T>
+      <T color={colors.muted}>Shown on the website and the order page so customers install the app, log in and track their orders there. A store left empty shows "Coming soon".</T>
+      <Input label="Google Play link (Android)" value={ap.android_url} onChangeText={(v) => setAp({ ...ap, android_url: v })} placeholder="https://play.google.com/store/apps/details?id=..." autoCapitalize="none" testID="apps-android" />
+      <Input label="App Store link (iPhone)" value={ap.ios_url} onChangeText={(v) => setAp({ ...ap, ios_url: v })} placeholder="https://apps.apple.com/app/..." autoCapitalize="none" testID="apps-ios" />
+      <Button title="Save app links" testID="apps-save" onPress={async () => { if (await save({ apps: ap }, "App links saved")) reload(); }} />
     </Card>
   );
 }

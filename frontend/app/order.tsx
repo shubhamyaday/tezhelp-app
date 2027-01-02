@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Linking, Platform, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
+import { AppLinks } from "@/src/laundry/app-links";
 import { GuestFrame } from "@/src/laundry/guest-shell";
 import { PilotForm } from "@/src/laundry/pilot-form";
 import { space, useTheme } from "@/src/theme";
@@ -23,6 +24,7 @@ export default function OrderPage() {
           <T v="h3">Order {done.no} placed</T>
           <T>We will assign a Laundry Pro and message you on WhatsApp. Save your tracking link to see progress and pay by UPI.</T>
           <Button title="Track my order" onPress={() => open(done.track_url)} testID="order-track" />
+          {Platform.OS === "web" ? <AppLinks /> : null}
         </Card>
       ) : <PilotForm onDone={setDone} initialCode={typeof code === "string" ? code : undefined} />}
     </ScrollView>

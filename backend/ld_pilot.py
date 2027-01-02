@@ -65,6 +65,21 @@ def upi_link(cfg: dict, o: dict, amount: int) -> str:
     return "upi://pay?" + "&".join(f"{k}={urllib.parse.quote(v, safe='@.-')}" for k, v in q.items())      # the @ in a UPI ID stays as it is, as UPI apps expect
 
 
+PAY_AFTER = ("picked_up", "washing", "ready", "out_for_delivery", "delivered", "closed", "claim_open")
+
+
+def pay_block(cfg: dict, o: dict) -> dict:
+    """The UPI link and QR are shown to the customer only once the clothes are collected and weighed, when the real bill is known."""
+    m = money(o)
+    link = upi_link(cfg, o, m["due"]) if o["status"] in PAY_AFTER and o.get("final") else ""
+    return {"upi_link": link, "qr_url": urls(cfg, o)["qr_url"] if link else "", "due": m["due"]}
+
+
+def pro_stage(o: dict) -> str:
+    st = o.get("steps") or {}
+    return "" if o["status"] != "assigned" else ("reached" if "reached" in st else ("on_the_way" if "start" in st else ""))
+
+
 def wa_link(cfg: dict) -> str:
     p = cfg["pilot"]
     num = "".join(ch for ch in p.get("whatsapp", "") if ch.isdigit())
@@ -208,7 +223,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
 @pilot_router.get("/info")
 async def info():
     cfg = await get_config()
-    return {"mode": cfg["pilot"].get("mode", "login"), "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order"}
+    return {"mode": cfg["pilot"].get("mode", "login"), "whatsapp_url": wa_link(cfg), "order_url": f"{cfg['pilot']['site_url'].rstrip('/')}/order", "apps": {"android_url": (cfg.get("apps") or {}).get("android_url", ""), "ios_url": (cfg.get("apps") or {}).get("ios_url", "")}}
 
 
 @pilot_router.get("/offers")
@@ -325,9 +340,9 @@ async def track(token: str, request: Request):
     cfg = await get_config()
     m = money(o)
     pro = await C._db().ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0, "name": 1}) if o.get("pro_id") else None
-    link = upi_link(cfg, o, m["due"]) if o["status"] != "cancelled" else ""
+    link = pay_block(cfg, o)["upi_link"]
     q = o.get("final") or o["quote"]
-    return {"no": o["no"], "name": o["customer_name"].split()[0], "status": o["status"], "cancelled": o["status"] == "cancelled", "timeline": _timeline(o),
+    return {"pro_stage": pro_stage(o), "no": o["no"], "name": o["customer_name"].split()[0], "status": o["status"], "cancelled": o["status"] == "cancelled", "timeline": _timeline(o),
             "service": o["service"], "speed": o["speed"], "pickup": o["slot"]["label"], "deliver_by": o["deliver_by"], "pro_name": (pro or {}).get("name", "").split(" ")[0],
             "est_grams": o["est_grams"], "weighed_grams": o.get("final_grams"), "billed_grams": q.get("billable_grams"), "money": m,
             "pay_state": "refund" if m["refund_due"] else ("paid" if m["due"] == 0 and m["paid"] > 0 else ("pending" if o["status"] != "cancelled" else "none")),

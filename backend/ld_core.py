@@ -163,6 +163,7 @@ DEFAULT_CONFIG = {
     "unlock": {"wash_iron_min_points": 200, "express_min_points": 600},
     "points": {"rating_5": 10, "rating_4": 3, "rating_3": -50, "rating_low": -100, "tip": 5, "on_time": 2, "late": -20, "dropped": -40, "claim_upheld": -150, "decay_pct": 10},
     "levels": [["New", 0], ["Trusted", 200], ["Star", 600]],
+    "apps": {"android_url": "", "ios_url": ""},                       # the store links for the customer app; empty shows "Coming soon"
     "reviews": {"google_url": "", "instagram_url": "", "facebook_url": "", "youtube_url": ""},     # shown in the WhatsApp message the admin sends after a delivery
     "heavy_weight_alert_pct": 30, "masked_number": "99355 56714", "support_phone": "99355 56714",
     "messaging_hours": ["08:00", "21:00"], "default_capacity_grams": 30000,

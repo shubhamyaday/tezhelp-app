@@ -110,6 +110,10 @@ export default function JobScreen() {
       await reload();
     } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
   };
+  const mark = async (k: string) => {
+    setBusy(true);
+    try { await sendStep(j.id, { step: k, client_event_id: eventId() }); await reload(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
   const canBack = !finished && ["picked_up", "washing"].includes(j.status) && !!done.collect && !["wash", "dry", "fold", "weigh"].some((k) => done[k]);
   const goBack = async () => {
     if (!confirmBack) { setConfirmBack(true); return; }
@@ -140,6 +144,17 @@ export default function JobScreen() {
         </Card>
 
         <ChatButton orderId={j.id} />
+
+        {j.status === "assigned" ? (
+          <Card style={{ gap: space.sm }} testID="journey">
+            <T weight="bold" style={BIG}>{done.reached ? t("You have reached the customer") : done.start ? t("On the way to the customer") : t("Going for the pickup?")}</T>
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button testID="start-pickup" variant={done.start ? "outline" : "primary"} icon="navigation" title={done.start ? t("Started") : t("Start pickup")} disabled={!!done.start || busy} onPress={() => mark("start")} style={{ flex: 1, minHeight: 56 }} />
+              <Button testID="reached" variant={done.reached ? "outline" : "secondary"} icon="map-pin" title={done.reached ? t("Reached") : t("I have reached")} disabled={!!done.reached || busy} onPress={() => mark("reached")} style={{ flex: 1, minHeight: 56 }} />
+            </View>
+            <T v="caption" color={colors.muted}>{t("The customer is told when you start and when you reach. Then do step 1 below.")}</T>
+          </Card>
+        ) : null}
 
         <View style={{ flexDirection: "row", gap: 4 }}>
           {steps.map((s, i) => <View key={s.key} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < idx ? colors.success : i === idx ? colors.brandPrimary : colors.border }} />)}

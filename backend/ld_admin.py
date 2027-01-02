@@ -681,6 +681,7 @@ class ConfigIn(BaseModel):
     ambassador: Optional[dict] = None
     pilot: Optional[dict] = None
     reviews: Optional[dict] = None
+    apps: Optional[dict] = None
     slots_off: Optional[dict] = None
     cancel: Optional[dict] = None
     reschedule: Optional[dict] = None
@@ -773,6 +774,11 @@ async def put_cfg(body: ConfigIn, admin: dict = Depends(admin_only)):
         if any(v and (not v.startswith(("http://", "https://")) or len(v) > 300 or " " in v) for v in out.values()):
             raise HTTPException(400, "Each link must be a full web address starting with https://")
         sets["reviews"] = out
+    if "apps" in sets:
+        out = {k: str((sets["apps"] or {}).get(k, "")).strip() for k in ("android_url", "ios_url")}
+        if any(v and (not v.startswith(("http://", "https://")) or len(v) > 300 or " " in v) for v in out.values()):
+            raise HTTPException(400, "Each app link must be a full web address starting with https://")
+        sets["apps"] = out
     if "pilot" in sets:
         m = sets["pilot"]
         cur = (await C.get_config())["pilot"]

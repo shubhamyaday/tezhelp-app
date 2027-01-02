@@ -313,6 +313,13 @@ async def order_view(o: dict, customer: bool = False) -> dict:
     if customer and o.get("pro_id") and o["status"] in C.ACTIVE_STATUSES:       # the Pro's real number, only while the order is live
         pp = await db.ld_pros.find_one({"id": o["pro_id"]}, {"_id": 0, "mobile": 1})
         pro_phone = (pp or {}).get("mobile", "") if str((pp or {}).get("mobile", "")).startswith("+") else ""
+    if customer and o.get("source") == "pilot":
+        try:                                                  # the payment link and QR are shown after pickup, in the app too
+            from backend.ld_pilot import pay_block, pro_stage
+        except ImportError:
+            from ld_pilot import pay_block, pro_stage
+        out["pay"] = pay_block(cfg, o)
+        out["pro_stage"] = pro_stage(o)
     out.update(events=ev, pro=await pro_card(o.get("pro_id")), maps_url=maps_url(o.get("lat"), o.get("lng")), masked_number=cfg["masked_number"], pro_phone=pro_phone)
     cp, rp = cancel_policy(cfg, o), reschedule_policy(cfg, o)
     out.update(can_cancel=cp["allowed"], cancel_fee=cp["fee"], free_cancel_until=cp["free_until"], cancel_fee_rule=int((cfg.get("cancel") or {}).get("fee") or 0), can_reschedule=rp["allowed"], reschedules_left=rp["left"], reschedule_why=rp["why"])

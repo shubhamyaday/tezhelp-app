@@ -1714,7 +1714,7 @@ def test_pilot_order_over_whatsapp_paid_by_qr_and_assigned_by_admin():
         assert (await D.advance(o["id"]))["action"] == "manual" and not await P.offers(pro)
         # the customer's tracking page: unpaid, with a UPI link and a QR
         t = await PI.track(pub["token"], req())
-        assert t["pay_state"] == "pending" and t["money"]["due"] == 6 * 6900 and t["upi_link"].startswith("upi://pay?pa=tezhelp@okhdfcbank") and "am=414.00" in t["upi_link"] and t["qr_url"]
+        assert t["pay_state"] == "pending" and t["money"]["due"] == 6 * 6900 and t["upi_link"] == "" and t["qr_url"] == ""       # the payment link and QR wait until the Pro has weighed the clothes
         png = await PI.qr_png(pub["token"], req())
         assert png.body[:8] == b"\x89PNG\r\n\x1a\n"
         with pytest.raises(HTTPException):
@@ -2170,4 +2170,38 @@ def test_pilot_order_from_app_is_linked_to_the_account():
         o = await PI.create_order(body, "app", account=u)
         assert o["customer_id"] == u["id"] and o["channel"] == "app" and o["source"] == "pilot" and o["paid"] == 0
         assert not await d.users.find_one({"pilot_mobile": "9811111111"})         # no separate guest record was made
+    asyncio.run(go())
+
+
+def test_pro_start_and_reached_and_payment_after_pickup():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        R.C.now = C.now
+        pro = await make_pro(d)
+        await AD.put_cfg(AD.ConfigIn(pilot={"upi_id": "tezhelp@okhdfcbank", "payee": "TezHelp"}, apps={"android_url": "https://play.google.com/store/apps/details?id=com.tezhelp", "ios_url": ""}), ADMIN)
+        assert (await PI.info())["apps"] == {"android_url": "https://play.google.com/store/apps/details?id=com.tezhelp", "ios_url": ""}
+        u = await make_customer(d)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        body = PI.PilotOrderIn(name="Asha", mobile="9811111111", flat="101", address="Regal Gardens, Sector 28, Gurugram", pincode=PIN, services=["wash_fold"], speed="next_day", slot_date=sl["date"], slot_start=sl["start"])
+        o = await PI.create_order(body, "app", account=u)
+        await PI.assign(o["id"], PI.AssignIn(pro_id=pro["id"]), ADMIN) if hasattr(PI, "AssignIn") else await d.ld_orders.update_one({"id": o["id"]}, {"$set": {"status": "assigned", "pro_id": pro["id"]}})
+        t = await PI.track(o["track_token"], req())
+        assert t["upi_link"] == "" and t["pro_stage"] == ""                      # no payment link before the pickup
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        await P.do_step(cur, pro, "start")
+        assert (await PI.track(o["track_token"], req()))["pro_stage"] == "on_the_way"
+        await P.do_step(cur, pro, "reached")
+        assert (await PI.track(o["track_token"], req()))["pro_stage"] == "reached"
+        with pytest.raises(Exception):
+            await P.do_step(cur, pro, "start")
+        await P.do_step(cur, pro, "collect", photo="/x.jpg", lines=[{"service": "wash_fold", "grams": 6000}], grams=6000)
+        t = await PI.track(o["track_token"], req())
+        assert t["upi_link"].startswith("upi://pay") and t["qr_url"] and t["pro_stage"] == ""
+        cur = await d.ld_orders.find_one({"id": o["id"]}, {"_id": 0})
+        v = await O.order_view(cur, customer=True)
+        assert v["pay"]["upi_link"] and v["pay"]["due"] > 0
     asyncio.run(go())

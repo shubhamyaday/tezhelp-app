@@ -199,9 +199,9 @@ async def history(p: dict = Depends(active_pro)):
     return [{**_job_view(o), "rating": o.get("rating"), "delivered_at": o.get("delivered_at")} async for o in C._db().ld_orders.find({"pro_id": p["id"], "status": {"$in": ["delivered", "closed", "claim_open"]}}, {"_id": 0}).sort("delivered_at", -1).limit(60)]
 
 
-STEPS = ("collect", "sort", "wash", "dry", "fold", "weigh", "out", "deliver")
+STEPS = ("start", "reached", "collect", "sort", "wash", "dry", "fold", "weigh", "out", "deliver")
 # step -> (status it needs, status it leads to or None for a sub-step, needs a photo)
-STEP_RULES = {"collect": ("assigned", "picked_up"), "sort": ("picked_up", "washing"), "wash": ("washing", None), "dry": ("washing", None), "fold": ("washing", None),
+STEP_RULES = {"start": ("assigned", None), "reached": ("assigned", None), "collect": ("assigned", "picked_up"), "sort": ("picked_up", "washing"), "wash": ("washing", None), "dry": ("washing", None), "fold": ("washing", None),
               "weigh": ("washing", "ready"), "out": ("ready", "out_for_delivery"), "deliver": ("out_for_delivery", "delivered")}
 
 
@@ -340,6 +340,15 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         if grams > cur["est_grams"] * (1 + cfg["heavy_weight_alert_pct"] / 100):
             await D.raise_alert("heavy_weight", o["id"], f"{cur['no']}: {'counted' if C.per_piece(cur['service']) else 'weighed'} {C.qty_of({**cur, 'final': {'lines': wl if step == 'collect' else []}}, grams)} vs {C.qty_of(cur, cur['est_grams'])} estimate", "heavy")
             await notify(cur["customer_id"], "booking_update", "More clothes than you booked" if C.per_piece(cur["service"]) else "Your laundry weighed more", f"{cur['no']}: {C.qty_of({**cur, 'final': {'lines': wl if step == 'collect' else []}}, grams)} {'counted' if C.per_piece(cur['service']) else 'on the scale'} (you booked {C.qty_of(cur, cur['est_grams'])}). See the photo in the app.", f"/orders/{o['id']}", must_see=True)
+    elif step in ("start", "reached"):                           # the Pro's way to the door; the status stays "assigned" until the clothes are collected
+        if step in (cur.get("steps") or {}):
+            raise HTTPException(409, "Already marked")
+        if step == "start":
+            sets["steps.start"] = iso(at)
+        else:
+            sets["steps.reached"] = iso(at)
+            if "start" not in (cur.get("steps") or {}):
+                sets["steps.start"] = iso(at)
     elif step == "out":
         if cur.get("balance_due", 0) > 0:
             raise HTTPException(409, f"Waiting for the customer to pay the extra Rs {cur['balance_due'] // 100}. We will tell you when it is done.")
@@ -362,6 +371,10 @@ async def do_step(o: dict, pro: dict, step: str, *, grams: int = 0, photo: str =
         await db.ld_client_events.insert_one({"id": ceid, "order_id": o["id"], "step": step, "at": iso(at)})
     if weighed:
         await settle_weighing(new, at)
+    if step == "start":
+        await notify(cur["customer_id"], "booking_update", "Your Laundry Pro is on the way", f"{pro['name']} has started for your pickup.", f"/orders/{o['id']}")
+    if step == "reached":
+        await notify(cur["customer_id"], "booking_update", "Your Laundry Pro has reached", f"{pro['name']} is at your door. Order {cur['no']}.", f"/orders/{o['id']}", must_see=True)
     if step == "collect":
         await notify(cur["customer_id"], "booking_update", "Clothes picked up", f"{pro['name']} has collected your clothes.", f"/orders/{o['id']}")
     if step == "out":
