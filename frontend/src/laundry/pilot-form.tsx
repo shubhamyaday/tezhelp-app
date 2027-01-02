@@ -11,10 +11,10 @@ import { radius, space, useTheme } from "@/src/theme";
 import { Button, Card, Icon, Input, T, toast } from "@/src/ui";
 
 /** The order form used for a pilot order: on the public /order page (no login) and in the admin when taking an order over WhatsApp. */
-export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => void; admin?: boolean; initialCode?: string }) {
+export function PilotForm({ onDone, admin, initialCode, account }: { onDone: (r: any) => void; admin?: boolean; initialCode?: string; account?: { name?: string; mobile?: string; flat?: string; address?: string; landmark?: string; pincode?: string } }) {
   const { colors } = useTheme();
   const prices = usePoll<any>("/laundry/prices", [], 600);
-  const [f, setF] = useState({ name: "", mobile: "", flat: "", address: "", landmark: "", pincode: "", care_notes: "" });
+  const [f, setF] = useState({ name: account?.name || "", mobile: (account?.mobile || "").replace(/^\+91/, ""), flat: account?.flat || "", address: account?.address || "", landmark: account?.landmark || "", pincode: account?.pincode || "", care_notes: "" });
   const [services, setServices] = useState<string[]>(["wash_fold"]);     // one or more; no weight is asked, the Pro weighs at the door
   const [speed, setSpeed] = useState("next_day");
   const service = services[0];
@@ -29,6 +29,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
   const [codeErr, setCodeErr] = useState("");
   const [offers, setOffers] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(1);
   const [err, setErr] = useState("");
   const slots = usePoll<any[]>(`/laundry/slots?speed=${speed}`, [speed], 60);
   const rates = usePoll<any>("/laundry/pilot/rates", [], 600);
@@ -87,7 +88,7 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
     setBusy(true); setErr("");
     try {
       const body = { ...f, services, speed, slot_date: slot.date, slot_start: slot.start, code: applied, attribution: admin ? {} : attribution(), ...(pin || {}) };
-      const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin });
+      const r = await api(admin ? "/laundry/admin/pilot/orders" : "/laundry/pilot/order", { method: "POST", body, auth: !!admin || !!account });
       toast("Order placed");
       if (!admin) track("purchase", { transaction_id: r.id, value: Math.round(r.payable / 100), currency: "INR", new_customer: !!r.new_customer, ...(quote?.coupon ? { coupon: quote.coupon } : {}), items: services.map((sv) => ({ item_id: sv, item_name: SERVICE[sv], quantity: 1 })) });   // once, only for orders customers place themselves
       onDone(r);
@@ -95,7 +96,20 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
   };
   return (
     <View style={{ gap: space.md }} testID="pilot-form">
-      <T v="h3">1. Choose your service</T>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }} testID="pf-steps">
+        {[["1", "Service and time"], ["2", "Address and confirm"]].map(([n, label]) => {
+          const on = step === Number(n), done = step > Number(n);
+          return (
+            <Pressable key={n} disabled={!done} onPress={() => setStep(Number(n))} style={{ flex: 1, gap: 6 }}>
+              <View style={{ height: 5, borderRadius: 3, backgroundColor: on || done ? colors.brandPrimary : colors.border }} />
+              <T v="caption" weight={on ? "bold" : "regular"} color={on ? colors.brandPrimary : colors.muted}>{`${n}. ${label}`}</T>
+            </Pressable>
+          );
+        })}
+      </View>
+      {step === 1 ? (
+        <>
+      <T v="h3">What should we do?</T>
       <View style={{ gap: space.sm }} testID="pf-services">
         {([["wash_fold", "Washed, dried, folded", "washing-machine"], ["wash_iron", "Washed, dried, ironed", "shirt"], ["iron_piece", "Your clean clothes, ironed. Paid by the piece", "shirt"]] as const).map(([k, sub, ic]) => {
           const on = services.includes(k);
@@ -136,6 +150,24 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
         ))}
       </View>
       <WeighNote testID="pf-weigh-note" services={services} minText={minText} />
+      <T v="h3">When should we pick up?</T>
+      <SlotPicker slots={slots.data || []} value={slot} onChange={setSlot} />
+      {quote ? <Row2 k="Minimum bill (before weighing)" v={rupees(quote.payable)} bold /> : null}
+      {err ? <T color={"#C0392B"} testID="pf-error">{err}</T> : null}
+      <Button title="Continue" testID="pf-next" disabled={!slot || !quote} onPress={() => { begin(); setErr(""); setStep(2); }} />
+        </>
+      ) : (
+        <>
+      <T v="h3">Where should we pick up?</T>
+      <Input label="Name" value={f.name} onChangeText={set("name")} testID="pf-name" />
+      <Input label="Mobile number (10 digits)" value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" maxLength={14} testID="pf-mobile" />
+      <Input label="House / flat number" value={f.flat} onChangeText={set("flat")} testID="pf-flat" />
+      <Input label="Area and city" value={f.address} onChangeText={set("address")} testID="pf-address" />
+      <Input label="Landmark (optional)" value={f.landmark} onChangeText={set("landmark")} testID="pf-landmark" />
+      <Input label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} testID="pf-pincode" />
+      <Button variant={pin ? "secondary" : "outline"} icon="map-pin" title={locating ? "Getting location..." : pin ? "Location added. Tap to refresh" : (admin ? "Use my current location (customer's location, if you are there)" : "Use my current location")} onPress={locate} testID="pf-locate" />
+      <T v="caption" color={colors.muted}>{pin ? "Your Laundry Pro will open this location in Maps to find you." : "Optional. Helps your Laundry Pro find your door."}</T>
+      <Input label="Care notes (optional)" value={f.care_notes} onChangeText={set("care_notes")} testID="pf-notes" />
       {quote ? (
         <Card style={{ gap: space.sm }} testID="pf-quote">
           <Row2 k={`${services.map((sv) => SERVICE[sv]).join(" + ")} · ${SPEED[speed]}`} v="" />
@@ -174,21 +206,13 @@ export function PilotForm({ onDone, admin, initialCode }: { onDone: (r: any) => 
           {!o.eligible ? <T v="caption" color={colors.muted}>{o.reason}</T> : null}
         </Card>
       ))}
-      <T v="h3">2. Pickup time</T>
-      <T weight="bold">Pickup time</T>
-      <SlotPicker slots={slots.data || []} value={slot} onChange={setSlot} />
-      <T v="h3">3. Your details</T>
-      <Input label="Name" value={f.name} onChangeText={set("name")} testID="pf-name" />
-      <Input label="Mobile number (10 digits)" value={f.mobile} onChangeText={set("mobile")} keyboardType="phone-pad" maxLength={14} testID="pf-mobile" />
-      <Input label="House / flat number" value={f.flat} onChangeText={set("flat")} testID="pf-flat" />
-      <Input label="Area and city" value={f.address} onChangeText={set("address")} testID="pf-address" />
-      <Input label="Landmark (optional)" value={f.landmark} onChangeText={set("landmark")} testID="pf-landmark" />
-      <Input label="Pincode" value={f.pincode} onChangeText={set("pincode")} keyboardType="number-pad" maxLength={6} testID="pf-pincode" />
-      <Button variant={pin ? "secondary" : "outline"} icon="map-pin" title={locating ? "Getting location..." : pin ? "Location added. Tap to refresh" : (admin ? "Use my current location (customer's location, if you are there)" : "Use my current location")} onPress={locate} testID="pf-locate" />
-      <T v="caption" color={colors.muted}>{pin ? "Your Laundry Pro will open this location in Maps to find you." : "Optional. Helps your Laundry Pro find your door."}</T>
-      <Input label="Care notes (optional)" value={f.care_notes} onChangeText={set("care_notes")} testID="pf-notes" />
       {err ? <T color={"#C0392B"} testID="pf-error">{err}</T> : null}
-      <Button title={admin ? "Place order" : "Place my order"} onPress={submit} loading={busy} testID="pf-submit" />
+      <View style={{ flexDirection: "row", gap: space.sm }}>
+        <Button variant="outline" title="Back" onPress={() => { setErr(""); setStep(1); }} testID="pf-back" style={{ flex: 1 }} />
+        <Button title={admin ? "Place order" : "Place my order"} onPress={submit} loading={busy} testID="pf-submit" style={{ flex: 2 }} />
+      </View>
+        </>
+      )}
     </View>
   );
 }

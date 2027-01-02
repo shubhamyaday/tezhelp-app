@@ -15,14 +15,14 @@ try:
     from backend import ld_core as C
     from backend import ld_mail as M
     from backend import ld_orders as O
-    from backend.core import rate_limit
+    from backend.core import optional_user, rate_limit
     from backend.partners import admin_only
 except ModuleNotFoundError:
     from ld_core import *  # noqa
     import ld_core as C
     import ld_mail as M
     import ld_orders as O
-    from core import rate_limit
+    from core import optional_user, rate_limit
     from partners import admin_only
 
 pilot_router = APIRouter(prefix="/api/laundry/pilot")
@@ -165,7 +165,7 @@ async def _coupon_ctx(customer_id: Optional[str], code: str):
     return first, stats
 
 
-async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = None, *, check_area: bool = True) -> dict:
+async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = None, *, check_area: bool = True, account: Optional[dict] = None) -> dict:
     db = C._db()
     cfg = await get_config()
     m10 = mobile10(b.mobile)
@@ -178,7 +178,7 @@ async def create_order(b: PilotOrderIn, channel: str, actor: Optional[dict] = No
     if not slot or not slot.get("available", True):
         raise HTTPException(400, "That pickup time is no longer available. Pick another.")
     attr = {k: str(v)[:100] for k, v in list(b.attribution.items())[:8] if k in ATTR_KEYS and v}
-    u = await guest_for(b.name, m10)
+    u = account or await guest_for(b.name, m10)                       # a signed-in customer's own account, else the guest record for this mobile
     qcfg, code, partner, first, stats = await code_ctx(cfg, b.code, m10, u["id"])
     q = C.priced(qcfg, b.service, b.services, b.speed, b.est_grams, first_order=first, code=code, cstats=stats)
     oid = uid()
@@ -299,7 +299,8 @@ async def coupons(b: PilotQuoteIn, request: Request):
 @pilot_router.post("/order")
 async def place_order(b: PilotOrderIn, request: Request):
     rate_limit(request, "pilot_order", 8, 3600)
-    o = await create_order(b, "link")
+    me = await optional_user(request)
+    o = await create_order(b, "app" if me else "link", account=me if me and me.get("role") == "customer" and not str(me.get("mobile", "")).startswith("pilot:") else None)
     cfg = await get_config()
     return {"id": o["id"], "no": o["no"], "token": o["track_token"], "payable": o["quote"]["payable"], "new_customer": o["new_customer"], **urls(cfg, o)}
 

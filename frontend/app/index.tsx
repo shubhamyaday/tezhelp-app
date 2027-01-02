@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { Redirect } from "expo-router";
 
 import { useAuth } from "@/src/auth";
@@ -10,5 +11,5 @@ export default function Index() {
   if (user?.role === "admin") return <Redirect href="/admin" />;
   if (user?.role === "pro") return <Redirect href="/pro" />;
   if (user?.role === "customer") return <Redirect href="/home" />;
-  return <Redirect href="/welcome" />;
+  return <Redirect href={Platform.OS === "web" ? "/welcome" : "/auth/login"} />;         // the phone app opens on login and create account; the website keeps its welcome page
 }

@@ -200,3 +200,9 @@ Replaces "Iron only service" above for new orders. Owner's prices: Rs 12 a piece
 
 ## Review request after delivery
 - Admin order sheet (delivered or closed orders) has a button that opens WhatsApp with a message asking the customer to rate TezHelp on Google and follow on social media. It is sent from the admin's own WhatsApp (wa.me link), and the order records when it was opened. Links are set in Settings, Reviews & social (`reviews` in config).
+
+## App opens on login; booking in 2 steps (phone app only)
+- The Android/iPhone app no longer shows the welcome page: a signed-out visitor lands on Log in, with a top bar (logo, Create account) and a bottom bar (Book, Log in, Help). The website keeps `/welcome`. Logic: `IN_APP` in `src/laundry/guest-shell.tsx`.
+- Booking uses the pilot form split into two steps: 1) services and pickup time, 2) address, coupon and confirm. No wallet and no Rs 49 payment; the team assigns a Pro and records the payment.
+- A signed-in customer's booking is created on their own account (`create_order(..., account=user)`, channel `app`), so it shows under Orders. A signed-out visitor books via `/order` as before (guest record, tracking link).
+- Needs a new app build; the website picks it up on deploy.

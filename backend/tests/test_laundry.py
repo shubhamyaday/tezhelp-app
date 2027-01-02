@@ -2153,3 +2153,21 @@ def test_review_request_after_delivery():
         assert AD.review_message(raw, {}) == {}                                            # no links saved
     import asyncio
     asyncio.run(go())
+
+
+def test_pilot_order_from_app_is_linked_to_the_account():
+    import asyncio
+    import ld_pilot as PI
+
+    async def go():
+        d = await setup()
+        R.C.now = C.now
+        await make_pro(d)
+        u = await make_customer(d)
+        cfg = await C.get_config()
+        sl = [s for s in C.slots_for(cfg, "next_day", NOW) if s["available"]][0]
+        body = PI.PilotOrderIn(name="Asha", mobile="9811111111", flat="101", address="Regal Gardens, Sector 28, Gurugram", pincode=PIN, services=["wash_fold", "wash_iron"], speed="next_day", slot_date=sl["date"], slot_start=sl["start"])
+        o = await PI.create_order(body, "app", account=u)
+        assert o["customer_id"] == u["id"] and o["channel"] == "app" and o["source"] == "pilot" and o["paid"] == 0
+        assert not await d.users.find_one({"pilot_mobile": "9811111111"})         # no separate guest record was made
+    asyncio.run(go())

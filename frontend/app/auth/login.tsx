@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
+import { GuestFrame, IN_APP } from "@/src/laundry/guest-shell";
 import { Logo } from "@/src/laundry/kit";
 import { useAuth } from "@/src/auth";
 import { space, useTheme } from "@/src/theme";
@@ -42,10 +43,11 @@ export default function Login() {
   const codeScreen = (purpose: string) => router.push({ pathname: "/auth/verify", params: { purpose, identifier: identifier.trim() } });
 
   return (
+    <GuestFrame action={false}>
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <Header title="" />
+      {IN_APP ? null : <Header title="" />}
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.xl, paddingBottom: insets.bottom + space.xl }}>
-        <Logo size={56} />
+        {IN_APP ? null : <Logo size={56} />}
         <View style={{ gap: space.sm }}>
           <T v="display">Sign in to TezHelp</T>
           <T color={colors.muted}>Use your mobile number and 4-digit PIN.</T>
@@ -63,5 +65,6 @@ export default function Login() {
         <Button testID="login-pro" variant="ghost" title="I want to earn as a Laundry Pro" onPress={() => router.push("/auth/pro")} />
       </KeyboardAwareScrollView>
     </View>
+    </GuestFrame>
   );
 }

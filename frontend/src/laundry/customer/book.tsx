@@ -5,6 +5,9 @@ import { useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
+import { useAuth } from "@/src/auth";
+import { IN_APP } from "@/src/laundry/guest-shell";
+import { PilotForm } from "@/src/laundry/pilot-form";
 import { addMoney } from "@/src/laundry/wallet";
 import { WeighNote } from "@/src/laundry/weigh-note";
 import { SlotPicker } from "@/src/laundry/customer/slotpicker";
@@ -90,7 +93,33 @@ function ServiceCard({ id, on, onPress, price, sub }: { id: string; on: boolean;
   );
 }
 
+/** The phone app books through the short 2-step form. The order is confirmed by us, a Pro is assigned and the payment is recorded by the team. */
+function AppBook({ tick }: { tick: number }) {
+  const { colors } = useTheme();
+  const { user } = useAuth();
+  const me = usePoll<Me>("/laundry/me", [tick], 600);
+  const [done, setDone] = useState<any>(null);
+  const [key, setKey] = useState(0);
+  if (me.loading && !me.data) return <Loading />;
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled">
+      <T v="h2">Book a laundry pickup</T>
+      {done ? (
+        <Card tone="sage" style={{ gap: space.sm }} testID="app-order-done">
+          <T v="h3">Order {done.no} placed</T>
+          <T>We will assign a Laundry Pro and message you on WhatsApp. You can follow it under Orders.</T>
+          <Button title="Book another" variant="outline" onPress={() => { setDone(null); setKey(key + 1); }} testID="app-order-again" />
+        </Card>
+      ) : <PilotForm key={key} onDone={setDone} account={{ name: (user as any)?.name, mobile: (user as any)?.mobile, flat: me.data?.flat, address: me.data?.address, landmark: me.data?.landmark, pincode: me.data?.pincode }} />}
+    </ScrollView>
+  );
+}
+
 export function BookTab({ tick, onWallet }: { tick: number; onWallet?: () => void }) {
+  return IN_APP ? <AppBook tick={tick} /> : <WebBookTab tick={tick} onWallet={onWallet} />;
+}
+
+function WebBookTab({ tick, onWallet }: { tick: number; onWallet?: () => void }) {
   const { colors } = useTheme();
   const { t } = useT();
   const router = useRouter();

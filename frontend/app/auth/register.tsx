@@ -9,6 +9,7 @@ import { useAuth } from "@/src/auth";
 import { track } from "@/src/analytics";
 import { useT } from "@/src/i18n";
 import { CUSTOMER_INTRO, IntroStack } from "@/src/laundry/intro";
+import { GuestFrame, IN_APP } from "@/src/laundry/guest-shell";
 import { AgreeBox, Logo } from "@/src/laundry/kit";
 import { space, useTheme } from "@/src/theme";
 import { Button, Header, Input, PinInput, T } from "@/src/ui";
@@ -26,7 +27,7 @@ export default function Register() {
   const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [intro, setIntro] = useState(!user);        // a person already signed in (Google) goes straight to the form
+  const [intro, setIntro] = useState(!user && !IN_APP);        // a person already signed in (Google) goes straight to the form
   const ok = name.trim().length >= 2 && mobile.replace(/\D/g, "").length >= 10 && pin.length === 4 && agree;
   const submit = async () => {
     setError(""); setLoading(true);
@@ -41,10 +42,11 @@ export default function Register() {
   };
   if (intro) return <IntroStack testID="reg-intro" steps={CUSTOMER_INTRO} cta="Create my account" onDone={() => { track("intro_done", { who: "customer" }); setIntro(false); }} onBack={() => (router.canGoBack() ? router.back() : router.replace("/auth/login"))} />;
   return (
+    <GuestFrame action={false}>
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title="" onBack={() => setIntro(true)} />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingBottom: insets.bottom + space.xl, maxWidth: 520, width: "100%", alignSelf: "center" }}>
-        <Logo size={48} />
+        {IN_APP ? null : <Logo size={48} />}
         <View style={{ gap: space.sm }}>
           <T v="display">{t("Create your account")}</T>
           <T color={colors.muted}>{t("Three things, then you can book your first wash.")}</T>
@@ -58,5 +60,6 @@ export default function Register() {
         <Button variant="ghost" title={t("I already have an account")} onPress={() => router.replace("/auth/login")} />
       </KeyboardAwareScrollView>
     </View>
+    </GuestFrame>
   );
 }

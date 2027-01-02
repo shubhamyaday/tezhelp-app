@@ -4,18 +4,23 @@ import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { GuestFrame } from "@/src/laundry/guest-shell";
 import { space, useTheme } from "@/src/theme";
 import { Button, Card, Header, Loading, T } from "@/src/ui";
 
 export default function Support() {
   const { colors } = useTheme();
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const { section } = useLocalSearchParams<{ section?: string }>();
   const [cfg, setCfg] = useState<any>(null);
   useEffect(() => { api("/app-config", { auth: false }).then(setCfg).catch(() => setCfg({})); }, []);
   const wa = cfg?.whatsapp_number ? `https://wa.me/${cfg.whatsapp_number.replace(/\D/g, "")}` : "";
 
+  const Wrap = user ? React.Fragment : GuestFrame;
   return (
+    <Wrap>
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <Header title={section === "legal" ? "Terms & privacy" : "Help & support"} />
       {!cfg ? <Loading /> : (
@@ -45,5 +50,6 @@ export default function Support() {
         </ScrollView>
       )}
     </View>
+    </Wrap>
   );
 }

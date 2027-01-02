@@ -323,7 +323,7 @@ function PilotOrders({ pilot }: { pilot: any }) {
                   <T weight="bold" style={{ flex: 1 }}>{o.no} · {o.name || "Customer"}</T>
                   <T weight="bold">{rupees(o.total)}</T>
                 </View>
-                <T v="caption" color={colors.muted}>{PILOT_STATUS[o.status] || o.status} · {o.channel === "whatsapp" ? "WhatsApp" : "Order link"}{o.partner_code ? ` · code ${o.partner_code}` : ""} · {o.at ? istTime(o.at) : ""}</T>
+                <T v="caption" color={colors.muted}>{PILOT_STATUS[o.status] || o.status} · {o.channel === "whatsapp" ? "WhatsApp" : o.channel === "app" ? "App" : "Order link"}{o.partner_code ? ` · code ${o.partner_code}` : ""} · {o.at ? istTime(o.at) : ""}</T>
                 <T v="caption" color={o.due ? colors.warning : colors.success} weight="bold">Received {rupees(o.paid)}{o.due ? ` · still to collect ${rupees(o.due)}` : " · fully paid"}{o.refund_due ? ` · give back ${rupees(o.refund_due)}` : ""}</T>
               </View>
             ))}
